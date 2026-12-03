@@ -6,9 +6,11 @@
 //! code and get the same numbers back. The crate holds:
 //!
 //! - [`spec`], the reader of the study specification;
-//! - [`call`], the coarse calls, one per estimator, each a whole frame in and
-//!   one frame out;
-//! - [`plan`], the calls a specification implies, with their parameters;
+//! - [`call`](mod@call), the coarse calls, one per estimator, each a whole
+//!   frame in and one frame out: [`risk_difference`], [`state_occupation`],
+//!   [`weights_recomputed`] and [`rank_sets`];
+//! - [`plan`](mod@plan), the calls a specification implies, with their
+//!   parameters;
 //! - [`seed`], the seeds of a study's bootstraps, named by slices of one
 //!   root seed;
 //! - [`c_data`], the crossing of a frame through the Arrow C data interface;
@@ -22,6 +24,7 @@ pub mod call;
 pub mod error;
 pub mod frame;
 pub mod plan;
+pub mod rank_sets;
 pub mod risk_difference;
 pub mod seed;
 pub mod spec;

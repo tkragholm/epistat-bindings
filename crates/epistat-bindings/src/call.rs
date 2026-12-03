@@ -9,10 +9,15 @@
 use arrow_array::RecordBatch;
 
 use crate::error::{Error, Result};
-use crate::{risk_difference, state_occupation, weights_recomputed};
+use crate::{rank_sets, risk_difference, state_occupation, weights_recomputed};
 
 /// The kinds [`call`] runs.
-pub const KINDS: [&str; 3] = ["risk_difference", "state_occupation", "weights_recomputed"];
+pub const KINDS: [&str; 4] = [
+    "rank_sets",
+    "risk_difference",
+    "state_occupation",
+    "weights_recomputed",
+];
 
 /// Runs the estimator `kind` on `frame` with the parameters in `params`, a
 /// TOML table.
@@ -27,6 +32,10 @@ pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch
         "risk_difference" => {
             let params = risk_difference::Params::from_toml(params)?;
             risk_difference::run(frame, &params)
+        }
+        "rank_sets" => {
+            let params = rank_sets::Params::from_toml(params)?;
+            rank_sets::run(frame, &params)
         }
         "state_occupation" => {
             let params = state_occupation::Params::from_toml(params)?;

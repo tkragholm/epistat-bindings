@@ -195,3 +195,23 @@ fn a_standardised_subgroup_takes_the_comparisons_strata() {
             .all(|c| !c.params.as_ref().unwrap().contains_key("stratum"))
     );
 }
+
+#[test]
+fn the_rank_sets_rank_the_levels_of_their_column() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let ranks = calls_of(&calls, "ranks");
+    assert_eq!(ranks.len(), 1);
+    assert!(ranks[0].runs);
+    let params = ranks[0].params.as_ref().unwrap();
+    assert_eq!(
+        params["slice"].as_str(),
+        Some("rank_sets:school_completion:region")
+    );
+    assert_eq!(params["axis"].as_str(), Some("region"));
+    assert!(!params.contains_key("stratum"), "a matched design");
+    epistat_bindings::rank_sets::Params::from_toml(&ranks[0].params_toml().unwrap())
+        .expect("the planned parameters are the call's");
+    let unnamed = EXAMPLE.replace("by = \"region\"\n", "");
+    let calls = plan(&spec::read(&unnamed).unwrap(), None).unwrap();
+    assert!(calls_of(&calls, "ranks").iter().all(|c| !c.runs));
+}

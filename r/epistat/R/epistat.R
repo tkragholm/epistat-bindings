@@ -139,6 +139,56 @@ risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
   estimate("risk_difference", frame, params)
 }
 
+#' Joint confidence sets for the ranks of the levels of an axis
+#'
+#' The levels are the cells of [risk_difference()] with `by = axis` and
+#' `stratum`, drawn under one shared draw, so their draws are dependent as
+#' their estimates are. Rank 1 is the lowest risk difference.
+#'
+#' @param frame A data frame, that of [risk_difference()] with the `axis`
+#'   column.
+#' @param ages Ages at which the levels are ranked.
+#' @param axis The column whose levels are ranked.
+#' @param replicates Bootstrap replicates.
+#' @param seed Seed of the draw.
+#' @param cause The cause whose incidence is compared.
+#' @param level Coverage of the sets and intervals.
+#' @param slice Optional: seed the draw with this slice of `seed`.
+#' @param stratum The stratum keys of a standardised comparison, as in
+#'   [risk_difference()].
+#' @return A data frame with, at each age, one row per level whose estimate
+#'   is defined and that has a draw in every replicate, when there are at
+#'   least two such levels and three replicates: `level`, `age`, `estimate`,
+#'   `lower` and `upper` (the level's percentile interval), `shrunk` (the
+#'   empirical Bayes estimate), `rank`, `rank_low` and `rank_high`, `groups`,
+#'   `critical` (the critical value of the joint set), and the unweighted
+#'   counts `n_exposed`, `n_comparator`, `events_exposed` and
+#'   `events_comparator`.
+#' @examples
+#' frame <- data.frame(
+#'   time = 1 + (0:59 * 37) %% 70 / 10,
+#'   event = rep(c(1L, 0L, 2L, 1L, 1L, 0L), 10),
+#'   exposed = 0:59 %% 3 != 0,
+#'   family = 0:59 %/% 3,
+#'   group = rep(rep(c("a", "b", "c"), each = 3), length.out = 60)
+#' )
+#' rank_sets(frame, ages = 4, axis = "group", replicates = 50, seed = 1)
+#' @export
+rank_sets <- function(frame, ages, axis, replicates, seed, cause = 1L,
+                      level = 0.95, slice = NULL, stratum = character()) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    cause = as.integer(cause),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    axis = axis,
+    stratum = as.list(as.character(stratum))
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("rank_sets", frame, params)
+}
+
 #' Aalen-Johansen state occupation probabilities with a clustered bootstrap
 #'
 #' The probability of each state at each of `ages`, in each arm, and

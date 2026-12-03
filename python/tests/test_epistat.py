@@ -232,3 +232,20 @@ def test_a_standardised_level_takes_the_comparators_of_its_strata():
     alone = pl.DataFrame(epistat.risk_difference(frame.take([0, 2]), ages=[3], replicates=0, seed=1))
     assert result["level"].to_list() == ["x", "y"]
     assert result["estimate"][0] == alone["estimate"][0]
+
+
+def test_the_rank_sets_rank_each_level_at_each_age():
+    n = 90
+    frame = pa.table(
+        {
+            "time": [1.0 + ((i * 37) % 70) / 10 for i in range(n)],
+            "event": pa.array([[1, 0, 2, 1, 1, 0][i % 6] for i in range(n)], pa.int32()),
+            "exposed": [i % 3 != 0 for i in range(n)],
+            "family": pa.array([i // 3 for i in range(n)], pa.int32()),
+            "group": [["a", "b", "c"][(i // 3) % 3] for i in range(n)],
+        }
+    )
+    result = pl.DataFrame(epistat.rank_sets(frame, ages=[3, 6], axis="group", replicates=60, seed=11))
+    assert result.height == 6
+    assert sorted(result.filter(pl.col("age") == 3.0)["rank"].to_list()) == [1, 2, 3]
+    assert (result["rank_low"] <= result["rank"]).all() and (result["rank"] <= result["rank_high"]).all()

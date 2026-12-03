@@ -32,6 +32,7 @@ __all__ = [
     "UnsupportedError",
     "estimate",
     "plan",
+    "rank_sets",
     "read_spec",
     "risk_difference",
     "state_occupation",
@@ -208,6 +209,68 @@ def risk_difference(
     if slice is not None:
         params["slice"] = slice
     return estimate("risk_difference", frame, params)
+
+
+def rank_sets(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    axis: str,
+    replicates: int,
+    seed: int,
+    cause: int = 1,
+    level: float = 0.95,
+    slice: str | None = None,
+    stratum: Sequence[str] = (),
+) -> ArrowFrame:
+    """Joint confidence sets for the ranks of the levels of ``axis`` by their risk differences.
+
+    The levels are the cells of :func:`risk_difference` with ``by=[axis]``
+    and ``stratum``, drawn under one shared draw, so their draws are
+    dependent as their estimates are. Rank 1 is the lowest difference. At
+    each age the result has one row per level whose estimate is defined and
+    that has a draw in every replicate, when there are at least two such
+    levels and three replicates: ``level``, ``age``, ``estimate``, ``lower``
+    and ``upper`` (the level's percentile interval), ``shrunk`` (the
+    empirical Bayes estimate), ``rank``, ``rank_low`` and ``rank_high``,
+    ``groups``, ``critical`` (the critical value of the joint set), and the
+    unweighted counts ``n_exposed``, ``n_comparator``, ``events_exposed`` and
+    ``events_comparator``.
+
+    Parameters
+    ----------
+    frame : frame
+        That of :func:`risk_difference`, with the ``axis`` column.
+    ages : sequence of float
+        Ages at which the levels are ranked.
+    axis : str
+        The column whose levels are ranked.
+    replicates : int
+        Bootstrap replicates.
+    seed : int
+        Seed of the draw.
+    cause : int, default 1
+        The cause whose incidence is compared.
+    level : float, default 0.95
+        Coverage of the sets and intervals.
+    slice : str, optional
+        Seed the draw with this slice of ``seed``.
+    stratum : sequence of str, optional
+        The stratum keys of a standardised comparison, as in
+        :func:`risk_difference`.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "axis": axis,
+        "stratum": list(stratum),
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("rank_sets", frame, params)
 
 
 def state_occupation(

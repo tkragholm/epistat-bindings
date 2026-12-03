@@ -152,3 +152,18 @@ test_that("a standardised level takes the comparators of its strata", {
   expect_equal(result$level, c("x", "y"))
   expect_identical(result$estimate[1], alone$estimate[1])
 })
+
+test_that("the rank sets rank each level at each age", {
+  frame <- data.frame(
+    time = 1 + (0:89 * 37) %% 70 / 10,
+    event = rep(c(1L, 0L, 2L, 1L, 1L, 0L), 15),
+    exposed = 0:89 %% 3 != 0,
+    family = 0:89 %/% 3,
+    group = rep(rep(c("a", "b", "c"), each = 3), length.out = 90)
+  )
+  result <- rank_sets(frame, ages = c(3, 6), axis = "group", replicates = 60,
+                      seed = 11)
+  expect_equal(nrow(result), 6)
+  expect_equal(sort(result$rank[result$age == 3]), c(1, 2, 3))
+  expect_true(all(result$rank_low <= result$rank & result$rank <= result$rank_high))
+})

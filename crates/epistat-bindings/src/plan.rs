@@ -5,7 +5,7 @@
 //! derived from the specification, and what the frame of the call holds. The
 //! data stay outside: a call names the outcome it reads and the columns its
 //! frame must have, and the caller builds the frame and passes it with the
-//! parameters to [`crate::call`].
+//! parameters to [`crate::call()`].
 //!
 //! # Parameters from the specification
 //!
@@ -40,13 +40,16 @@
 //! | the same with `interaction = true` | one per reporting set and axis, with the draws | `interaction:<label>:<axis>` |
 //! | `state_occupation` | one per outcome | `<outcome>`, then `:exposed` or `:comparator`, and for the time in state `:expectancy:` before the arm |
 //! | `weights_recomputed` | one per reporting set | `weights_recomputed:<label>` |
+//! | `rank_sets` | one per reporting set | `rank_sets:<label>:<axis>` |
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
 //! Under that design a subgroup call takes the same keys as `stratum`, so the
 //! cell of a level holds the comparators of the strata its exposed occupy,
 //! and its frame holds the exposed reweighted to the stratum distribution of
-//! all exposed: in stratum `s` at level `L`, `n_E(s) / n_E,L(s)`.
+//! all exposed: in stratum `s` at level `L`, `n_E(s) / n_E,L(s)`. A
+//! `rank_sets` call ranks the levels of its estimand's `by` column, with the
+//! same keys and the same frame under that design.
 //!
 //! An estimand of a kind this version does not run is listed with
 //! `runs = false` and a note, and so is a part of a running estimand that
@@ -63,7 +66,7 @@ use serde::Serialize;
 
 use crate::error::Result;
 use crate::spec::{
-    AlsoReport, Estimand, Outcome, ReportingSets, RiskDifference, Spec, WeightsRecomputed,
+    AlsoReport, Estimand, Outcome, RankSets, ReportingSets, RiskDifference, Spec, WeightsRecomputed,
 };
 
 /// One call of a plan.
@@ -71,7 +74,7 @@ use crate::spec::{
 pub struct Call {
     /// The estimand the call belongs to.
     pub estimand: String,
-    /// The kind of the call, as [`crate::call`] takes it.
+    /// The kind of the call, as [`crate::call()`] takes it.
     pub kind: String,
     /// The outcome whose frame the call reads.
     pub outcome: Option<String>,
@@ -93,7 +96,7 @@ pub struct Call {
 }
 
 impl Call {
-    /// The parameters as the TOML text [`crate::call`] reads.
+    /// The parameters as the TOML text [`crate::call()`] reads.
     #[must_use]
     pub fn params_toml(&self) -> Option<String> {
         self.params.as_ref().map(ToString::to_string)
@@ -128,6 +131,7 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
                 }
             }
             Estimand::WeightsRecomputed(e) => weights_recomputed(&spec, name, e, &mut calls),
+            Estimand::RankSets(e) => rank_sets(&spec, name, e, &mut calls),
             other => calls.push(not_run(name, kind_name(other), None)),
         }
     }
@@ -412,6 +416,59 @@ fn weights_recomputed(spec: &Spec, name: &str, e: &WeightsRecomputed, calls: &mu
                      nothing to recompute"
                         .to_owned()
                 }),
+            });
+        }
+    }
+}
+
+fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
+    let standardised = !spec.comparison.design.is_matched();
+    for outcome in &e.outcomes {
+        for set in sets(spec, outcome, &spec.outcomes[outcome]) {
+            let Some(axis) = &e.by else {
+                calls.push(Call {
+                    outcome: Some(set.outcome.clone()),
+                    label: Some(set.label.clone()),
+                    reporting_age: set.reporting_age,
+                    ..not_run(
+                        name,
+                        "rank_sets".into(),
+                        Some("the estimand names no column to rank in `by`".into()),
+                    )
+                });
+                continue;
+            };
+            let mut params = toml::Table::new();
+            params.insert("ages".into(), values(&set.ages));
+            params.insert("cause".into(), toml::Value::Integer(1));
+            params.extend(inference(spec, e.replicates));
+            params.insert(
+                "slice".into(),
+                toml::Value::String(format!("rank_sets:{}:{axis}", set.label)),
+            );
+            params.insert("axis".into(), toml::Value::String(axis.clone()));
+            let mut columns = time_to_event_columns(std::slice::from_ref(axis));
+            if standardised {
+                params.insert("stratum".into(), values(&spec.comparison.keys));
+                columns.extend(
+                    spec.comparison
+                        .keys
+                        .iter()
+                        .filter(|key| *key != axis)
+                        .cloned(),
+                );
+            }
+            calls.push(Call {
+                estimand: name.to_owned(),
+                kind: "rank_sets".into(),
+                outcome: Some(set.outcome.clone()),
+                label: Some(set.label.clone()),
+                reporting_age: set.reporting_age,
+                axis: Some(axis.clone()),
+                columns,
+                params: Some(params),
+                runs: true,
+                note: None,
             });
         }
     }

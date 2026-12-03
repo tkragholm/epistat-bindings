@@ -160,6 +160,7 @@ of = "main_risk"
 kind = "rank_sets"
 outcomes = ["school_completion"]
 replicates = 50
+by = "region"
 
 [estimands.decomposition]
 kind = "kitagawa"

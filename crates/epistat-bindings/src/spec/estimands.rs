@@ -123,6 +123,8 @@ pub struct Of {
 #[serde(deny_unknown_fields)]
 pub struct RankSets {
     pub outcomes: Vec<String>,
+    /// The column whose levels are ranked.
+    pub by: Option<String>,
     pub replicates: Option<u32>,
 }
 
