@@ -309,3 +309,26 @@ test_that("the mean difference has a cell per level", {
   expect_equal(result$level, c("a", "b"))
   expect_true(all(is.na(result$age)))
 })
+
+test_that("the Markov test has a row per landmark and qualifying state", {
+  moves <- data.frame(
+    id = c(0L, 0L, 1L, 1L, 2L, 3L, 3L, 4L, 4L, 5L, 6L, 6L, 7L),
+    start = c(0, 2, 0, 1, 0, 0, 4, 0, 1.5, 0, 0, 3, 0),
+    stop = c(2, 5, 1, 4, 6, 3, 6, 1.5, 5, 6, 2.5, 6, 5),
+    from = c("a", "b", "a", "b", "a", "a", "b", "a", "b", "a", "a", "b", "b"),
+    to = c("b", "a", "b", "gone", "gone", "gone", "gone", "b", "gone", "gone",
+           "b", "gone", "gone"),
+    exposed = rep(c(TRUE, FALSE), c(7, 6))
+  )
+  result <- markov_test(moves, states = c("a", "b"),
+                        transitions = list(c("a", "b"), c("b", "a")),
+                        landmarks = c(0.5, 1.5), replicates = 20, seed = 1,
+                        slice = "m")
+  exposed <- result[result$arm == "exposed" & result$from == "a", ]
+  expect_equal(exposed$qualifying, c("a", "b", "a", "b"))
+  expect_equal(unique(result$arm[result$from == "b"]), "exposed")
+  expect_error(markov_test(moves, states = c("a", "b"),
+                           transitions = list(c("a", "a")), landmarks = 1,
+                           replicates = 0, seed = 1),
+               "to itself", class = "epistat_input_error")
+})

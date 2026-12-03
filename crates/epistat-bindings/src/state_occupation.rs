@@ -180,7 +180,7 @@ struct Columns<'a> {
 
 /// The code of each row's value of `name` among `states`, from 1; 0 for a
 /// value that is none of them.
-fn state_codes(batch: &RecordBatch, name: &str, states: &[String]) -> Result<Vec<u32>> {
+pub(crate) fn state_codes(batch: &RecordBatch, name: &str, states: &[String]) -> Result<Vec<u32>> {
     let levels = frame::levels(batch, name)?;
     let codes: Vec<u32> = levels
         .labels

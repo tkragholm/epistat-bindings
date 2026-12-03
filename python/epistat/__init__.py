@@ -34,6 +34,7 @@ __all__ = [
     "e_value",
     "estimate",
     "heterogeneity",
+    "markov_test",
     "mean_difference",
     "outcome_gap",
     "prevalence_rank_sets",
@@ -195,6 +196,63 @@ def concordance(
     if slice is not None:
         params["slice"] = slice
     return estimate("concordance", frame, params)
+
+
+def markov_test(
+    frame: Any,
+    *,
+    states: Sequence[str],
+    transitions: Sequence[tuple[str, str]],
+    landmarks: Sequence[float],
+    replicates: int,
+    seed: int,
+    slice: str | None = None,
+) -> ArrowFrame:
+    """The Titman-Putter test of the Markov property for transitions, in each arm.
+
+    The frame has one row per person and stay: ``id``, ``start`` and
+    ``stop``, ``from`` (the state of the stay, one of ``states``), ``to`` (the
+    state entered at ``stop``; any other value ends follow-up) and
+    ``exposed``. The test is unweighted. A stay of no length is joined to the
+    stay it ends, and a return in another state after a gap is a new entry.
+
+    For each transition and arm the qualifying states are its origin and
+    every state a stay of the arm ends in the origin from. The result has one
+    row per transition, arm, landmark and qualifying state: ``trace``,
+    ``variance``, ``normalised_trace`` (null where the variance is 0),
+    ``events_after``, ``occupied``, and the state's ``statistic`` and
+    ``p_value`` from a wild bootstrap. A transition has no rows in an arm
+    where it never happens.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    states : sequence of str
+        The state space.
+    transitions : sequence of (str, str)
+        The transitions tested, as (from, to).
+    landmarks : sequence of float
+        Landmark times, on the time axis of the stays.
+    replicates : int
+        Wild bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the multipliers.
+    slice : str, optional
+        Name the seeds by this slice of ``seed``: a transition in an arm takes
+        ``"{slice}|{from}|{to}|True"`` for the exposed and ``...|False`` for
+        the comparators.
+    """
+    params: dict[str, Any] = {
+        "states": list(states),
+        "transitions": [[str(a), str(b)] for a, b in transitions],
+        "landmarks": [float(landmark) for landmark in landmarks],
+        "replicates": replicates,
+        "seed": seed,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("markov_test", frame, params)
 
 
 def mean_difference(

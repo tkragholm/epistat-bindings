@@ -242,6 +242,61 @@ heterogeneity <- function(frame, ages, replicates, seed, axis, low, high,
   estimate("heterogeneity", frame, params)
 }
 
+#' The Titman-Putter test of the Markov property, in each arm
+#'
+#' Whether the intensity of a transition depends on the state a person
+#' occupied at an earlier landmark, which the Markov property rules out
+#' (Titman and Putter, 2022). For each transition and arm the qualifying
+#' states are its origin and every state a stay of the arm ends in the origin
+#' from. A wild bootstrap with standard normal multipliers gives the p-value,
+#' `(1 + c) / (1 + B)` with `c` of `B` replicates at or above the observed
+#' statistic.
+#'
+#' The frame has one row per person and stay: `id`, `start` and `stop`,
+#' `from` (the state of the stay, one of `states`), `to` (the state entered
+#' at `stop`; any other value ends follow-up) and `exposed`. The test is
+#' unweighted. A stay of no length is joined to the stay it ends, and a
+#' return in another state after a gap is a new entry.
+#'
+#' @param frame A data frame, or any object `nanoarrow` reads as a stream.
+#' @param states The state space.
+#' @param transitions A list of transitions, each `c(from, to)`.
+#' @param landmarks Landmark times, on the time axis of the stays.
+#' @param replicates Wild bootstrap replicates, 0 for none.
+#' @param seed Root seed of the multipliers.
+#' @param slice Optional: name the seeds by this slice of `seed`; a
+#'   transition in an arm takes `"{slice}|{from}|{to}|True"` for the exposed
+#'   and `"...|False"` for the comparators.
+#' @return A data frame with one row per transition, arm, landmark and
+#'   qualifying state: `trace`, `variance`, `normalised_trace` (`NA` where
+#'   the variance is 0), `events_after`, `occupied`, and the state's
+#'   `statistic` and `p_value`. A transition has no rows in an arm where it
+#'   never happens.
+#' @examples
+#' stays <- data.frame(
+#'   id = c(0L, 0L, 1L, 1L, 2L, 3L, 3L, 4L),
+#'   start = c(0, 2, 0, 1, 0, 0, 3, 0),
+#'   stop = c(2, 5, 1, 4, 6, 3, 6, 5),
+#'   from = c("a", "b", "a", "b", "a", "a", "b", "b"),
+#'   to = c("b", "gone", "b", "gone", "gone", "b", "gone", "gone"),
+#'   exposed = TRUE
+#' )
+#' markov_test(stays, states = c("a", "b"), transitions = list(c("a", "b")),
+#'             landmarks = c(0.5, 1.5), replicates = 20, seed = 1)
+#' @export
+markov_test <- function(frame, states, transitions, landmarks, replicates,
+                        seed, slice = NULL) {
+  params <- list(
+    states = as.list(as.character(states)),
+    transitions = lapply(transitions, function(pair) as.list(as.character(pair))),
+    landmarks = as.list(as.double(landmarks)),
+    replicates = replicates,
+    seed = seed
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("markov_test", frame, params)
+}
+
 #' E-values of risk ratios
 #'
 #' The E-value of each risk ratio, and of the limit of its interval nearer

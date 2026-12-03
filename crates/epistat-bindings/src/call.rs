@@ -10,15 +10,16 @@ use arrow_array::RecordBatch;
 
 use crate::error::{Error, Result};
 use crate::{
-    concordance, e_value, heterogeneity, mean_difference, rank_sets, risk_difference, risk_ratio,
-    state_occupation, weights_recomputed,
+    concordance, e_value, heterogeneity, markov_test, mean_difference, rank_sets, risk_difference,
+    risk_ratio, state_occupation, weights_recomputed,
 };
 
 /// The kinds [`call`] runs.
-pub const KINDS: [&str; 11] = [
+pub const KINDS: [&str; 12] = [
     "concordance",
     "e_value",
     "heterogeneity",
+    "markov_test",
     "mean_difference",
     "outcome_gap",
     "prevalence_rank_sets",
@@ -54,6 +55,10 @@ pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch
         "heterogeneity" => {
             let params = heterogeneity::Params::from_toml(params)?;
             heterogeneity::run(frame, &params)
+        }
+        "markov_test" => {
+            let params = markov_test::Params::from_toml(params)?;
+            markov_test::run(frame, &params)
         }
         "mean_difference" => {
             let params = mean_difference::Params::from_toml(params)?;

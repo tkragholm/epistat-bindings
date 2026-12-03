@@ -386,3 +386,34 @@ def test_the_e_values_read_a_risk_ratio_result():
     rr = 1 / ratio if ratio < 1 else ratio
     assert result["e_value"][0] == pytest.approx(rr + (rr * (rr - 1)) ** 0.5, rel=1e-14)
     assert set(result.columns) >= {"e_value_limit", "complement_ratio", "e_value_complement"}
+
+
+def markov_stays() -> pa.Table:
+    """Two arms of four people moving between a and b, one returning after a gap."""
+    return pa.table(
+        {
+            "id": pa.array([0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7], pa.int32()),
+            "start": [0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 4.0, 0.0, 1.5, 0.0, 0.0, 3.0, 0.0],
+            "stop": [2.0, 5.0, 1.0, 4.0, 6.0, 3.0, 6.0, 1.5, 5.0, 6.0, 2.5, 6.0, 5.0],
+            "from": ["a", "b", "a", "b", "a", "a", "b", "a", "b", "a", "a", "b", "b"],
+            "to": ["b", "a", "b", "gone", "gone", "gone", "gone", "b", "gone", "gone", "b", "gone", "gone"],
+            "exposed": [True] * 7 + [False] * 6,
+        }
+    )
+
+
+def test_the_markov_test_has_a_row_per_landmark_and_qualifying_state():
+    result = pl.DataFrame(
+        epistat.markov_test(
+            markov_stays(), states=["a", "b"], transitions=[("a", "b"), ("b", "a")],
+            landmarks=[0.5, 1.5], replicates=20, seed=1, slice="m",
+        )
+    )
+    exposed = result.filter((pl.col("arm") == "exposed") & (pl.col("from") == "a"))
+    assert exposed["qualifying"].to_list() == ["a", "b", "a", "b"]
+    assert exposed["landmark"].to_list() == [0.5, 0.5, 1.5, 1.5]
+    # Only the exposed move from b to a.
+    assert result.filter(pl.col("from") == "b")["arm"].unique().to_list() == ["exposed"]
+    with pytest.raises(epistat.InputError, match="to itself"):
+        epistat.markov_test(markov_stays(), states=["a", "b"], transitions=[("a", "a")],
+                            landmarks=[1.0], replicates=0, seed=1)

@@ -91,6 +91,17 @@ interval, so the limits are passed one at a time. With the arms' incidences
 it also gives the ratio of not having the outcome, whose E-value differs
 from the ratio's for a common outcome.
 
+`markov_test` is the Titman-Putter test of the Markov property for chosen
+transitions, in each arm, on the frame of `state_occupation`. Unlike that
+call it repairs two patterns of register stays rather than refusing them,
+because the repair is part of epistat's test data: a stay of no length is
+joined to the stay it ends, and a return in another state after a gap
+becomes a row of weight 0 that the unweighted test leaves out. The
+qualifying states come from the frame, the origin and every state that
+leads into it, so a caller does not list them per transition. A seed is
+named per transition and arm, which keeps the p-value of one transition
+fixed when another is added.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame
