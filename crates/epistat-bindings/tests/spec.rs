@@ -3,8 +3,8 @@
 
 use epistat_bindings::Kind;
 use epistat_bindings::spec::{
-    self, AgeRule, Allocation, ArmEstimands, BuilderOptions, Design, EnrolmentReference, Estimand,
-    Index, LastYear, Lookback, Residual, Socio13Options, StartAge, StudentCode,
+    self, AgeRule, Allocation, ArmEstimands, Builder, BuilderOptions, Design, EnrolmentReference,
+    Estimand, Index, LastYear, Lookback, Residual, Socio13Options, StartAge, StudentCode,
 };
 
 const EXAMPLE: &str = include_str!("data/example.toml");
@@ -40,7 +40,7 @@ fn socio13(options: &BuilderOptions) -> &Socio13Options {
 #[test]
 fn the_example_reads_with_its_values() {
     let s = spec::read(EXAMPLE).unwrap();
-    assert_eq!(s.version.to_string(), "0");
+    assert_eq!(s.version.to_string(), "0.1");
     assert_eq!(s.study.name, "example_study");
     assert_eq!(s.units.age_rule, AgeRule::Days365_25);
     assert_eq!(s.population.index, Index::Age { age: 16.0 });
@@ -65,24 +65,6 @@ fn the_example_reads_with_its_values() {
     };
     assert_eq!(by_group.of.as_deref(), Some("main_risk"));
     assert!(by_group.interaction);
-    assert_eq!(
-        s.arms["inpatient_only"].estimands,
-        Some(ArmEstimands::Headline)
-    );
-    let activity = socio13(&s.outcomes["activity"].options);
-    assert_eq!(activity.residual, Residual::PositiveCodes);
-    assert_eq!(activity.student_code, StudentCode::InactiveOther);
-    assert_eq!(activity.enrolment_reference, EnrolmentReference::AnyOverlap);
-    let idle = socio13(&s.outcomes["first_idle_year"].options);
-    assert_eq!(
-        idle.enrolment_reference,
-        EnrolmentReference::Day { month: 8, day: 15 }
-    );
-    let BuilderOptions::Income(earnings) = &s.outcomes["earnings"].options else {
-        panic!("earnings has income options");
-    };
-    assert_eq!(earnings.allocation, Allocation::DominantYear);
-    assert!(!earnings.full_years_only);
 }
 
 #[test]
@@ -98,15 +80,34 @@ fn every_builder_and_estimand_kind_is_used() {
     kinds.sort_unstable();
     kinds.dedup();
     assert_eq!(kinds.len(), 13, "{kinds:?}");
-    let mut builders: Vec<&str> = json["outcomes"]
-        .as_object()
-        .unwrap()
-        .values()
-        .map(|o| o["builder"].as_str().unwrap())
-        .collect();
+    let mut builders: Vec<Builder> = s.outcomes.values().map(|o| o.builder).collect();
     builders.sort_unstable();
     builders.dedup();
     assert_eq!(builders.len(), 5);
+}
+
+#[test]
+fn study_level_builder_options_reach_every_outcome_and_yield_to_its_own() {
+    let s = spec::read(EXAMPLE).unwrap();
+    let activity = socio13(&s.outcomes["activity"].options);
+    assert_eq!(activity.residual, Residual::PositiveCodes);
+    assert_eq!(activity.student_code, StudentCode::InactiveOther);
+    assert_eq!(activity.enrolment_reference, EnrolmentReference::AnyOverlap);
+    let idle = socio13(&s.outcomes["first_idle_year"].options);
+    assert_eq!(idle.residual, Residual::PositiveCodes);
+    assert_eq!(
+        idle.enrolment_reference,
+        EnrolmentReference::Day { month: 8, day: 15 }
+    );
+    let BuilderOptions::Income(earnings) = &s.outcomes["earnings"].options else {
+        panic!("earnings has income options");
+    };
+    assert_eq!(earnings.allocation, Allocation::DominantYear);
+    assert!(!earnings.full_years_only);
+    assert_eq!(
+        socio13(&s.builders["labour_status.socio13"]).residual,
+        Residual::PositiveCodes
+    );
 }
 
 #[test]
@@ -124,13 +125,14 @@ fn every_arm_resolves_to_its_changed_keys() {
         Some("born_in_country")
     );
     assert_eq!(any_age.exposure.lookback, Lookback::AsObserved);
+    // A study-level option changed by an arm reaches every outcome of the builder.
     let negative = s.arm("negative_residual").unwrap();
-    assert_eq!(
-        socio13(&negative.outcomes["activity"].options).residual,
-        Residual::Negative
-    );
-    let idle = &negative.outcomes["first_idle_year"].options;
-    assert_eq!(socio13(idle).residual, Residual::PositiveCodes);
+    for outcome in ["activity", "first_idle_year"] {
+        assert_eq!(
+            socio13(&negative.outcomes[outcome].options).residual,
+            Residual::Negative
+        );
+    }
     let weighted = s.arm("weighted_earnings").unwrap();
     let BuilderOptions::Income(income) = &weighted.outcomes["earnings"].options else {
         panic!("earnings has income options");
@@ -149,15 +151,87 @@ fn every_arm_resolves_to_its_changed_keys() {
 }
 
 #[test]
+fn the_headline_estimands_are_declared() {
+    let s = spec::read(EXAMPLE).unwrap();
+    assert_eq!(s.headline, ["main_risk", "occupancy"]);
+    assert_eq!(
+        s.arms["inpatient_only"].estimands,
+        Some(ArmEstimands::Headline)
+    );
+    assert_eq!(
+        s.arm_estimands("inpatient_only").unwrap(),
+        ["main_risk", "occupancy"]
+    );
+    assert_eq!(
+        s.arm_estimands("standardised").unwrap(),
+        ["main_risk", "earnings_gap"]
+    );
+    assert_eq!(s.arm_estimands("any_age").unwrap().len(), 14);
+    let none = with(
+        "scales = [\"difference\"]\nheadline = true",
+        "scales = [\"difference\"]",
+    )
+    .replace(
+        "also = [\"time_in_state\"]\nheadline = true",
+        "also = [\"time_in_state\"]",
+    );
+    starts(&refused(&none, Kind::Spec), "arms.inpatient_only.estimands");
+}
+
+/// The example as version 0.0: without the keys version 0.1 added.
+fn version_0_0() -> String {
+    let start = EXAMPLE.find("# Options for every outcome").unwrap();
+    let end = EXAMPLE.find("[outcomes.school_completion]").unwrap();
+    let mut text = format!("{}{}", &EXAMPLE[..start], &EXAMPLE[end..]);
+    for (from, to) in [
+        ("version = \"0.1\"", "version = \"0\""),
+        ("headline = true\n", ""),
+        (
+            "\"builders.labour_status.socio13.residual\" = \"negative\"",
+            "\"outcomes.activity.residual\" = \"negative\"",
+        ),
+    ] {
+        text = text.replace(from, to);
+    }
+    text
+}
+
+#[test]
+fn version_0_0_reads_without_the_keys_of_0_1() {
+    let s = spec::read(&version_0_0()).unwrap();
+    assert_eq!(s.version.to_string(), "0");
+    assert!(s.headline.is_empty() && s.builders.is_empty());
+    let m = s.arm_estimands("inpatient_only").unwrap_err().message;
+    assert!(m.contains("does not declare its headline estimands"), "{m}");
+    let with_builders = version_0_0().replace(
+        "[outcomes.school_completion]",
+        "[builders.income.ind]\nallocation = \"weighted\"\n\n[outcomes.school_completion]",
+    );
+    starts(&refused(&with_builders, Kind::Spec), "builders");
+    let with_headline = version_0_0().replace(
+        "scales = [\"difference\"]",
+        "scales = [\"difference\"]\nheadline = true",
+    );
+    starts(
+        &refused(&with_headline, Kind::Spec),
+        "estimands.main_risk.headline",
+    );
+}
+
+#[test]
 fn the_json_form_carries_the_values() {
     let s = spec::read(EXAMPLE).unwrap();
     let json: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-    assert_eq!(json["version"], "0");
+    assert_eq!(json["version"], "0.1");
     assert_eq!(json["population"]["entry_years"]["last"], 2010);
     assert_eq!(json["exposure"]["window"]["start_age"], 6.0);
     assert_eq!(json["estimands"]["main_risk"]["kind"], "risk_difference");
     assert_eq!(
-        json["outcomes"]["earnings"]["options"]["allocation"],
+        json["headline"],
+        serde_json::json!(["main_risk", "occupancy"])
+    );
+    assert_eq!(
+        json["builders"]["income.ind"]["allocation"],
         "dominant_year"
     );
     assert_eq!(
@@ -173,27 +247,26 @@ fn the_json_form_carries_the_values() {
 
 #[test]
 fn the_version_is_checked_first() {
-    let m = refused(&with("version = \"0\"", "version = \"1\""), Kind::Spec);
+    let m = refused(&with("version = \"0.1\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 0"),
+        m.contains("reads major version 0 up to minor version 1"),
         "{m}"
     );
-    assert!(spec::read(&with("version = \"0\"", "version = \"0.0\"")).is_ok());
     starts(
-        &refused(&with("version = \"0\"", "version = \"0.1\""), Kind::Spec),
+        &refused(&with("version = \"0.1\"", "version = \"0.2\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0\"", "version = \"zero\""), Kind::Spec),
+        &refused(&with("version = \"0.1\"", "version = \"zero\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0\"", "version = 0"), Kind::Spec),
+        &refused(&with("version = \"0.1\"", "version = 0"), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("[spec]\nversion = \"0\"\n", ""), Kind::Spec),
+        &refused(&with("[spec]\nversion = \"0.1\"\n", ""), Kind::Spec),
         "spec.version",
     );
 }
@@ -295,6 +368,32 @@ fn builder_options_are_the_builders_own() {
     );
     starts(&m, "outcomes.weekly_activity.kind");
     assert!(m.contains("does not return amount outcomes"), "{m}");
+}
+
+#[test]
+fn study_level_builder_options_are_checked_where_they_are_written() {
+    let m = refused(
+        &with(
+            "student_code = \"inactive_other\"",
+            "student_code = \"inactive_other\"\nallocation = \"weighted\"",
+        ),
+        Kind::Spec,
+    );
+    starts(&m, "builders.labour_status.socio13.allocation");
+    let m = refused(
+        &with("[builders.income.ind]", "[builders.income.tax]"),
+        Kind::Spec,
+    );
+    starts(&m, "builders.income.tax");
+    assert!(m.contains("there is no builder \"income.tax\""), "{m}");
+    let m = refused(
+        &with(
+            "[builders.income.ind]",
+            "[builders.education.kotre_uddf]\nx = 1\n\n[builders.income.ind]",
+        ),
+        Kind::Spec,
+    );
+    starts(&m, "builders.education.kotre_uddf.x");
 }
 
 #[test]

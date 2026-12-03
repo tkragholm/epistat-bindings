@@ -387,7 +387,7 @@ pub struct Arm {
 /// Which estimands an arm runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArmEstimands {
-    /// The study's headline estimands.
+    /// The estimands declared `headline = true`.
     Headline,
     Named(Vec<String>),
 }

@@ -11,7 +11,13 @@
 //! `[spec] version` is `"MAJOR"` or `"MAJOR.MINOR"`. A minor version adds keys
 //! and a major version may remove or change them. This reader reads major
 //! version 0 up to minor version [`MINOR`], and refuses a file written for a
-//! later minor version rather than ignoring keys it does not know.
+//! later minor version rather than ignoring keys it does not know. A key added
+//! in a minor version is refused in a file that declares an earlier one.
+//!
+//! Version 0.1 adds two things: `[builders.<group>.<name>]`, a builder's
+//! options for the whole study, which an outcome's own options override; and
+//! `headline = true` on an estimand, which makes it one of the estimands an
+//! arm's `estimands = "headline"` runs.
 
 mod estimands;
 mod outcomes;
@@ -48,7 +54,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 0;
+pub const MINOR: u32 = 1;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +69,14 @@ impl fmt::Display for Version {
             Some(minor) => write!(f, "{}.{minor}", self.major),
             None => write!(f, "{}", self.major),
         }
+    }
+}
+
+impl Version {
+    /// Whether the version is at least `0.minor`.
+    #[must_use]
+    pub fn has_minor(self, minor: u32) -> bool {
+        self.minor.unwrap_or(0) >= minor
     }
 }
 
@@ -83,8 +97,12 @@ pub struct Spec {
     pub markers: BTreeMap<String, Marker>,
     pub comparison: Comparison,
     pub time: Time,
+    /// The study-level options of each builder, by the builder's name.
+    pub builders: BTreeMap<String, BuilderOptions>,
     pub outcomes: BTreeMap<String, Outcome>,
     pub estimands: BTreeMap<String, Estimand>,
+    /// The estimands declared headline, which `estimands = "headline"` runs.
+    pub headline: Vec<String>,
     pub inference: Inference,
     pub disclosure: Disclosure,
     pub arms: BTreeMap<String, Arm>,
@@ -109,6 +127,8 @@ struct Document {
     markers: BTreeMap<String, Marker>,
     comparison: Comparison,
     time: Time,
+    #[serde(default)]
+    builders: toml::Table,
     outcomes: BTreeMap<String, toml::Table>,
     estimands: BTreeMap<String, toml::Table>,
     inference: Inference,
@@ -164,6 +184,35 @@ impl Spec {
         Ok(spec)
     }
 
+    /// The names of the estimands arm `name` runs.
+    ///
+    /// # Errors
+    ///
+    /// [`Kind::Spec`](crate::error::Kind::Spec) when there is no such arm, or
+    /// the arm runs the headline estimands of a version 0.0 specification,
+    /// which does not declare them.
+    pub fn arm_estimands(&self, name: &str) -> Result<Vec<String>> {
+        let Some(arm) = self.arms.get(name) else {
+            return Err(Error::spec(
+                "arms",
+                format!(
+                    "there is no arm \"{name}\"; the arms are {}",
+                    names(&self.arms)
+                ),
+            ));
+        };
+        match &arm.estimands {
+            None => Ok(self.estimands.keys().cloned().collect()),
+            Some(ArmEstimands::Named(names)) => Ok(names.clone()),
+            Some(ArmEstimands::Headline) if self.version.has_minor(1) => Ok(self.headline.clone()),
+            Some(ArmEstimands::Headline) => Err(Error::spec(
+                &format!("arms.{name}.estimands"),
+                "a version 0.0 specification does not declare its headline estimands; declare \
+                 them with headline = true in version 0.1",
+            )),
+        }
+    }
+
     /// The specification as JSON, for the Python and R layers.
     #[must_use]
     #[expect(clippy::missing_panics_doc, reason = "plain data always serialises")]
@@ -188,19 +237,35 @@ fn from_table(mut table: toml::Table, with_arms: bool) -> Result<Spec> {
         table.remove("arms");
     }
     let document: Document = typed(toml::Value::Table(table.clone()), "")?;
+    if !version.has_minor(1) && !document.builders.is_empty() {
+        return Err(Error::spec("builders", "needs specification version 0.1"));
+    }
+    let builders = outcomes::read_builders(document.builders)?;
     let outcomes = document
         .outcomes
         .into_iter()
         .map(|(name, t)| {
             let path = format!("outcomes.{name}");
-            outcomes::read(t, &path).map(|outcome| (name, outcome))
+            outcomes::read(t, &path, &builders).map(|outcome| (name, outcome))
         })
         .collect::<Result<BTreeMap<_, _>>>()?;
+    let mut headline = Vec::new();
     let estimands = document
         .estimands
         .into_iter()
-        .map(|(name, t)| {
+        .map(|(name, mut t)| {
             let path = format!("estimands.{name}");
+            if let Some(flag) = t.remove("headline") {
+                let key = at(&path, "headline");
+                if !version.has_minor(1) {
+                    return Err(Error::spec(&key, "needs specification version 0.1"));
+                }
+                match flag.as_bool() {
+                    Some(true) => headline.push(name.clone()),
+                    Some(false) => {}
+                    None => return Err(Error::spec(&key, "expected true or false")),
+                }
+            }
             estimands::read(t, &path).map(|estimand| (name, estimand))
         })
         .collect::<Result<BTreeMap<_, _>>>()?;
@@ -225,8 +290,10 @@ fn from_table(mut table: toml::Table, with_arms: bool) -> Result<Spec> {
         markers: document.markers,
         comparison: document.comparison,
         time: document.time,
+        builders: builders.read,
         outcomes,
         estimands,
+        headline,
         inference: document.inference,
         disclosure: document.disclosure,
         arms,
@@ -506,6 +573,15 @@ fn check_arm(spec: &Spec, name: &str, arm: &Arm) -> Result<()> {
     }
     if arm.set.is_empty() {
         return Err(Error::spec(&at(&path, "set"), "changes no key"));
+    }
+    if arm.estimands == Some(ArmEstimands::Headline)
+        && spec.version.has_minor(1)
+        && spec.headline.is_empty()
+    {
+        return Err(Error::spec(
+            &at(&path, "estimands"),
+            "runs the headline estimands, and no estimand is declared headline = true",
+        ));
     }
     if let Some(ArmEstimands::Named(names)) = &arm.estimands {
         if names.is_empty() {

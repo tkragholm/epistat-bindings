@@ -1,9 +1,13 @@
 //! `[outcomes.<name>]`: the keys every outcome has, and the options of the
 //! register builder it names.
 //!
-//! Each builder takes its own options and refuses any other. An option left
-//! out takes the builder's default, which is the rule a study gets without
-//! asking for another.
+//! Each builder takes its own options and refuses any other. From version
+//! 0.1, `[builders.<group>.<name>]` sets a builder's options for the whole
+//! study, such as `[builders.labour_status.socio13]`, and an outcome's own
+//! option overrides the study's for that outcome. An option set in neither
+//! place takes the builder's default.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +51,7 @@ pub enum Role {
 }
 
 /// The register semantics an outcome is built from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub enum Builder {
     /// Enrolment and completion from KOTRE and UDDF.
     #[serde(rename = "education.kotre_uddf")]
@@ -78,7 +82,7 @@ impl Builder {
         }
     }
 
-    const fn name(self) -> &'static str {
+    pub(super) const fn name(self) -> &'static str {
         match self {
             Self::EducationKotreUddf => "education.kotre_uddf",
             Self::LabourStatusSocio13 => "labour_status.socio13",
@@ -256,29 +260,57 @@ const COMMON: [&str; 9] = [
     "enabled",
 ];
 
-/// Reads one outcome table, at `path`.
-pub(super) fn read(table: toml::Table, path: &str) -> Result<Outcome> {
-    let (common, options): (toml::Table, toml::Table) = table
+/// The study-level options of each builder, from `[builders]`.
+pub(super) struct StudyOptions {
+    /// The options as written, which an outcome's own options override.
+    pub raw: BTreeMap<Builder, toml::Table>,
+    /// The options read, with the builder's defaults filled in.
+    pub read: BTreeMap<String, BuilderOptions>,
+}
+
+/// Reads `[builders]`, whose tables are named by the builder, as
+/// `[builders.labour_status.socio13]`.
+pub(super) fn read_builders(table: toml::Table) -> Result<StudyOptions> {
+    let mut out = StudyOptions {
+        raw: BTreeMap::new(),
+        read: BTreeMap::new(),
+    };
+    for (group, names) in table {
+        let toml::Value::Table(names) = names else {
+            return Err(Error::spec(
+                &at("builders", &group),
+                "expected a table of builders",
+            ));
+        };
+        for (name, options) in names {
+            let full = format!("{group}.{name}");
+            let path = format!("builders.{full}");
+            let builder: Builder = typed(toml::Value::String(full.clone()), &path)
+                .map_err(|_| Error::spec(&path, format!("there is no builder \"{full}\"")))?;
+            let toml::Value::Table(options) = options else {
+                return Err(Error::spec(
+                    &path,
+                    "expected a table of the builder's options",
+                ));
+            };
+            out.read
+                .insert(full, options_for(builder, options.clone(), &path)?);
+            out.raw.insert(builder, options);
+        }
+    }
+    Ok(out)
+}
+
+/// Reads one outcome table, at `path`, with the study's builder options
+/// under its own.
+pub(super) fn read(table: toml::Table, path: &str, study: &StudyOptions) -> Result<Outcome> {
+    let (common, own): (toml::Table, toml::Table) = table
         .into_iter()
         .partition(|(key, _)| COMMON.contains(&key.as_str()));
     let common: Common = typed(toml::Value::Table(common), path)?;
-    let options = match common.builder {
-        Builder::LabourStatusSocio13 => {
-            BuilderOptions::Socio13(builder_options(options, path, common.builder)?)
-        }
-        Builder::IncomeInd => {
-            BuilderOptions::Income(builder_options(options, path, common.builder)?)
-        }
-        Builder::EducationKotreUddf | Builder::LabourStatusDream | Builder::CostsDirect => {
-            if let Some(key) = options.keys().next() {
-                return Err(Error::spec(
-                    &at(path, key),
-                    format!("builder {} takes no options", common.builder.name()),
-                ));
-            }
-            BuilderOptions::None {}
-        }
-    };
+    let mut options = study.raw.get(&common.builder).cloned().unwrap_or_default();
+    options.extend(own);
+    let options = options_for(common.builder, options, path)?;
     if !common.builder.kinds().contains(&common.kind) {
         return Err(Error::spec(
             &at(path, "kind"),
@@ -300,6 +332,25 @@ pub(super) fn read(table: toml::Table, path: &str) -> Result<Outcome> {
         role: common.role,
         enabled: common.enabled,
         options,
+    })
+}
+
+/// The options of `builder` from `options`, at `path`.
+fn options_for(builder: Builder, options: toml::Table, path: &str) -> Result<BuilderOptions> {
+    Ok(match builder {
+        Builder::LabourStatusSocio13 => {
+            BuilderOptions::Socio13(builder_options(options, path, builder)?)
+        }
+        Builder::IncomeInd => BuilderOptions::Income(builder_options(options, path, builder)?),
+        Builder::EducationKotreUddf | Builder::LabourStatusDream | Builder::CostsDirect => {
+            if let Some(key) = options.keys().next() {
+                return Err(Error::spec(
+                    &at(path, key),
+                    format!("builder {} takes no options", builder.name()),
+                ));
+            }
+            BuilderOptions::None {}
+        }
     })
 }
 

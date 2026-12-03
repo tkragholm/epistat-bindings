@@ -1,13 +1,13 @@
-# An invented study that uses every part of specification v0. It describes
+# An invented study that uses every part of specification v0.1. It describes
 # no real study: its names, code lists, windows and seeds are made up to
 # exercise the reader.
 
 [spec]
-version = "0"
+version = "0.1"
 
 [study]
 name = "example_study"
-title = "An invented study that uses every key of specification v0"
+title = "An invented study that uses every key of specification v0.1"
 protocol = "protocol.md"
 
 [units]
@@ -71,6 +71,14 @@ competing = ["death"]
 censoring = ["emigration", "end_of_coverage"]
 reporting_sets = "all_cohorts"
 
+# Options for every outcome built by a builder; an outcome may override them.
+[builders.labour_status.socio13]
+residual = "positive_codes"
+student_code = "inactive_other"
+
+[builders.income.ind]
+allocation = "dominant_year"
+
 [outcomes.school_completion]
 kind = "event"
 builder = "education.kotre_uddf"
@@ -85,8 +93,6 @@ builder = "labour_status.socio13"
 event = "idle"
 reported_at = [22]
 role = "secondary"
-residual = "positive_codes"
-student_code = "inactive_other"
 enrolment_reference = "08-15"
 
 [outcomes.activity]
@@ -95,8 +101,6 @@ builder = "labour_status.socio13"
 states = ["studying", "working", "idle"]
 reported_at = [18, 22, 26]
 role = "primary"
-residual = "positive_codes"
-student_code = "inactive_other"
 
 [outcomes.weekly_activity]
 kind = "state"
@@ -111,7 +115,6 @@ builder = "income.ind"
 measures = ["wage_income"]
 reported_at = [24]
 role = "primary"
-allocation = "dominant_year"
 full_years_only = false
 
 [outcomes.care_costs]
@@ -127,6 +130,7 @@ kind = "risk_difference"
 estimator = "aalen_johansen"
 outcomes = ["school_completion", "first_idle_year"]
 scales = ["difference"]
+headline = true
 
 [estimands.by_group]
 kind = "risk_difference"
@@ -141,6 +145,7 @@ estimator = "aalen_johansen_multistate"
 outcomes = ["activity", "weekly_activity"]
 absorbing = ["death"]
 also = ["time_in_state"]
+headline = true
 
 [estimands.earnings_gap]
 kind = "mean_difference"
@@ -234,8 +239,8 @@ purpose = "Any qualifying diagnosis before the index age, in people born in the 
 set = { "exposure.window.start_age" = "any", "population.restrict" = "born_in_country" }
 
 [arms.negative_residual]
-purpose = "Every year outside education and work counts as idle, in the activity states."
-set = { "outcomes.activity.residual" = "negative" }
+purpose = "Every year outside education and work counts as idle."
+set = { "builders.labour_status.socio13.residual" = "negative" }
 estimands = "headline"
 
 [arms.weighted_earnings]
