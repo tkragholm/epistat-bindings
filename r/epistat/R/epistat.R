@@ -147,6 +147,9 @@ concordance <- function(frame, classifications, replicates, seed,
 #' @param stratum Stratum columns of a standardised comparison.
 #' @param slice Optional: seed the draws with this slice of `seed`.
 #' @param draws Also return the defined draws in `draws`.
+#' @param margins Optional: the amount `y` whose mean difference is split
+#'   into its parts. Its columns `y_zero` (1 where `y` is 0 or less, else 0)
+#'   and `y_positive` (`y` where above 0, else `NA`) are among `values`.
 #' @return A data frame with, per value, cell and age at which both arms
 #'   have an observed value, a row for the mean and one per quantile, and
 #'   with `cumulative` a row per cell for the sum: `axis` and `level`
@@ -154,7 +157,12 @@ concordance <- function(frame, classifications, replicates, seed,
 #'   `"quantile"` or `"cumulative_mean"`), `probability`, `age`, `n_exposed`,
 #'   `n_comparator`, `exposed` and `comparator` (each arm's statistic),
 #'   `estimate`, `lower`, `upper`, `replicates` (the defined draws) and `ages`
-#'   (the ages a sum covers).
+#'   (the ages a sum covers). With `margins`, rows with `value` `y` and
+#'   `statistic` `"extensive"` (the difference in the share with any times
+#'   the comparators' mean among those with some) and `"intensive"` (the
+#'   exposed share with any times the difference in that mean), whose
+#'   intervals are those of the mean difference each scales, times the
+#'   factor.
 #' @examples
 #' panel <- data.frame(
 #'   pay = c(10, 12, 9, 15, 11, 14, 8, 13),
@@ -169,7 +177,7 @@ mean_difference <- function(frame, values, ages = numeric(), replicates,
                             seed, level = 0.95, quantiles = numeric(),
                             cumulative = FALSE, by = character(),
                             overall = TRUE, stratum = character(),
-                            slice = NULL, draws = FALSE) {
+                            slice = NULL, draws = FALSE, margins = NULL) {
   params <- list(
     values = as.list(as.character(values)),
     ages = as.list(as.double(ages)),
@@ -184,6 +192,7 @@ mean_difference <- function(frame, values, ages = numeric(), replicates,
     draws = draws
   )
   if (!is.null(slice)) params$slice <- slice
+  if (!is.null(margins)) params$margins <- margins
   estimate("mean_difference", frame, params)
 }
 

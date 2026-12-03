@@ -248,6 +248,18 @@ test_that("the mean difference sums over the ages", {
   expect_equal(result$exposed[[2]], 8)
 })
 
+test_that("the margins split the mean difference", {
+  parted <- transform(panel, pay_zero = as.numeric(pay <= 0),
+                      pay_positive = ifelse(pay > 0, pay, NA))
+  result <- mean_difference(parted, values = c("pay_zero", "pay", "pay_positive"),
+                            ages = c(20, 21), replicates = 30, seed = 1,
+                            margins = "pay")
+  parts <- result[result$statistic %in% c("extensive", "intensive"), ]
+  expect_equal(parts$value, rep("pay", 4))
+  means <- result$estimate[result$value == "pay" & result$statistic == "mean"]
+  expect_equal(as.vector(tapply(parts$estimate, parts$age, sum)), means)
+})
+
 test_that("cluster labels are numbered in the order they first appear", {
   codes <- mean_difference(panel, values = "pay", ages = 20, replicates = 30,
                            seed = 1, draws = TRUE)

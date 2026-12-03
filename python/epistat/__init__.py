@@ -343,6 +343,7 @@ def mean_difference(
     stratum: Sequence[str] = (),
     slice: str | None = None,
     draws: bool = False,
+    margins: str | None = None,
 ) -> ArrowFrame:
     """Weighted mean and quantile differences between the arms, by cell and age.
 
@@ -367,6 +368,16 @@ def mean_difference(
     and ``comparator`` (each arm's statistic), ``estimate``, ``lower``,
     ``upper``, ``replicates`` (the defined draws) and ``ages`` (the ages a
     sum covers).
+
+    With ``margins`` naming an amount ``y``, whose columns ``y_zero`` (1
+    where ``y`` is 0 or less, else 0) and ``y_positive`` (``y`` where above
+    0, else null) are among ``values``, the result also splits the mean
+    difference of ``y`` at each cell and age into the extensive part, the
+    difference in the share with any times the comparators' mean among
+    those with some, and the intensive part, the exposed share with any
+    times the difference in that mean: rows with ``value`` ``y`` and
+    ``statistic`` ``"extensive"`` or ``"intensive"``. Each part's interval
+    is that of the mean difference it scales, times the factor.
 
     Parameters
     ----------
@@ -396,6 +407,8 @@ def mean_difference(
         Seed the draws with this slice of ``seed``.
     draws : bool, default False
         Also return the defined draws in ``draws``.
+    margins : str, optional
+        The amount whose mean difference is split into its parts.
     """
     params: dict[str, Any] = {
         "values": list(values),
@@ -412,6 +425,8 @@ def mean_difference(
     }
     if slice is not None:
         params["slice"] = slice
+    if margins is not None:
+        params["margins"] = margins
     return estimate("mean_difference", frame, params)
 
 

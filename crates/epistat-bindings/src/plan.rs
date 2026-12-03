@@ -639,6 +639,7 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
             let mut params = inference(spec, e.replicates);
             params.insert("values".into(), values(&parts));
             params.insert("ages".into(), values(&declared.reported_at));
+            params.insert("margins".into(), toml::Value::String(measure.clone()));
             params.insert(
                 "slice".into(),
                 toml::Value::String(format!("primary:{measure}:all:margins")),
@@ -656,8 +657,8 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
                 note: Some(format!(
                     "the rows with the measure observed; {measure}_zero is 1 where the measure \
                      is 0 or less and 0 elsewhere, and {measure}_positive is the measure where it \
-                     is above 0 and null elsewhere; the caller splits the mean difference into \
-                     its parts from the rows"
+                     is above 0 and null elsewhere; the call splits the mean difference into \
+                     its extensive and intensive parts"
                 )),
                 reads: None,
             });

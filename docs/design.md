@@ -82,6 +82,19 @@ dependent as their estimates are. The parts of a mean difference, such as
 the share with any income and the mean among those with some, are value
 columns the caller builds; one call then draws them together. The school
 absence contrasts are mean differences of one row per person, without ages.
+With `margins` naming an amount, the call also returns the two parts of its
+mean difference, the gap in the share with any of it times the comparators'
+mean among those with some, and the exposed share with some times the gap in
+that mean. They are formed from the result's own rows of those two means, so
+the caller builds the two columns and no more. A part has no draws of its
+own: its interval is that of the mean difference it scales, times the
+factor, which leaves out the uncertainty of the factor.
+
+Considered and rejected for the parts: deriving the two columns inside the
+call from the amount, which would need the call to drop the rows where the
+amount is not observed, and so draw fewer clusters than a frame of observed
+rows; and a draw of each part from the replicates of both means, which would
+give another interval than the one the parts have been reported with.
 
 `heterogeneity` compares the effect at two levels of one axis: the
 difference of their risk differences and the ratio of their risk ratios.
@@ -342,8 +355,9 @@ packages.
    coding the event, the arm and the design weight, giving each row its
    cluster as a code from 0 or a label, and, under a standardised design,
    the per-axis reweighting the plan's note describes. Columns a call
-   compares, such as the classifications of a concordance or the parts of
-   a mean difference, are the caller's too, and the note names them.
+   compares, such as the classifications of a concordance or the two
+   columns a mean difference is split by, are the caller's too, and the
+   note names them.
 2. The packages run the plan. `plan(spec, arm)` lists the calls, and
    `estimate(call.kind, frame, call.params)` runs one. The parameters go
    in unchanged: the seeds of every call are fixed by the specification's

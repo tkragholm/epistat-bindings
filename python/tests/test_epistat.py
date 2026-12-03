@@ -341,6 +341,24 @@ def test_the_mean_difference_sums_over_the_ages():
     assert result["exposed"][1] == 8.0
 
 
+def test_the_margins_split_the_mean_difference():
+    base = pl.DataFrame(panel()).with_columns(
+        (pl.col("pay") <= 0).cast(pl.Float64).alias("pay_zero"),
+        pl.when(pl.col("pay") > 0).then(pl.col("pay")).alias("pay_positive"),
+    )
+    result = pl.DataFrame(
+        epistat.mean_difference(
+            base, values=["pay_zero", "pay", "pay_positive"], ages=[20, 21], replicates=30, seed=1,
+            margins="pay",
+        )
+    )
+    parts = result.filter(pl.col("statistic").is_in(["extensive", "intensive"]))
+    assert parts["value"].to_list() == ["pay"] * 4
+    means = result.filter(pl.col("value") == "pay")["estimate"].head(2).to_list()
+    by_age = parts.group_by("age", maintain_order=True).agg(pl.col("estimate").sum())
+    assert by_age["estimate"].to_list() == pytest.approx(means)
+
+
 def test_cluster_labels_are_numbered_in_order_of_first_appearance():
     labels = [f"f{(i % 12) // 2:02d}" for i in range(24)]
     codes = pl.DataFrame(panel())

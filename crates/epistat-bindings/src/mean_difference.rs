@@ -76,6 +76,39 @@
 //! three), `replicates` (the defined draws) and `ages` (the ages the sum
 //! covers, null on the other rows). With `draws` the defined draws follow in
 //! `draws`.
+//!
+//! # The parts of a mean difference
+//!
+//! With `margins`, naming an amount `y`, the call also splits the mean
+//! difference of `y` into the part from the share of people with any of it
+//! and the part from the amount among those with some. The frame holds the
+//! two value columns the split reads, both among `values`: `<y>_zero`, 1
+//! where `y` is 0 or less and 0 elsewhere, and `<y>_positive`, `y` where it
+//! is above 0 and null elsewhere. With `p_a` the share with any in arm `a`,
+//! one minus the mean of `<y>_zero`, and `m_a` the mean of `<y>_positive`,
+//! the mean is `p_a m_a` and the difference splits as
+//!
+//! ```text
+//! p_E m_E - p_C m_C = (p_E - p_C) m_C + p_E (m_E - m_C)
+//! ```
+//!
+//! into the extensive part, the gap if the exposed who have some had the
+//! comparators' mean, and the intensive part, the further gap among those
+//! who have some. The identity holds for an amount that is not negative.
+//! The parts are computed from the rows of the two means, as the mean
+//! difference of `<y>_zero` times `-m_C` and that of `<y>_positive` times
+//! `1 - z_E`, `z_E` being the exposed mean of `<y>_zero`. They have no draws
+//! of their own: each interval is that of the mean difference the part
+//! scales, multiplied by the factor at its estimate, with the bounds in
+//! order, so it leaves out the uncertainty of the factor. `replicates` is
+//! that row's.
+//!
+//! The parts follow the rows of the values, per cell in the order of the
+//! cells and per age, the extensive before the intensive: `value` is `y`,
+//! `statistic` is `"extensive"` or `"intensive"`, `n_exposed` and
+//! `n_comparator` are those of `<y>_zero`, and `probability`, `exposed`,
+//! `comparator`, `ages` and `draws` are null. A window where either mean is
+//! undefined has no parts.
 
 use std::sync::Arc;
 
@@ -132,6 +165,9 @@ pub struct Params {
     /// [`crate::risk_difference`].
     #[serde(default)]
     pub stratum: Vec<String>,
+    /// The amount whose mean difference is split into its parts; see the
+    /// module documentation.
+    pub margins: Option<String>,
 }
 
 const fn yes() -> bool {
@@ -202,6 +238,16 @@ impl Params {
         }
         Level::confidence(params.level)
             .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        if let Some(amount) = &params.margins {
+            for column in [format!("{amount}_zero"), format!("{amount}_positive")] {
+                if !params.values.contains(&column) {
+                    return Err(Error::input(format!(
+                        "parameter margins: the parts of {amount} read the value {column}, \
+                         which values does not name"
+                    )));
+                }
+            }
+        }
         Ok(params)
     }
 
@@ -282,6 +328,18 @@ impl Arm {
     }
 }
 
+/// A mean row of the result, as a part reads it.
+struct MeanRow {
+    age: Option<f64>,
+    exposed: f64,
+    comparator: f64,
+    estimate: f64,
+    lower: Option<f64>,
+    upper: Option<f64>,
+    replicates: i64,
+    n: (Option<i64>, Option<i64>),
+}
+
 #[derive(Default)]
 struct Out {
     /// The axis and level of the cell whose rows are pushed.
@@ -338,6 +396,74 @@ impl Out {
             builder.values().append_slice(draws);
             builder.append(true);
         }
+    }
+
+    /// A part of a mean difference: `row`'s estimate and interval times
+    /// `factor`, with the counts of `counts`.
+    fn push_part(
+        &mut self,
+        value: &str,
+        statistic: &'static str,
+        row: &MeanRow,
+        factor: f64,
+        counts: (Option<i64>, Option<i64>),
+    ) {
+        let (low, high) = match (row.lower, row.upper) {
+            (Some(low), Some(high)) => {
+                let (low, high) = (low * factor, high * factor);
+                (Some(low.min(high)), Some(low.max(high)))
+            }
+            _ => (None, None),
+        };
+        self.axis.push(self.cell.0.clone());
+        self.level.push(self.cell.1.clone());
+        self.value.push(value.to_owned());
+        self.statistic.push(statistic);
+        for (slot, v) in self.numbers.iter_mut().zip([
+            None,
+            row.age,
+            None,
+            None,
+            Some(row.estimate * factor),
+            low,
+            high,
+        ]) {
+            slot.push(v);
+        }
+        for (slot, v) in
+            self.counts
+                .iter_mut()
+                .zip([counts.0, counts.1, Some(row.replicates), None])
+        {
+            slot.push(v);
+        }
+        if let Some(builder) = &mut self.draws {
+            builder.append(false);
+        }
+    }
+
+    /// The mean row of `value` in the current cell at `age`, if the result
+    /// has one.
+    fn mean_row(&self, value: &str, age: Option<f64>) -> Option<MeanRow> {
+        let [_, ages, exposed, comparator, estimate, lower, upper] = &self.numbers;
+        let [n_exposed, n_comparator, replicates, _] = &self.counts;
+        let i = (0..self.value.len()).find(|&i| {
+            self.axis[i] == self.cell.0
+                && self.level[i] == self.cell.1
+                && self.value[i] == value
+                && self.statistic[i] == "mean"
+                && ages[i] == age
+        })?;
+        Some(MeanRow {
+            age: ages[i],
+            exposed: exposed[i]?,
+            comparator: comparator[i]?,
+            estimate: estimate[i]?,
+            lower: lower[i],
+            upper: upper[i],
+            replicates: replicates[i]?,
+            n: (n_exposed[i], n_comparator[i]),
+        })
     }
 
     fn finish(self) -> RecordBatch {
@@ -568,6 +694,20 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                     level,
                     Some(summed.len()),
                 );
+            }
+        }
+    }
+    if let Some(amount) = &params.margins {
+        let (zero, positive) = (format!("{amount}_zero"), format!("{amount}_positive"));
+        for c in 0..n_cells {
+            out.cell = (cells.axis[c].clone(), cells.level[c].clone());
+            for &at in &points {
+                let (Some(z), Some(m)) = (out.mean_row(&zero, at), out.mean_row(&positive, at))
+                else {
+                    continue;
+                };
+                out.push_part(amount, "extensive", &z, -m.comparator, z.n);
+                out.push_part(amount, "intensive", &m, 1.0 - z.exposed, z.n);
             }
         }
     }

@@ -421,6 +421,11 @@ fn a_mean_difference_is_a_call_per_measure_and_one_for_the_margins() {
     let margins = read(gap[1]);
     assert_eq!(margins.ages, [24.0]);
     assert!(!margins.cumulative);
+    assert_eq!(
+        margins.margins.as_deref(),
+        Some("wage_income"),
+        "the call splits it"
+    );
 }
 
 #[test]

@@ -262,3 +262,110 @@ fn a_subgroup_axis_adds_a_cell_per_level_on_the_same_draw() {
     assert!(floats(&pooled, "age").iter().all(Option::is_none));
     assert_eq!(ints(&pooled, "n_exposed"), [Some(4), Some(4)]);
 }
+
+/// The frame with the parts of `pay`: `pay_zero`, 1 where pay is 0, and
+/// `pay_positive`, pay where it is above 0.
+fn with_parts() -> RecordBatch {
+    let batch = frame();
+    let pay = floats(&batch, "pay");
+    let zero: Vec<Option<f64>> = pay
+        .iter()
+        .map(|p| p.map(|p| if p <= 0.0 { 1.0 } else { 0.0 }))
+        .collect();
+    let positive: Vec<Option<f64>> = pay.iter().map(|p| p.filter(|&p| p > 0.0)).collect();
+    let mut columns: Vec<(String, ArrayRef)> = batch
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| {
+            (
+                f.name().clone(),
+                batch.column_by_name(f.name()).unwrap().clone(),
+            )
+        })
+        .collect();
+    columns.push(("pay_zero".into(), Arc::new(Float64Array::from(zero))));
+    columns.push((
+        "pay_positive".into(),
+        Arc::new(Float64Array::from(positive)),
+    ));
+    RecordBatch::try_from_iter(columns).unwrap()
+}
+
+#[test]
+fn the_margins_split_the_mean_difference_into_its_parts() {
+    let batch = with_parts();
+    let params = PARAMS.replace(
+        "values = [\"pay\"]",
+        "values = [\"pay_zero\", \"pay\", \"pay_positive\"]\nmargins = \"pay\"",
+    );
+    let result = call("mean_difference", &batch, &params).unwrap();
+    let texts = |name: &str| -> Vec<String> {
+        result
+            .column_by_name(name)
+            .unwrap()
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap()
+            .iter()
+            .map(|v| v.unwrap().to_owned())
+            .collect()
+    };
+    let (value, statistic) = (texts("value"), texts("statistic"));
+    // Three values at two ages, then two parts at each age.
+    assert_eq!(result.num_rows(), 10);
+    assert_eq!(value[6..], ["pay"; 4]);
+    assert_eq!(
+        statistic[6..],
+        ["extensive", "intensive", "extensive", "intensive"]
+    );
+    let estimate = floats(&result, "estimate");
+    let (lower, upper) = (floats(&result, "lower"), floats(&result, "upper"));
+    let (exposed, comparator) = (floats(&result, "exposed"), floats(&result, "comparator"));
+    let replicates = ints(&result, "replicates");
+    for age in 0..2 {
+        let (zero, positive) = (age, 4 + age);
+        let (extensive, intensive) = (6 + 2 * age, 7 + 2 * age);
+        let factor = -comparator[positive].unwrap();
+        assert_eq!(estimate[extensive], Some(estimate[zero].unwrap() * factor));
+        let bounds = [lower[zero].unwrap() * factor, upper[zero].unwrap() * factor];
+        assert_eq!(lower[extensive], Some(bounds[0].min(bounds[1])));
+        assert_eq!(upper[extensive], Some(bounds[0].max(bounds[1])));
+        assert_eq!(replicates[extensive], replicates[zero]);
+        let factor = 1.0 - exposed[zero].unwrap();
+        assert_eq!(
+            estimate[intensive],
+            Some(estimate[positive].unwrap() * factor)
+        );
+        assert_eq!(lower[intensive], Some(lower[positive].unwrap() * factor));
+        // The parts add up to the mean difference.
+        let total = estimate[extensive].unwrap() + estimate[intensive].unwrap();
+        assert!((total - estimate[2 + age].unwrap()).abs() < 1e-9);
+        assert_eq!(exposed[extensive], None);
+        assert_eq!(
+            ints(&result, "n_exposed")[extensive],
+            ints(&result, "n_exposed")[zero]
+        );
+    }
+    let draws = result
+        .column_by_name("draws")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .unwrap()
+        .clone();
+    assert!(
+        (6..10).all(|row| draws.is_null(row)),
+        "no draws of their own"
+    );
+}
+
+#[test]
+fn the_margins_need_both_part_columns_among_the_values() {
+    let params = PARAMS.replace(
+        "values = [\"pay\"]",
+        "values = [\"pay\", \"pay_zero\"]\nmargins = \"pay\"",
+    );
+    let error = call("mean_difference", &with_parts(), &params).unwrap_err();
+    assert!(error.message.contains("pay_positive"), "{}", error.message);
+}

@@ -17,7 +17,8 @@ mean_difference(
   overall = TRUE,
   stratum = character(),
   slice = NULL,
-  draws = FALSE
+  draws = FALSE,
+  margins = NULL
 )
 }
 \arguments{
@@ -47,6 +48,10 @@ cell.}
 \item{slice}{Optional: seed the draws with this slice of \code{seed}.}
 
 \item{draws}{Also return the defined draws in \code{draws}.}
+
+\item{margins}{Optional: the amount \code{y} whose mean difference is split
+into its parts. Its columns \code{y_zero} (1 where \code{y} is 0 or less, else 0)
+and \code{y_positive} (\code{y} where above 0, else \code{NA}) are among \code{values}.}
 }
 \value{
 A data frame with, per value, cell and age at which both arms
@@ -56,7 +61,12 @@ with \code{cumulative} a row per cell for the sum: \code{axis} and \code{level}
 \code{"quantile"} or \code{"cumulative_mean"}), \code{probability}, \code{age}, \code{n_exposed},
 \code{n_comparator}, \code{exposed} and \code{comparator} (each arm's statistic),
 \code{estimate}, \code{lower}, \code{upper}, \code{replicates} (the defined draws) and \code{ages}
-(the ages a sum covers).
+(the ages a sum covers). With \code{margins}, rows with \code{value} \code{y} and
+\code{statistic} \code{"extensive"} (the difference in the share with any times
+the comparators' mean among those with some) and \code{"intensive"} (the
+exposed share with any times the difference in that mean), whose
+intervals are those of the mean difference each scales, times the
+factor.
 }
 \description{
 For each value, cell and age, the weighted mean among the exposed minus
