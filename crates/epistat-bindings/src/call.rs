@@ -15,10 +15,11 @@ use crate::{
 };
 
 /// The kinds [`call`] runs.
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 9] = [
     "concordance",
     "mean_difference",
     "outcome_gap",
+    "prevalence_rank_sets",
     "rank_sets",
     "risk_difference",
     "risk_ratio",
@@ -55,6 +56,10 @@ pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch
         "risk_ratio" => {
             let params = risk_difference::Params::from_toml(params)?;
             risk_ratio::run(frame, &params)
+        }
+        "prevalence_rank_sets" => {
+            let params = rank_sets::PrevalenceParams::from_toml(params)?;
+            rank_sets::run_prevalence(frame, &params)
         }
         "rank_sets" => {
             let params = rank_sets::Params::from_toml(params)?;

@@ -2,7 +2,7 @@
 
 Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
 under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws and
-``rank_sets`` of the diagnosis groups and ``risk_ratio`` with the draws on
+``rank_sets`` and ``prevalence_rank_sets`` of the diagnosis groups and ``risk_ratio`` with the draws on
 the same frames, ``state_occupation`` with the draws on the stay datasets,
 ``concordance`` and ``outcome_gap`` with the draws on the validation
 datasets, ``mean_difference`` with the draws on the income panels, from Python and, through ``run_r.R``, from R, and compares every
@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 import epistat
 
@@ -108,6 +109,19 @@ def main(out: Path) -> int:
         print(f"{name} ranks: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.ranks.python.arrows")
         start = time.perf_counter()
+        result = epistat.prevalence_rank_sets(
+            frame.append_column("state", pc.less_equal(frame["time"], 7.0)),
+            value="state",
+            axis="diagnosis_group",
+            replicates=p["replicates"],
+            seed=int(p["seed"]),
+            level=p["level"],
+            slice="compare:prevalence",
+            stratum=data.STRATUM,
+        )
+        print(f"{name} prevalence: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.prevalence.python.arrows")
+        start = time.perf_counter()
         result = epistat.risk_ratio(
             frame,
             ages=p["ages"],
@@ -165,7 +179,7 @@ def main(out: Path) -> int:
     failed = 0
     print(f"{'dataset':<18}{'draw':<10}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
     for name in names:
-        for draw in [*data.DRAWS, "weights", "ranks", "ratio"]:
+        for draw in [*data.DRAWS, "weights", "ranks", "prevalence", "ratio"]:
             py = data.read(out / f"{name}.{draw}.python.arrows")
             r = data.read(out / f"{name}.{draw}.r.arrows")
             # R returns the list column as list<double> under its own field name.

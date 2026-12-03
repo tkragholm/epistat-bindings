@@ -1,5 +1,5 @@
 # The R side of python_r.py: runs risk_difference under each draw and
-# weights_recomputed, rank_sets and risk_ratio on each dataset the Python side wrote, and
+# weights_recomputed, rank_sets, prevalence_rank_sets and risk_ratio on each dataset the Python side wrote, and
 # state_occupation on each stay dataset, concordance and outcome_gap on
 # each validation dataset and mean_difference on each income panel, and writes the result beside it, all
 # as Arrow IPC streams.
@@ -95,6 +95,16 @@ for (name in args[-1]) {
   ))[["elapsed"]]
   write_result(result, file.path(dir, paste0(name, ".ranks.r.arrows")))
   cat(sprintf("%s ranks: R %.2f s\n", name, seconds))
+  people <- frame
+  people$state <- people$time <= 7
+  seconds <- system.time(result <- prevalence_rank_sets(
+    people,
+    value = "state", axis = "diagnosis_group",
+    replicates = p$replicates, seed = p$seed, level = p$level,
+    slice = "compare:prevalence", stratum = c("entry_cohort", "sex")
+  ))[["elapsed"]]
+  write_result(result, file.path(dir, paste0(name, ".prevalence.r.arrows")))
+  cat(sprintf("%s prevalence: R %.2f s\n", name, seconds))
   seconds <- system.time(result <- risk_ratio(
     frame,
     ages = p$ages[[1]], replicates = p$replicates, seed = p$seed,

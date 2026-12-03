@@ -234,3 +234,20 @@ test_that("the mean difference sums over the ages", {
   expect_equal(result$estimate[[5]], sum(means$estimate))
   expect_equal(result$exposed[[2]], 8)
 })
+
+test_that("prevalence rank sets count the observed values", {
+  i <- 0:89
+  people <- data.frame(
+    state = ifelse(i %% 11 == 5, NA, (i * 7) %% 5 < 2 + (i %% 3) %/% 2),
+    weight = ifelse(i %% 3 == 0, 1, 0.5),
+    exposed = i %% 3 == 0,
+    family = i %/% 3,
+    group = c("a", "b", "c")[(i %/% 5) %% 3 + 1]
+  )
+  result <- prevalence_rank_sets(people, value = "state", axis = "group",
+                                 replicates = 40, seed = 1)
+  expect_equal(result$level, c("a", "b", "c"))
+  expect_equal(result$n_exposed[[1]],
+               sum(i %% 3 == 0 & i %% 11 != 5 & (i %/% 5) %% 3 == 0))
+  expect_false("age" %in% names(result))
+})

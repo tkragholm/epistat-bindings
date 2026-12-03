@@ -321,3 +321,23 @@ def test_the_mean_difference_sums_over_the_ages():
     assert means["n_comparator"].to_list() == [8, 7]
     assert result["estimate"][-1] == sum(means["estimate"])
     assert result["exposed"][1] == 8.0
+
+
+def test_prevalence_rank_sets_count_the_observed_values():
+    n = 90
+    people = pa.table(
+        {
+            "state": [None if i % 11 == 5 else (i * 7) % 5 < 2 + (i % 3) // 2 for i in range(n)],
+            "weight": [1.0 if i % 3 == 0 else 0.5 for i in range(n)],
+            "exposed": [i % 3 == 0 for i in range(n)],
+            "family": pa.array([i // 3 for i in range(n)], pa.int32()),
+            "group": [("a", "b", "c")[(i // 5) % 3] for i in range(n)],
+        }
+    )
+    result = pl.DataFrame(
+        epistat.prevalence_rank_sets(people, value="state", axis="group", replicates=40, seed=1)
+    )
+    assert result["level"].to_list() == ["a", "b", "c"]
+    observed = [i for i in range(n) if i % 3 == 0 and i % 11 != 5 and (i // 5) % 3 == 0]
+    assert result["n_exposed"][0] == len(observed)
+    assert "age" not in result.columns

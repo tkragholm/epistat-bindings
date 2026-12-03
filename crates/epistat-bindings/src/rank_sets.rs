@@ -34,6 +34,9 @@
 //! the joint set), and the unweighted counts of the level's cell:
 //! `n_exposed`, `n_comparator`, and `events_exposed` and `events_comparator`,
 //! the rows with the cause at or before the age.
+//!
+//! [`run_prevalence`] ranks the levels by a weighted mean difference, such as
+//! the share in a state at one age, instead of the risk difference.
 
 use std::sync::Arc;
 
@@ -245,41 +248,202 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
 }
 
 impl Out {
+    /// The columns of the ranking, without the age and the counts.
+    fn ranked(&self) -> Vec<(&'static str, ArrayRef)> {
+        let floats = |values: &[f64]| -> ArrayRef { Arc::new(Float64Array::from(values.to_vec())) };
+        let ints = |values: &[i64]| -> ArrayRef { Arc::new(Int64Array::from(values.to_vec())) };
+        vec![
+            ("level", Arc::new(StringArray::from(self.level.clone()))),
+            ("estimate", floats(&self.estimate)),
+            ("lower", floats(&self.lower)),
+            ("upper", floats(&self.upper)),
+            ("shrunk", frame::optional_f64s(self.shrunk.clone())),
+            ("rank", ints(&self.rank)),
+            ("rank_low", ints(&self.rank_low)),
+            ("rank_high", ints(&self.rank_high)),
+            ("groups", ints(&self.groups)),
+            ("critical", floats(&self.critical)),
+        ]
+    }
+
     fn finish(self) -> RecordBatch {
         let count = |pick: fn(&Counts) -> i64| -> ArrayRef {
             Arc::new(Int64Array::from(
                 self.counts.iter().map(pick).collect::<Vec<_>>(),
             ))
         };
-        let columns: Vec<(&str, ArrayRef)> = vec![
-            ("level", Arc::new(StringArray::from(self.level.clone()))),
-            ("age", Arc::new(Float64Array::from(self.age.clone()))),
-            (
-                "estimate",
-                Arc::new(Float64Array::from(self.estimate.clone())),
-            ),
-            ("lower", Arc::new(Float64Array::from(self.lower.clone()))),
-            ("upper", Arc::new(Float64Array::from(self.upper.clone()))),
-            ("shrunk", frame::optional_f64s(self.shrunk.clone())),
-            ("rank", Arc::new(Int64Array::from(self.rank.clone()))),
-            (
-                "rank_low",
-                Arc::new(Int64Array::from(self.rank_low.clone())),
-            ),
-            (
-                "rank_high",
-                Arc::new(Int64Array::from(self.rank_high.clone())),
-            ),
-            ("groups", Arc::new(Int64Array::from(self.groups.clone()))),
-            (
-                "critical",
-                Arc::new(Float64Array::from(self.critical.clone())),
-            ),
+        let mut columns = self.ranked();
+        columns.insert(1, ("age", Arc::new(Float64Array::from(self.age.clone()))));
+        columns.extend([
             ("n_exposed", count(|c| c.n_exposed)),
             ("n_comparator", count(|c| c.n_comparator)),
             ("events_exposed", count(|c| c.events_exposed)),
             ("events_comparator", count(|c| c.events_comparator)),
-        ];
+        ]);
         RecordBatch::try_from_iter(columns).expect("columns of one length")
     }
+}
+
+/// The parameters of `prevalence_rank_sets`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrevalenceParams {
+    /// The value column whose weighted mean is compared, such as a 0 or 1
+    /// indicator of a state at one age.
+    pub value: String,
+    /// Bootstrap replicates.
+    pub replicates: u32,
+    /// The root seed of the draw: an integer, or a string of digits.
+    #[serde(deserialize_with = "crate::risk_difference::seed")]
+    pub seed: u64,
+    /// The coverage of the sets and the intervals, such as 0.95.
+    pub level: f64,
+    /// The slice whose seed the draw takes.
+    pub slice: Option<String>,
+    /// The column whose levels are ranked.
+    pub axis: String,
+    /// The strata of a standardised comparison, see
+    /// [`crate::risk_difference`].
+    #[serde(default)]
+    pub stratum: Vec<String>,
+}
+
+impl PrevalenceParams {
+    /// Reads the parameters from a TOML table.
+    ///
+    /// # Errors
+    ///
+    /// For text that does not parse, an unknown or missing key, and a level
+    /// outside (0, 1).
+    pub fn from_toml(text: &str) -> Result<Self> {
+        let value: toml::Table = toml::from_str(text)
+            .map_err(|error| Error::input(format!("the parameters are not valid TOML: {error}")))?;
+        let params: Self = crate::spec::typed(toml::Value::Table(value), "")
+            .map_err(|error| Error::input(format!("parameter {}", error.message)))?;
+        Level::confidence(params.level)
+            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        Ok(params)
+    }
+}
+
+/// Runs `prevalence_rank_sets` on `batch`: the levels of `axis` ranked by
+/// the difference between the arms in the weighted mean of `value`.
+///
+/// The cells are those of [`run`]. Each level's difference and draws are
+/// those of [`crate::mean_difference`] with the level's cell as its window,
+/// all levels under one draw: every replicate gives each cluster of the
+/// frame one fractional random weight. A level is ranked when both arms have
+/// a mean and its difference is defined in every replicate. The result is
+/// that of [`run`] without `age`, and with `sum_exposed` and
+/// `sum_comparator`, the unweighted sums of the observed values, in place of
+/// the events. `n_exposed` and `n_comparator` count the rows with an
+/// observed value.
+///
+/// # Errors
+///
+/// For a frame the columns' readers refuse, see [`frame`] and
+/// [`crate::mean_difference`], and draws whose interval is not finite.
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "the columns are built to one length"
+)]
+pub fn run_prevalence(batch: &RecordBatch, params: &PrevalenceParams) -> Result<RecordBatch> {
+    use crate::mean_difference::{Rows, mean, observed};
+    use epistat_inference::bootstrap::weighted::mean_differences;
+
+    let rows = Rows::read(batch)?;
+    let value = observed(batch, &params.value)?;
+    let cells = cells(
+        batch,
+        std::slice::from_ref(&params.axis),
+        false,
+        &params.stratum,
+    )?;
+    let level = Level::confidence(params.level)
+        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+    let n_cells = cells.offsets.len() - 1;
+    let members = |c: usize| &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
+    let mut entries: Vec<(usize, f64, Vec<f64>, Tally)> = Vec::new();
+    if params.replicates >= MIN_REPLICATES && n_cells >= 2 {
+        let base = match &params.slice {
+            Some(slice) => slice_seed(params.seed, slice, 0),
+            None => params.seed,
+        };
+        let seeds: Vec<u64> = (0..u64::from(params.replicates))
+            .map(|r| epistat_rng::replicate_seed(base, r))
+            .collect();
+        let filled: Vec<f64> = value.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+        let windows: Vec<&[u32]> = (0..n_cells).map(members).collect();
+        let per_cell = mean_differences(&rows.arms()?, &[&filled], &windows, &seeds)
+            .map_err(|error| Error::input(error.to_string()))?;
+        for (c, statistic) in per_cell.iter().enumerate() {
+            let mut arms: [(Vec<f64>, Vec<f64>); 2] = Default::default();
+            let mut tally = Tally::default();
+            for &r in members(c) {
+                let r = r as usize;
+                let Some(v) = value[r] else { continue };
+                let arm = usize::from(rows.exposed[r]);
+                arms[arm].0.push(v);
+                arms[arm].1.push(rows.weight[r]);
+                tally.n[arm] += 1;
+                tally.sum[arm] += v;
+            }
+            let [(off_values, off_weights), (on_values, on_weights)] = &arms;
+            let draws: Vec<f64> = statistic.defined().collect();
+            if let (Some(e), Some(c_mean)) = (
+                mean(on_values, Some(on_weights))?,
+                mean(off_values, Some(off_weights))?,
+            ) && draws.len() == seeds.len()
+            {
+                entries.push((c, e - c_mean, draws, tally));
+            }
+        }
+    }
+    let mut out = Out::default();
+    let mut tallies: Vec<Tally> = Vec::new();
+    if entries.len() >= 2 {
+        let theta: Vec<f64> = entries.iter().map(|e| e.1).collect();
+        let draws: Vec<&[f64]> = entries.iter().map(|e| e.2.as_slice()).collect();
+        let (critical, ranked) = ranking(&theta, &draws, level)
+            .map_err(|error| Error::input(format!("the ranking: {error}")))?;
+        for (entry, row) in entries.iter().zip(ranked) {
+            out.level.push(cells.level[entry.0].clone());
+            out.estimate.push(entry.1);
+            out.lower.push(row.interval.0);
+            out.upper.push(row.interval.1);
+            out.shrunk.push(row.shrunk);
+            out.rank.push(int(row.set.rank));
+            out.rank_low.push(int(row.set.low));
+            out.rank_high.push(int(row.set.high));
+            out.groups.push(int(entries.len()));
+            out.critical.push(critical);
+            tallies.push(entry.3);
+        }
+    }
+    let count = |pick: fn(&Tally) -> usize| -> ArrayRef {
+        Arc::new(Int64Array::from(
+            tallies.iter().map(|t| int(pick(t))).collect::<Vec<_>>(),
+        ))
+    };
+    let sum = |pick: fn(&Tally) -> f64| -> ArrayRef {
+        Arc::new(Float64Array::from(
+            tallies.iter().map(pick).collect::<Vec<_>>(),
+        ))
+    };
+    let mut columns = out.ranked();
+    columns.extend([
+        ("n_exposed", count(|t| t.n[1])),
+        ("n_comparator", count(|t| t.n[0])),
+        ("sum_exposed", sum(|t| t.sum[1])),
+        ("sum_comparator", sum(|t| t.sum[0])),
+    ]);
+    Ok(RecordBatch::try_from_iter(columns).expect("columns of one length"))
+}
+
+/// The unweighted rows with an observed value and their sum, comparator
+/// first.
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    n: [usize; 2],
+    sum: [f64; 2],
 }

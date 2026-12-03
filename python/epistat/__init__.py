@@ -34,6 +34,7 @@ __all__ = [
     "estimate",
     "mean_difference",
     "outcome_gap",
+    "prevalence_rank_sets",
     "plan",
     "rank_sets",
     "read_spec",
@@ -300,6 +301,64 @@ def outcome_gap(
     if slice is not None:
         params["slice"] = slice
     return estimate("outcome_gap", frame, params)
+
+
+def prevalence_rank_sets(
+    frame: Any,
+    *,
+    value: str,
+    axis: str,
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    stratum: Sequence[str] = (),
+    slice: str | None = None,
+) -> ArrowFrame:
+    """Joint confidence sets for the ranks of an axis's levels by a weighted mean difference.
+
+    The frame has one row per person: ``value`` (double, integer or Boolean,
+    such as being in a state at one age, null where not observed),
+    ``weight`` (optional), ``exposed``, ``family``, the ``axis`` column and
+    the ``stratum`` columns. The cells of the levels are those of
+    :func:`rank_sets`, and each level's difference and draws those of
+    :func:`mean_difference` with the cell as its window, every level under
+    one draw. A level is ranked when both arms have a mean and its
+    difference is defined in every replicate.
+
+    The result is that of :func:`rank_sets` without ``age``, with
+    ``n_exposed`` and ``n_comparator`` counting the rows with an observed
+    value and ``sum_exposed`` and ``sum_comparator`` their unweighted sums.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    value : str
+        The value column.
+    axis : str
+        The column whose levels are ranked.
+    replicates : int
+        Bootstrap replicates; fewer than 3 give no ranking.
+    seed : int
+        Root seed of the draw.
+    level : float, default 0.95
+        Coverage of the sets and the intervals.
+    stratum : sequence of str, default ()
+        The strata of a standardised comparison.
+    slice : str, optional
+        Seed the draw with this slice of ``seed``.
+    """
+    params: dict[str, Any] = {
+        "value": value,
+        "axis": axis,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "stratum": list(stratum),
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("prevalence_rank_sets", frame, params)
 
 
 def risk_difference(

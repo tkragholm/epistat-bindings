@@ -216,6 +216,56 @@ outcome_gap <- function(frame, classifications, replicates, seed,
   estimate("outcome_gap", frame, params)
 }
 
+#' Rank sets of an axis's levels by a weighted mean difference
+#'
+#' Joint confidence sets for the ranks of the levels of `axis` by the
+#' difference between the arms in the weighted mean of `value`, such as the
+#' share in a state at one age.
+#'
+#' The frame has one row per person: `value` (double, integer or logical,
+#' `NA` where not observed), `weight` (optional), `exposed`, `family`, the
+#' `axis` column and the `stratum` columns. The cells of the levels are those
+#' of [rank_sets()], and each level's difference and draws those of
+#' [mean_difference()] with the cell as its window, every level under one
+#' draw. A level is ranked when both arms have a mean and its difference is
+#' defined in every replicate.
+#'
+#' @param frame A data frame.
+#' @param value The value column.
+#' @param axis The column whose levels are ranked.
+#' @param replicates Bootstrap replicates; fewer than 3 give no ranking.
+#' @param seed Root seed of the draw.
+#' @param level Coverage of the sets and the intervals.
+#' @param stratum The strata of a standardised comparison.
+#' @param slice Optional: seed the draw with this slice of `seed`.
+#' @return The result of [rank_sets()] without `age`, with `n_exposed` and
+#'   `n_comparator` counting the rows with an observed value and
+#'   `sum_exposed` and `sum_comparator` their unweighted sums.
+#' @examples
+#' people <- data.frame(
+#'   state = rep(c(TRUE, FALSE, FALSE, TRUE, FALSE, TRUE), 10),
+#'   exposed = rep(c(TRUE, FALSE, FALSE), 20),
+#'   family = (0:59) %/% 3,
+#'   group = rep(c("a", "b", "c"), each = 2, length.out = 60)
+#' )
+#' prevalence_rank_sets(people, value = "state", axis = "group",
+#'                      replicates = 50, seed = 1)
+#' @export
+prevalence_rank_sets <- function(frame, value, axis, replicates, seed,
+                                 level = 0.95, stratum = character(),
+                                 slice = NULL) {
+  params <- list(
+    value = value,
+    axis = axis,
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    stratum = as.list(as.character(stratum))
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("prevalence_rank_sets", frame, params)
+}
+
 #' Aalen-Johansen risk difference with a clustered bootstrap
 #'
 #' The risk difference in the cumulative incidence of `cause`, exposed minus
