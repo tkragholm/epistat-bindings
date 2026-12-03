@@ -23,7 +23,7 @@ STATLIB = $(LIBDIR)/libepistat_r.a
 # windows-gnu are named.
 # -S and -x drop debug information and local symbols from the shared library,
 # about a third of its size. Global symbols stay.
-PKG_LIBS = -L$(LIBDIR) -lepistat_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -Wl,-S -Wl,-x
+PKG_LIBS = -L$(LIBDIR) -lepistat_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lsynchronization -Wl,-S -Wl,-x
 
 CARGO_BUILD_ARGS = --lib --release --target=$(TARGET) --manifest-path=$(CURDIR)/rust/Cargo.toml --target-dir $(TARGET_DIR)
 
