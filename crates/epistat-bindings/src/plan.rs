@@ -1339,8 +1339,8 @@ fn school_absence(spec: &Spec, name: &str, e: &SchoolAbsence, calls: &mut Vec<Ca
     calls.push(not_run(
         name,
         "school_absence".into(),
-        "the decomposition of the completion gap over the absence and mark bands needs a \
-             call of kind kitagawa"
+        "the plan does not yet derive the decomposition of the completion gap over the \
+         absence and mark bands"
             .into(),
     ));
 }
