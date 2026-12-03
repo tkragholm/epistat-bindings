@@ -1,0 +1,36 @@
+//! The coarse calls: one per estimator, a whole frame in and one frame out.
+//!
+//! A call is named by the `kind` an estimand has in the specification, and
+//! takes its parameters as a TOML table, so that the Python and R layers pass
+//! the same text and this crate reads it once. The number of calls stays
+//! small: a new estimator is a new kind here, not a new exported function in
+//! either package.
+
+use arrow_array::RecordBatch;
+
+use crate::error::{Error, Result};
+use crate::risk_difference;
+
+/// The kinds [`call`] runs.
+pub const KINDS: [&str; 1] = ["risk_difference"];
+
+/// Runs the estimator `kind` on `frame` with the parameters in `params`, a
+/// TOML table.
+///
+/// # Errors
+///
+/// [`Kind::Unsupported`](crate::Kind::Unsupported) for a kind this version
+/// does not run, and otherwise the errors of the estimator: parameters that
+/// do not parse or are out of their domain, and a frame it refuses.
+pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch> {
+    match kind {
+        "risk_difference" => {
+            let params = risk_difference::Params::from_toml(params)?;
+            risk_difference::run(frame, &params)
+        }
+        other => Err(Error::unsupported(format!(
+            "no call of kind \"{other}\"; this version runs {}",
+            KINDS.join(", ")
+        ))),
+    }
+}

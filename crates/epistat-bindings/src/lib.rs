@@ -1,9 +1,25 @@
 //! The shared core of the epistat Python and R packages.
 //!
-//! Holds [`spec`], the reader of the study specification. See
-//! `docs/design.md` in the repository for the decisions behind it.
+//! Both packages are thin layers over this crate. A frame crosses into it as
+//! an Arrow stream through the C data interface and the result leaves the
+//! same way, so the Python and R packages hand the same columns to the same
+//! code and get the same numbers back. The crate holds:
+//!
+//! - [`spec`], the reader of the study specification;
+//! - [`call`], the coarse calls, one per estimator, each a whole frame in and
+//!   one frame out;
+//! - [`c_data`], the crossing of a frame through the Arrow C data interface;
+//! - [`frame`], the reading of typed columns from a frame, which refuses
+//!   nulls and values outside a column's type rather than repairing them.
+//!
+//! See `docs/design.md` in the repository for the decisions behind it.
 
+pub mod c_data;
+pub mod call;
 pub mod error;
+pub mod frame;
+pub mod risk_difference;
 pub mod spec;
 
+pub use call::{KINDS, call};
 pub use error::{Error, Kind, Result};
