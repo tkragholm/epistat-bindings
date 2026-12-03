@@ -1,3 +1,5 @@
 ^src/rust/target$
-^src/\.cargo$
-^tools$
+^src/rust/vendor$
+^src/rust/vendor-config\.toml$
+^src/rust/\.cargo$
+^cran-comments\.md$

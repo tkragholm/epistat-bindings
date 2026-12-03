@@ -2,4 +2,7 @@
 *.so
 *.dll
 rust/target/
-.cargo/
+rust/vendor/
+rust/vendor.tar.xz
+rust/vendor-config.toml
+rust/.cargo/

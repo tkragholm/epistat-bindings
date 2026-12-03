@@ -1,0 +1,72 @@
+# Builds the Rust crate in rust/ as a static library and links it into the
+# package, as Makevars does, for Rtools.
+#
+# R links with the mingw-w64 toolchain of Rtools, which takes the GNU ABI,
+# while cargo's default target on Windows is the MSVC one. The target is named
+# explicitly, which also moves the output to target/<triple>/release.
+#
+# R-universe sets CARGO_BUILD_TARGET when it cross-builds, and that wins.
+# Otherwise a clang-based Rtools takes gnullvm and a gcc-based one gnu.
+
+ifneq (,$(findstring clang,$(R_COMPILED_BY)))
+  DEFAULT_TARGET = x86_64-pc-windows-gnullvm
+else
+  DEFAULT_TARGET = x86_64-pc-windows-gnu
+endif
+TARGET = $(if $(CARGO_BUILD_TARGET),$(CARGO_BUILD_TARGET),$(DEFAULT_TARGET))
+
+TARGET_DIR = $(CURDIR)/rust/target
+LIBDIR = $(TARGET_DIR)/$(TARGET)/release
+STATLIB = $(LIBDIR)/libepistat_r.a
+
+# R drives the link here, so the system libraries that Rust's std needs on
+# windows-gnu are named.
+# -S and -x drop debug information and local symbols from the shared library,
+# about a third of its size. Global symbols stay.
+PKG_LIBS = -L$(LIBDIR) -lepistat_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -Wl,-S -Wl,-x
+
+CARGO_BUILD_ARGS = --lib --release --target=$(TARGET) --manifest-path=$(CURDIR)/rust/Cargo.toml --target-dir $(TARGET_DIR)
+
+# Rust's windows-gnu std asks the linker for libgcc_eh, which Rtools does not
+# ship under that name. An empty archive satisfies the reference.
+LIBGCC_MOCK = $(TARGET_DIR)/libgcc_mock
+
+all: $(SHLIB) rust_clean
+
+$(SHLIB): $(STATLIB)
+
+# See Makevars for why the build tree goes, and for the vendored build.
+rust_clean: $(SHLIB)
+	if [ -f rust/vendor.tar.xz ]; then rm -Rf rust/target rust/vendor rust/.cargo; fi
+
+$(STATLIB): FORCE
+	rustc --version && cargo --version
+	if [ ! -d "$$(rustc --print sysroot)/lib/rustlib/$(TARGET)" ]; then \
+	  echo "The Rust standard library for $(TARGET) is not installed."; \
+	  echo "Install it with: rustup target add $(TARGET)"; \
+	  exit 1; \
+	fi
+	mkdir -p "$(LIBGCC_MOCK)"
+	touch "$(LIBGCC_MOCK)/libgcc_eh.a"
+	if [ -f rust/vendor.tar.xz ]; then \
+	  tar -xf rust/vendor.tar.xz -C rust && \
+	  mkdir -p rust/.cargo && \
+	  cp rust/vendor-config.toml rust/.cargo/config.toml && \
+	  rm -f rust/vendor-config.toml; \
+	fi
+	cd rust && \
+	  export LIBRARY_PATH="$(LIBRARY_PATH);$(LIBGCC_MOCK)" && \
+	  if [ -d vendor ]; then \
+	    CARGO_HOME="$(TARGET_DIR)/cargo-home" && export CARGO_HOME && \
+	    mkdir -p "$$CARGO_HOME" && \
+	    cargo build $(CARGO_BUILD_ARGS) --offline --jobs 2; \
+	  else \
+	    cargo build $(CARGO_BUILD_ARGS); \
+	  fi
+
+clean:
+	rm -Rf $(SHLIB) $(STATLIB) $(OBJECTS) rust/target rust/vendor rust/.cargo rust/vendor-config.toml
+
+FORCE:
+
+.PHONY: all rust_clean clean FORCE

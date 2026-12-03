@@ -1,30 +1,58 @@
 # Builds the Rust crate in rust/ as a static library and links it into the
-# package. EPISTAT_R_TARGET, when set, is a cargo target directory kept
-# between installs; otherwise the build tree is removed once linked.
+# package.
+#
+# A source package carries rust/vendor.tar.xz, the source of every Rust
+# dependency, and builds from it offline. A checkout has no such archive and
+# resolves dependencies from the network, keeps the build tree between
+# installs, and uses every core.
+#
+# The vendored build follows CRAN's rules for Rust packages. Cargo's home is
+# inside the build directory, because nothing may be written to ~/.cargo, and
+# cargo runs at most two jobs, because it ignores make's -j.
 
-TARGET_DIR = $(or $(EPISTAT_R_TARGET),./rust/target)
+TARGET_DIR = $(CURDIR)/rust/target
 LIBDIR = $(TARGET_DIR)/release
 STATLIB = $(LIBDIR)/libepistat_r.a
-PKG_LIBS = -L$(LIBDIR) -lepistat_r
+# -S and -x drop debug information and local symbols from the shared library,
+# about a third of its size. Global symbols stay.
+PKG_LIBS = -L$(LIBDIR) -lepistat_r -Wl,-S -Wl,-x
 
-all: $(SHLIB) cleanup
+CARGO_BUILD_ARGS = --lib --release --manifest-path=$(CURDIR)/rust/Cargo.toml --target-dir $(TARGET_DIR)
+
+all: $(SHLIB) rust_clean
 
 $(SHLIB): $(STATLIB)
 
-$(STATLIB): FORCE
-	@echo "using $$(cargo --version) and $$(rustc --version)"
-	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
-	cargo build -j 2 --lib --release \
-	  --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR)
+# R CMD check scans the static libraries left in the package directory for
+# calls that can end the R session, and the Rust standard library references
+# abort for failures it cannot unwind from. The build tree and the unpacked
+# crates therefore go once the library is linked. A checkout keeps them so
+# that rebuilds are incremental.
+rust_clean: $(SHLIB)
+	if [ -f rust/vendor.tar.xz ]; then rm -Rf rust/target rust/vendor rust/.cargo; fi
 
-# R CMD check scans the installed tree for objects that call abort, so the
-# build tree goes once the library is linked.
-cleanup: $(SHLIB)
-	if [ -z "$(EPISTAT_R_TARGET)" ]; then rm -Rf ./rust/target; fi
+# FORCE, because an existing archive would otherwise look up to date and be
+# linked stale. Cargo decides for itself whether anything changed.
+$(STATLIB): FORCE
+	rustc --version && cargo --version
+	if [ -f rust/vendor.tar.xz ]; then \
+	  tar -xf rust/vendor.tar.xz -C rust && \
+	  mkdir -p rust/.cargo && \
+	  cp rust/vendor-config.toml rust/.cargo/config.toml && \
+	  rm -f rust/vendor-config.toml; \
+	fi
+	cd rust && \
+	  if [ -d vendor ]; then \
+	    CARGO_HOME="$(TARGET_DIR)/cargo-home" && export CARGO_HOME && \
+	    mkdir -p "$$CARGO_HOME" && \
+	    cargo build $(CARGO_BUILD_ARGS) --offline --jobs 2; \
+	  else \
+	    cargo build $(CARGO_BUILD_ARGS); \
+	  fi
 
 clean:
-	rm -Rf $(SHLIB) $(OBJECTS) ./rust/target
+	rm -Rf $(SHLIB) $(STATLIB) $(OBJECTS) rust/target rust/vendor rust/.cargo rust/vendor-config.toml
 
 FORCE:
 
-.PHONY: all cleanup clean FORCE
+.PHONY: all rust_clean clean FORCE

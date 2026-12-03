@@ -1,0 +1,48 @@
+#!/bin/sh
+# Checks that cargo and rustc are present and new enough before make runs, so
+# that a missing or old toolchain gives a message that says what to do instead
+# of a failure from deep in the build.
+#
+# The version required is the rust-version of src/rust/Cargo.toml.
+
+set -u
+
+cargo_bin="${CARGO_HOME:-${HOME:-/nonexistent}/.cargo}/bin"
+if ! command -v cargo >/dev/null 2>&1 && [ -x "$cargo_bin/cargo" ]; then
+  PATH="$cargo_bin:$PATH"
+  export PATH
+fi
+
+want=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' src/rust/Cargo.toml | head -n 1)
+
+if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
+  cat >&2 <<MSG
+--------------------------------------------------------------------------------
+Configuration failed: cargo and rustc are required to build this package.
+
+Install a Rust toolchain from https://www.rust-lang.org/tools/install, and if
+it is installed with rustup, make sure ~/.cargo/bin is on PATH.
+
+rustc $want or newer is required.
+--------------------------------------------------------------------------------
+MSG
+  exit 1
+fi
+
+have=$(rustc --version | sed -n 's/^rustc \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+older=$(printf '%s\n%s\n' "$want" "$have" | sort -t. -k1,1n -k2,2n | head -n 1)
+if [ -z "$have" ] || [ "$older" != "$want" ]; then
+  cat >&2 <<MSG
+--------------------------------------------------------------------------------
+Configuration failed: rustc $want or newer is required, found
+$(rustc --version).
+
+Update the toolchain, for example with: rustup update stable
+--------------------------------------------------------------------------------
+MSG
+  exit 1
+fi
+
+echo "* using $(rustc --version)"
+echo "* using $(cargo --version)"
+exit 0
