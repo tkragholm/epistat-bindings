@@ -33,6 +33,23 @@ spec = epistat.read_spec("spec.toml")
 R CMD INSTALL r/epistat
 ```
 
+That installs from a checkout and resolves the Rust dependencies from the
+network. The package needs rustc 1.100 or newer, and on Windows the
+`x86_64-pc-windows-gnu` target (`rustup target add x86_64-pc-windows-gnu`).
+
+The CRAN source package carries the core crate and every Rust dependency, so
+that it builds offline. Build it with
+
+```sh
+r/tools/build-tarball.sh   # writes r/dist/epistat_<version>.tar.gz
+R CMD check --as-cran r/dist/epistat_*.tar.gz
+```
+
+The script needs network, `rsync`, `xz` and Python 3, and `--verify` also
+builds the trimmed dependency sources offline before packing. A dependency
+added to the core crate is picked up without further changes; the package's
+`DESCRIPTION` has to name the crate's `rust-version` in `SystemRequirements`.
+
 ```r
 library(epistat)
 risk_difference(frame, ages = c(25, 30), replicates = 500, seed = 1, by = "sex")

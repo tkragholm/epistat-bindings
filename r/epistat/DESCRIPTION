@@ -1,14 +1,21 @@
 Package: epistat
 Title: Epidemiological Methods from the 'epistat' Rust Crates
 Version: 0.0.1
-Authors@R:
-    person("Tobias", "Kragholm", , "tkragholm@gmail.com", role = c("aut", "cre", "cph"))
+Authors@R: c(
+    person("Tobias", "Kragholm", , "tkragholm@gmail.com", role = c("aut", "cre", "cph")),
+    person("Authors of the bundled Rust crates", role = c("aut", "cph"),
+           comment = "see inst/AUTHORS"))
 Description: Estimators from the 'epistat' crates, one call per estimator:
     a whole data frame in and one data frame out, crossing into Rust through
     the 'Arrow' C data interface. The Python package 'epistat' makes the same
     calls through the same Rust code. Also reads and checks the study
     specification that declares a study's design.
 License: MIT + file LICENSE
+URL: https://github.com/tkragholm/epistat-bindings
+BugReports: https://github.com/tkragholm/epistat-bindings/issues
+Copyright: See inst/COPYRIGHTS and inst/AUTHORS for the Rust crates
+    bundled in src/rust/vendor.tar.xz.
+Language: en-US
 Encoding: UTF-8
 SystemRequirements: Cargo (Rust's package manager), rustc >= 1.100
 Depends: R (>= 4.2)

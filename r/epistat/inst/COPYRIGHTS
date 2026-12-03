@@ -1,0 +1,14 @@
+Copyright holders of the Rust code in epistat
+=============================================
+
+The R code and the package's own Rust code, in src/rust/src and
+src/rust/bindings, are copyright Tobias Kragholm, under the licence stated in
+DESCRIPTION.
+
+The package additionally bundles the Rust crates its code depends on, as
+source, in src/rust/vendor.tar.xz. These include the 'epistat' crates, which
+are copyright Tobias Kragholm and distributed under the MIT or Apache-2.0
+licence, and third-party crates, each redistributed under its own licence.
+The authors and licences of all of them are listed in inst/AUTHORS. The full
+licence text of each crate ships inside the archive, in the crate's own
+directory.
