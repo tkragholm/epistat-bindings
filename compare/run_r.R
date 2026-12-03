@@ -1,6 +1,7 @@
 # The R side of python_r.py: runs risk_difference under each draw and
 # weights_recomputed, rank_sets and risk_ratio on each dataset the Python side wrote, and
-# state_occupation on each stay dataset, and writes the result beside it, all
+# state_occupation on each stay dataset and concordance and outcome_gap on
+# each validation dataset, and writes the result beside it, all
 # as Arrow IPC streams.
 #
 #   Rscript compare/run_r.R DIR NAME...
@@ -23,6 +24,21 @@ args <- commandArgs(trailingOnly = TRUE)
 dir <- args[[1]]
 for (name in args[-1]) {
   frame <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".arrows"))))
+  if (startsWith(name, "validation")) {
+    classifications <- c("lookback_4", "lookback_8", "lookback_12")
+    seconds <- system.time({
+      result <- concordance(frame, classifications = classifications,
+                            replicates = 200, seed = 161803, by = "group",
+                            slice = "compare:concordance", draws = TRUE)
+      write_result(result, file.path(dir, paste0(name, ".agreement.r.arrows")))
+      result <- outcome_gap(frame, classifications = classifications,
+                            replicates = 200, seed = 161803,
+                            slice = "compare:gap", draws = TRUE)
+      write_result(result, file.path(dir, paste0(name, ".gap.r.arrows")))
+    })[["elapsed"]]
+    cat(sprintf("%s: R %.2f s\n", name, seconds))
+    next
+  }
   if (startsWith(name, "stays_")) {
     p <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".params.arrows"))))
     seconds <- system.time(result <- estimate("state_occupation", frame, list(

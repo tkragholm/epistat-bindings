@@ -219,12 +219,57 @@ STAY_PARAMS = {
 }
 
 
+def validation(people: int, seed: int) -> pa.Table:
+    """A look-back validation cohort: a reference case status, three shorter
+    look-backs that each miss some cases, a group on the cases only, and a
+    Boolean outcome missing for one in ten. Families of one to three people
+    are coded with gaps, as codes of a larger frame are.
+    """
+    rng = random.Random(seed)
+    columns: dict[str, list] = {k: [] for k in ("reference", *CLASSIFICATIONS, "family", "group", "outcome")}
+    family = 0
+    while len(columns["reference"]) < people:
+        for _ in range(rng.choice((1, 1, 2, 3))):
+            case = rng.random() < 0.2
+            columns["reference"].append(case)
+            for name, miss in zip(CLASSIFICATIONS, (0.3, 0.15, 0.05), strict=True):
+                columns[name].append(case and rng.random() >= miss)
+            columns["family"].append(3 * family)
+            columns["group"].append(rng.choice(GROUPS[:4]) if case else None)
+            columns["outcome"].append(None if rng.random() < 0.1 else rng.random() < 0.6)
+        family += 1
+    return pa.table(
+        {
+            **{k: pa.array(columns[k], pa.bool_()) for k in ("reference", *CLASSIFICATIONS)},
+            "family": pa.array(columns["family"], pa.int32()),
+            "group": pa.array(columns["group"], pa.string()),
+            "outcome": pa.array(columns["outcome"], pa.bool_()),
+        }
+    )
+
+
+#: The classifications of the validation datasets.
+CLASSIFICATIONS = ["lookback_4", "lookback_8", "lookback_12"]
+
+#: The validation datasets, for concordance and outcome_gap.
+VALIDATION_DATASETS = {
+    "validation_small": lambda: validation(200, 31),
+    "validation": lambda: validation(100_000, 32),
+}
+
+#: The parameters of the concordance and outcome_gap calls.
+VALIDATION_PARAMS = {"classifications": CLASSIFICATIONS, "replicates": 200, "seed": 161803, "level": 0.95,
+                     "draws": True}
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for name, (make, extra) in DATASETS.items():
         write(make(), out / f"{name}.arrows")
         write(params_table(extra["ages"]), out / f"{name}.params.arrows")
     for name, (make, _) in STAY_DATASETS.items():
+        write(make(), out / f"{name}.arrows")
+    for name, make in VALIDATION_DATASETS.items():
         write(make(), out / f"{name}.arrows")
 
 

@@ -190,6 +190,7 @@ replicates = 49
 kind = "concordance"
 birth_years = { from = 1990, to = 1995 }
 replicates = 99
+by = "condition_group"
 
 [estimands.placebo]
 kind = "negative_control"

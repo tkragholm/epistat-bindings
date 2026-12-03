@@ -64,6 +64,99 @@ estimate <- function(kind, frame, params) {
   convert_result(out)
 }
 
+#' Agreement of classifications with a reference
+#'
+#' The 2 x 2 table of each classification against the reference, with
+#' sensitivity, specificity, the predictive values and Cohen's kappa, for all
+#' rows and for each group of `by`, with a pairs cluster bootstrap.
+#'
+#' The frame has one row per person: `reference` (logical), each of
+#' `classifications` (logical), `family` (the bootstrap's cluster, a code)
+#' and, with `by`, a grouping column whose `NA` puts a row in no group. Each
+#' slice, all rows and then each group, is its own bootstrap over its own
+#' clusters, and a slice without a reference case gives no row.
+#'
+#' @param frame A data frame.
+#' @param classifications The columns compared with `reference`.
+#' @param replicates Bootstrap replicates, 0 for none.
+#' @param seed Root seed of the draws.
+#' @param level Coverage of the intervals.
+#' @param by Optional grouping column.
+#' @param slice Optional: name the seeds by this slice of `seed`. All rows
+#'   take `"{slice}:overall"` and a group `"{slice}:{level}"`.
+#' @param draws Also return the defined replicates in `sensitivity_draws` and
+#'   `kappa_draws`.
+#' @return A data frame with one row per slice and classification: `level`
+#'   (`"overall"` for all rows), `classification`, the cells
+#'   `true_positives`, `false_negatives`, `false_positives` and
+#'   `true_negatives`, `sensitivity`, `specificity`,
+#'   `positive_predictive_value`, `negative_predictive_value` and `kappa`,
+#'   each `NA` where undefined, and the percentile intervals of the
+#'   sensitivity and kappa in `_lower` and `_upper` columns.
+#' @examples
+#' people <- data.frame(
+#'   reference = rep(c(TRUE, TRUE, FALSE), 10),
+#'   short = rep(c(TRUE, FALSE, FALSE), 10),
+#'   family = 0:29 %/% 2
+#' )
+#' concordance(people, classifications = "short", replicates = 50, seed = 1)
+#' @export
+concordance <- function(frame, classifications, replicates, seed,
+                        level = 0.95, by = NULL, slice = NULL,
+                        draws = FALSE) {
+  params <- list(
+    classifications = as.list(as.character(classifications)),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    draws = draws
+  )
+  if (!is.null(by)) params$by <- by
+  if (!is.null(slice)) params$slice <- slice
+  estimate("concordance", frame, params)
+}
+
+#' The outcome gap between the cases a classification misses and finds
+#'
+#' The mean outcome of the reference cases a classification misses minus
+#' that of those it finds, with a pairs cluster bootstrap over every cluster
+#' of the frame, one bootstrap per classification.
+#'
+#' The frame is that of [concordance()] with `outcome`, logical or double,
+#' `NA` where it is not observed. Only reference cases with an observed
+#' outcome enter the means.
+#'
+#' @inheritParams concordance
+#' @param slice Optional: name the seeds by this slice of `seed`. Each
+#'   classification takes `"{slice}:{classification}"`.
+#' @param draws Also return the defined replicates in `draws`.
+#' @return A data frame with one row per classification that misses one such
+#'   case and finds another: `classification`, `n_missed` and `n_found`,
+#'   `missed` and `found` (each group's mean), `estimate` (their difference),
+#'   `lower` and `upper` (its percentile interval) and `replicates`, the
+#'   replicates in which both groups are drawn.
+#' @examples
+#' people <- data.frame(
+#'   reference = rep(c(TRUE, TRUE, FALSE), 10),
+#'   short = rep(c(TRUE, FALSE, FALSE), 10),
+#'   family = 0:29 %/% 2,
+#'   outcome = rep(c(TRUE, FALSE, NA, TRUE, TRUE), 6)
+#' )
+#' outcome_gap(people, classifications = "short", replicates = 50, seed = 1)
+#' @export
+outcome_gap <- function(frame, classifications, replicates, seed,
+                        level = 0.95, slice = NULL, draws = FALSE) {
+  params <- list(
+    classifications = as.list(as.character(classifications)),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    draws = draws
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("outcome_gap", frame, params)
+}
+
 #' Aalen-Johansen risk difference with a clustered bootstrap
 #'
 #' The risk difference in the cumulative incidence of `cause`, exposed minus

@@ -324,6 +324,7 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "epistat-core",
+ "epistat-epi",
  "epistat-inference",
  "epistat-rng",
  "epistat-stats",
@@ -339,6 +340,18 @@ dependencies = [
 name = "epistat-core"
 version = "0.1.0"
 source = "git+https://github.com/tkragholm/epistat?rev=75a3c76135458221ac9054d1a858dcaa8091cb9d#75a3c76135458221ac9054d1a858dcaa8091cb9d"
+
+[[package]]
+name = "epistat-epi"
+version = "0.1.0"
+source = "git+https://github.com/tkragholm/epistat?rev=75a3c76135458221ac9054d1a858dcaa8091cb9d#75a3c76135458221ac9054d1a858dcaa8091cb9d"
+dependencies = [
+ "epistat-core",
+ "epistat-inference",
+ "epistat-rng",
+ "epistat-stats",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "epistat-glm"

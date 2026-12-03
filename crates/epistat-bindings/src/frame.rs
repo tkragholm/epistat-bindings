@@ -471,3 +471,58 @@ pub fn levels_of(batch: &RecordBatch, name: &str, keep: &[bool]) -> Result<Level
 pub(crate) fn optional_f64s(values: Vec<Option<f64>>) -> ArrayRef {
     std::sync::Arc::new(PrimitiveArray::<Float64Type>::from(values))
 }
+
+/// The rows of `name` that are not null, and the column taken to them as a
+/// frame of its own, for the readers above.
+fn present(batch: &RecordBatch, name: &str) -> Result<(Vec<bool>, RecordBatch)> {
+    let array = column(batch, name)?;
+    let keep: Vec<bool> = match array.logical_nulls() {
+        Some(nulls) => nulls.iter().collect(),
+        None => vec![true; array.len()],
+    };
+    let mask = arrow_array::BooleanArray::from(keep.clone());
+    let kept = arrow_select::filter::filter(array.as_ref(), &mask)
+        .map_err(|error| Error::input(format!("column {name}: {error}")))?;
+    let sub = RecordBatch::try_from_iter([(name, kept)])
+        .map_err(|error| Error::input(format!("column {name}: {error}")))?;
+    Ok((keep, sub))
+}
+
+/// Puts the values of the rows kept back in their rows, `None` elsewhere.
+fn scatter<T: Copy>(keep: &[bool], values: &[T]) -> Vec<Option<T>> {
+    let mut values = values.iter();
+    keep.iter()
+        .map(|&kept| kept.then(|| *values.next().expect("one value per row kept")))
+        .collect()
+}
+
+/// A column whose null marks a value that is not observed: a double column
+/// as [`f64s`] reads it, or a Boolean one as 0 and 1, with `None` for a null.
+///
+/// # Errors
+///
+/// For a missing column, another type, or a value [`f64s`] refuses.
+pub fn observed_f64s(batch: &RecordBatch, name: &str) -> Result<Vec<Option<f64>>> {
+    let (keep, sub) = present(batch, name)?;
+    let values: Vec<f64> = if matches!(sub.column(0).data_type(), DataType::Boolean) {
+        bools(&sub, name)?
+            .into_iter()
+            .map(|b| f64::from(u8::from(b)))
+            .collect()
+    } else {
+        f64s(&sub, name)?.into_owned()
+    };
+    Ok(scatter(&keep, &values))
+}
+
+/// A grouping column whose null puts a row in no group: the levels of the
+/// rows that have one, as [`levels`] orders them, and each row's code.
+///
+/// # Errors
+///
+/// As [`levels`] for the rows that are not null.
+pub fn group_levels(batch: &RecordBatch, name: &str) -> Result<(Vec<Option<u32>>, Vec<String>)> {
+    let (keep, sub) = present(batch, name)?;
+    let levels = levels(&sub, name)?;
+    Ok((scatter(&keep, &levels.codes), levels.labels))
+}

@@ -234,3 +234,23 @@ fn the_ratio_scale_is_a_risk_ratio_call_on_the_whole_frame() {
     assert!(params.overall && params.by.is_empty() && !params.draws);
     assert_eq!(text(ratios[0], "draw"), "shared");
 }
+
+#[test]
+fn the_concordance_is_one_call_whose_classifications_the_caller_adds() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let agreement = calls_of(&calls, "agreement");
+    assert_eq!(agreement.len(), 1);
+    let call = agreement[0];
+    assert!(call.runs && call.note.is_some());
+    assert_eq!(call.columns, ["reference", "family", "condition_group"]);
+    assert_eq!(text(call, "slice"), "concordance");
+    let params = format!(
+        "{}classifications = [\"short\"]\n",
+        call.params_toml().unwrap()
+    );
+    let read = epistat_bindings::concordance::Params::from_toml(&params).unwrap();
+    assert_eq!(
+        (read.replicates, read.by.as_deref()),
+        (99, Some("condition_group"))
+    );
+}

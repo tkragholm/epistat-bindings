@@ -42,6 +42,7 @@
 //! | `state_occupation` | one per outcome | `<outcome>`, then `:exposed` or `:comparator`, and for the time in state `:expectancy:` before the arm |
 //! | `weights_recomputed` | one per reporting set | `weights_recomputed:<label>` |
 //! | `rank_sets` | one per reporting set | `rank_sets:<label>:<axis>` |
+//! | `concordance` | one | `concordance`, then `:overall` or `:<level>` per slice |
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -66,7 +67,8 @@ use serde::Serialize;
 
 use crate::error::Result;
 use crate::spec::{
-    AlsoReport, Estimand, Outcome, RankSets, ReportingSets, RiskDifference, Spec, WeightsRecomputed,
+    AlsoReport, Concordance, Estimand, Outcome, RankSets, ReportingSets, RiskDifference, Spec,
+    WeightsRecomputed,
 };
 
 /// One call of a plan.
@@ -132,6 +134,7 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
             }
             Estimand::WeightsRecomputed(e) => weights_recomputed(&spec, name, e, &mut calls),
             Estimand::RankSets(e) => rank_sets(&spec, name, e, &mut calls),
+            Estimand::Concordance(e) => calls.push(concordance(&spec, name, e)),
             other => calls.push(not_run(name, kind_name(other), None)),
         }
     }
@@ -461,6 +464,32 @@ fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
                 note: None,
             });
         }
+    }
+}
+
+fn concordance(spec: &Spec, name: &str, e: &Concordance) -> Call {
+    let mut params = inference(spec, Some(e.replicates));
+    params.insert("slice".into(), toml::Value::String("concordance".into()));
+    let mut columns: Vec<String> = vec!["reference".into(), "family".into()];
+    if let Some(by) = &e.by {
+        params.insert("by".into(), toml::Value::String(by.clone()));
+        columns.push(by.clone());
+    }
+    Call {
+        estimand: name.to_owned(),
+        kind: "concordance".into(),
+        outcome: None,
+        label: None,
+        reporting_age: None,
+        axis: e.by.clone(),
+        columns,
+        params: Some(params),
+        runs: true,
+        note: Some(
+            "the caller adds `classifications`, the columns of the classifications it compares \
+             with the reference, and keeps the people born in `birth_years`"
+                .into(),
+        ),
     }
 }
 

@@ -163,6 +163,8 @@ pub struct MarkovTest {
 pub struct Concordance {
     pub birth_years: YearRange,
     pub replicates: u32,
+    /// The column whose groups are also compared one by one.
+    pub by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

@@ -56,6 +56,15 @@ the ratio of a replicate from the two arms of that replicate, so the
 interval is that of the ratio. A ratio is undefined where the comparator's
 incidence is not positive, in the estimate and in a replicate.
 
+`concordance` and `outcome_gap` compare classifications with a reference,
+such as case status from a look-back cut short against status from the
+complete history. Their bootstrap resamples whole clusters with
+replacement, as the agreement measures need, where the survival calls
+reweight them. `concordance` bootstraps each slice, all rows and each group,
+over its own clusters; `outcome_gap` bootstraps each classification over
+every cluster of the frame. The classifications are columns the caller
+builds, so the plan leaves them for the caller to add.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame
@@ -99,7 +108,13 @@ each also `epistat_error`. A specification error starts with the dotted path
 of its key, and an input error names the column and, for a value, the row.
 
 Missing input is refused, not dropped or filled. A null in a column read by a
-call is an error naming the column and its first null row. A value that is
+call is an error naming the column and its first null row. Two kinds of
+column are the exception, because a null there is part of what the
+estimand means rather than a gap in the data: a grouping column of
+`concordance`, where a null puts the row in no group, and an outcome or
+value column that a call averages, where a null marks a value that is not
+observed. Such a row enters no mean, and its cluster is still drawn, so the
+draws do not depend on which values are observed. A value that is
 undefined in the result, such as a risk difference past the last time both
 arms are observed, is null in Arrow, which is `None` in the Python libraries and `NA` in R.
 NaN is never used to mean undefined.

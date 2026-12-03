@@ -30,7 +30,9 @@ __all__ = [
     "InputError",
     "SpecError",
     "UnsupportedError",
+    "concordance",
     "estimate",
+    "outcome_gap",
     "plan",
     "rank_sets",
     "read_spec",
@@ -126,6 +128,107 @@ def estimate(kind: str, frame: Any, params: Mapping[str, Any]) -> ArrowFrame:
         or any other Arrow library. Undefined values are null.
     """
     return _call(kind, frame, _toml(params))
+
+
+def concordance(
+    frame: Any,
+    *,
+    classifications: Sequence[str],
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    by: str | None = None,
+    slice: str | None = None,
+    draws: bool = False,
+) -> ArrowFrame:
+    """Agreement of classifications with a reference, with a pairs cluster bootstrap.
+
+    The frame has one row per person: ``reference`` (Boolean), each of
+    ``classifications`` (Boolean), ``family`` (the bootstrap's cluster, a
+    code) and, with ``by``, a grouping column whose null puts a row in no
+    group. Each slice, all rows and then each group, is its own bootstrap
+    over its own clusters, and a slice without a reference case gives no row.
+
+    The result has one row per slice and classification: ``level``
+    (``"overall"`` for all rows), ``classification``, the cells
+    ``true_positives``, ``false_negatives``, ``false_positives`` and
+    ``true_negatives``, ``sensitivity``, ``specificity``,
+    ``positive_predictive_value``, ``negative_predictive_value`` and
+    ``kappa``, each null where undefined, and the percentile intervals of the
+    sensitivity and kappa in ``_lower`` and ``_upper`` columns, over the
+    replicates in which each is defined.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    classifications : sequence of str
+        The columns compared with ``reference``.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    level : float, default 0.95
+        Coverage of the intervals.
+    by : str, optional
+        The grouping column.
+    slice : str, optional
+        Name the seeds by this slice of ``seed``: all rows take
+        ``"{slice}:overall"`` and a group ``"{slice}:{level}"``.
+    draws : bool, default False
+        Also return the defined replicates in ``sensitivity_draws`` and
+        ``kappa_draws``.
+    """
+    params: dict[str, Any] = {
+        "classifications": list(classifications),
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "draws": draws,
+    }
+    if by is not None:
+        params["by"] = by
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("concordance", frame, params)
+
+
+def outcome_gap(
+    frame: Any,
+    *,
+    classifications: Sequence[str],
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    slice: str | None = None,
+    draws: bool = False,
+) -> ArrowFrame:
+    """The mean outcome of the reference cases a classification misses minus those it finds.
+
+    The frame is that of :func:`concordance` with ``outcome``, Boolean or
+    double, null where it is not observed. Only reference cases with an
+    observed outcome enter the means; every cluster of the frame is drawn.
+    Each classification is its own pairs cluster bootstrap.
+
+    The result has one row per classification that misses one such case and
+    finds another: ``classification``, ``n_missed`` and ``n_found``,
+    ``missed`` and ``found`` (each group's mean), ``estimate`` (their
+    difference), ``lower`` and ``upper`` (its percentile interval) and
+    ``replicates``, the replicates in which both groups are drawn.
+
+    Parameters are those of :func:`concordance` without ``by``; with
+    ``slice`` each classification takes ``"{slice}:{classification}"``.
+    """
+    params: dict[str, Any] = {
+        "classifications": list(classifications),
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "draws": draws,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("outcome_gap", frame, params)
 
 
 def risk_difference(

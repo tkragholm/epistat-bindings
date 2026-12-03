@@ -262,3 +262,36 @@ def test_the_ratio_scale_holds_both_arms_and_their_ratio():
         else:
             assert row["ratio"] is None
         assert len(row["exposed_draws"]) == 40
+
+
+def validation() -> pa.Table:
+    n = 30
+    return pa.table(
+        {
+            "reference": [i % 3 != 2 for i in range(n)],
+            "short": [i % 3 == 0 for i in range(n)],
+            "family": pa.array([i // 2 for i in range(n)], pa.int32()),
+            "group": [("a" if i % 4 < 2 else "b") if i % 3 != 2 else None for i in range(n)],
+            "outcome": [None if i % 5 == 2 else i % 2 == 0 for i in range(n)],
+        }
+    )
+
+
+def test_the_concordance_has_a_row_per_slice_and_classification():
+    result = pl.DataFrame(
+        epistat.concordance(validation(), classifications=["short"], replicates=30, seed=1, by="group")
+    )
+    assert result["level"].to_list() == ["overall", "a", "b"]
+    overall = result.row(0, named=True)
+    assert (overall["true_positives"], overall["false_negatives"]) == (10, 10)
+    assert overall["sensitivity"] == 0.5
+    # Within a group everyone is a reference case, so kappa is undefined.
+    assert result["kappa"].to_list()[1:] == [None, None]
+
+
+def test_the_outcome_gap_leaves_out_unobserved_outcomes():
+    result = pl.DataFrame(epistat.outcome_gap(validation(), classifications=["short"], replicates=30, seed=1))
+    row = result.row(0, named=True)
+    cases = [i for i in range(30) if i % 3 != 2 and i % 5 != 2]
+    assert row["n_missed"] + row["n_found"] == len(cases)
+    assert row["estimate"] == row["missed"] - row["found"]

@@ -191,3 +191,26 @@ test_that("an empty list in a list column stays empty", {
   expect_identical(early$ratio_draws[[1]], numeric(0))
   expect_length(early$exposed_draws[[1]], 5)
 })
+
+people <- data.frame(
+  reference = (0:29) %% 3 != 2,
+  short = (0:29) %% 3 == 0,
+  family = (0:29) %/% 2,
+  group = ifelse((0:29) %% 3 != 2, ifelse((0:29) %% 4 < 2, "a", "b"), NA),
+  outcome = ifelse((0:29) %% 5 == 2, NA, (0:29) %% 2 == 0)
+)
+
+test_that("the concordance has a row per slice and classification", {
+  result <- concordance(people, classifications = "short", replicates = 30,
+                        seed = 1, by = "group")
+  expect_equal(result$level, c("overall", "a", "b"))
+  expect_equal(result$sensitivity[[1]], 0.5)
+  expect_true(all(is.na(result$kappa[2:3])))
+})
+
+test_that("the outcome gap leaves out unobserved outcomes", {
+  result <- outcome_gap(people, classifications = "short", replicates = 30, seed = 1)
+  expect_equal(result$n_missed + result$n_found,
+               sum(people$reference & !is.na(people$outcome)))
+  expect_identical(result$estimate, result$missed - result$found)
+})
