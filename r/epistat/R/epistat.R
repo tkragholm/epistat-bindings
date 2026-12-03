@@ -116,6 +116,65 @@ concordance <- function(frame, classifications, replicates, seed,
   estimate("concordance", frame, params)
 }
 
+#' Weighted mean and quantile differences between the arms at each age
+#'
+#' For each value and each age, the weighted mean among the exposed minus
+#' that among the comparators, and the same for each quantile, with the
+#' fractional random weight cluster bootstrap; with `cumulative`, also the
+#' mean differences summed over the ages at which both arms have a mean.
+#'
+#' The frame has one row per person and age: each of `values` (double,
+#' integer or logical, `NA` where not observed), `age`, `weight` (optional,
+#' 1 when absent), `exposed` and `family` (the bootstrap's cluster, a code
+#' from 0). The rows at one of `ages` form its window. Every statistic reads
+#' the same replicate weights, and a row whose value is not observed still
+#' has its cluster drawn.
+#'
+#' @param frame A data frame.
+#' @param values The value columns.
+#' @param ages The ages, each a window.
+#' @param replicates Bootstrap replicates, 0 for none.
+#' @param seed Root seed of the draws.
+#' @param level Coverage of the intervals.
+#' @param quantiles Probabilities of the quantiles compared.
+#' @param cumulative Also sum the mean differences over the ages.
+#' @param slice Optional: seed the draws with this slice of `seed`.
+#' @param draws Also return the defined draws in `draws`.
+#' @return A data frame with, per value and age at which both arms have an
+#'   observed value, a row for the mean and one per quantile, and with
+#'   `cumulative` a row for the sum: `value`, `statistic` (`"mean"`,
+#'   `"quantile"` or `"cumulative_mean"`), `probability`, `age`, `n_exposed`,
+#'   `n_comparator`, `exposed` and `comparator` (each arm's statistic),
+#'   `estimate`, `lower`, `upper`, `replicates` (the defined draws) and `ages`
+#'   (the ages a sum covers).
+#' @examples
+#' panel <- data.frame(
+#'   pay = c(10, 12, 9, 15, 11, 14, 8, 13),
+#'   age = rep(c(20, 21), each = 4),
+#'   exposed = rep(c(TRUE, FALSE), 4),
+#'   family = rep(0:3, 2)
+#' )
+#' mean_difference(panel, values = "pay", ages = c(20, 21), replicates = 50,
+#'                 seed = 1, cumulative = TRUE)
+#' @export
+mean_difference <- function(frame, values, ages, replicates, seed,
+                            level = 0.95, quantiles = numeric(),
+                            cumulative = FALSE, slice = NULL,
+                            draws = FALSE) {
+  params <- list(
+    values = as.list(as.character(values)),
+    ages = as.list(as.double(ages)),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    quantiles = as.list(as.double(quantiles)),
+    cumulative = cumulative,
+    draws = draws
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("mean_difference", frame, params)
+}
+
 #' The outcome gap between the cases a classification misses and finds
 #'
 #' The mean outcome of the reference cases a classification misses minus

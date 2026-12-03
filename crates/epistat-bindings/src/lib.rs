@@ -8,8 +8,8 @@
 //! - [`spec`], the reader of the study specification;
 //! - [`call`](mod@call), the coarse calls, one per estimator, each a whole
 //!   frame in and one frame out: [`risk_difference`], [`risk_ratio`],
-//!   [`state_occupation`], [`weights_recomputed`], [`rank_sets`] and
-//!   [`concordance`];
+//!   [`state_occupation`], [`weights_recomputed`], [`rank_sets`],
+//!   [`concordance`] and [`mean_difference`];
 //! - [`plan`](mod@plan), the calls a specification implies, with their
 //!   parameters;
 //! - [`seed`], the seeds of a study's bootstraps, named by slices of one
@@ -25,6 +25,7 @@ pub mod call;
 pub mod concordance;
 pub mod error;
 pub mod frame;
+pub mod mean_difference;
 pub mod plan;
 pub mod rank_sets;
 pub mod risk_difference;

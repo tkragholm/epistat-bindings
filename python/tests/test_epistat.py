@@ -295,3 +295,29 @@ def test_the_outcome_gap_leaves_out_unobserved_outcomes():
     cases = [i for i in range(30) if i % 3 != 2 and i % 5 != 2]
     assert row["n_missed"] + row["n_found"] == len(cases)
     assert row["estimate"] == row["missed"] - row["found"]
+
+
+def panel() -> pa.Table:
+    n = 24
+    return pa.table(
+        {
+            "pay": [None if i == n - 1 else float((i * 7) % 11) for i in range(n)],
+            "age": [20.0 if i < 12 else 21.0 for i in range(n)],
+            "weight": [1.0 if (i % 12) % 3 == 0 else 0.5 for i in range(n)],
+            "exposed": [(i % 12) % 3 == 0 for i in range(n)],
+            "family": pa.array([(i % 12) // 2 for i in range(n)], pa.int32()),
+        }
+    )
+
+
+def test_the_mean_difference_sums_over_the_ages():
+    result = pl.DataFrame(
+        epistat.mean_difference(
+            panel(), values=["pay"], ages=[20, 21], replicates=30, seed=1, quantiles=[0.5], cumulative=True
+        )
+    )
+    assert result["statistic"].to_list() == ["mean", "quantile", "mean", "quantile", "cumulative_mean"]
+    means = result.filter(pl.col("statistic") == "mean")
+    assert means["n_comparator"].to_list() == [8, 7]
+    assert result["estimate"][-1] == sum(means["estimate"])
+    assert result["exposed"][1] == 8.0

@@ -214,3 +214,23 @@ test_that("the outcome gap leaves out unobserved outcomes", {
                sum(people$reference & !is.na(people$outcome)))
   expect_identical(result$estimate, result$missed - result$found)
 })
+
+panel <- data.frame(
+  pay = ifelse(0:23 == 23, NA, ((0:23) * 7) %% 11),
+  age = ifelse(0:23 < 12, 20, 21),
+  weight = ifelse(((0:23) %% 12) %% 3 == 0, 1, 0.5),
+  exposed = ((0:23) %% 12) %% 3 == 0,
+  family = ((0:23) %% 12) %/% 2
+)
+
+test_that("the mean difference sums over the ages", {
+  result <- mean_difference(panel, values = "pay", ages = c(20, 21),
+                            replicates = 30, seed = 1, quantiles = 0.5,
+                            cumulative = TRUE)
+  expect_equal(result$statistic,
+               c("mean", "quantile", "mean", "quantile", "cumulative_mean"))
+  means <- result[result$statistic == "mean", ]
+  expect_equal(means$n_comparator, c(8, 7))
+  expect_equal(result$estimate[[5]], sum(means$estimate))
+  expect_equal(result$exposed[[2]], 8)
+})

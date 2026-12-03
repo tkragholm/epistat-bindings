@@ -10,12 +10,14 @@ use arrow_array::RecordBatch;
 
 use crate::error::{Error, Result};
 use crate::{
-    concordance, rank_sets, risk_difference, risk_ratio, state_occupation, weights_recomputed,
+    concordance, mean_difference, rank_sets, risk_difference, risk_ratio, state_occupation,
+    weights_recomputed,
 };
 
 /// The kinds [`call`] runs.
-pub const KINDS: [&str; 7] = [
+pub const KINDS: [&str; 8] = [
     "concordance",
+    "mean_difference",
     "outcome_gap",
     "rank_sets",
     "risk_difference",
@@ -41,6 +43,10 @@ pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch
         "concordance" => {
             let params = concordance::Params::from_toml(params)?;
             concordance::run(frame, &params)
+        }
+        "mean_difference" => {
+            let params = mean_difference::Params::from_toml(params)?;
+            mean_difference::run(frame, &params)
         }
         "outcome_gap" => {
             let params = concordance::Params::from_toml(params)?;

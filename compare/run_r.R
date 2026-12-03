@@ -1,7 +1,7 @@
 # The R side of python_r.py: runs risk_difference under each draw and
 # weights_recomputed, rank_sets and risk_ratio on each dataset the Python side wrote, and
-# state_occupation on each stay dataset and concordance and outcome_gap on
-# each validation dataset, and writes the result beside it, all
+# state_occupation on each stay dataset, concordance and outcome_gap on
+# each validation dataset and mean_difference on each income panel, and writes the result beside it, all
 # as Arrow IPC streams.
 #
 #   Rscript compare/run_r.R DIR NAME...
@@ -24,6 +24,18 @@ args <- commandArgs(trailingOnly = TRUE)
 dir <- args[[1]]
 for (name in args[-1]) {
   frame <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".arrows"))))
+  if (startsWith(name, "income")) {
+    seconds <- system.time({
+      result <- mean_difference(frame, values = "amount", ages = 18:30,
+                                replicates = 200, seed = 299792,
+                                quantiles = c(0.25, 0.5, 0.75),
+                                cumulative = TRUE, slice = "compare:income",
+                                draws = TRUE)
+      write_result(result, file.path(dir, paste0(name, ".means.r.arrows")))
+    })[["elapsed"]]
+    cat(sprintf("%s: R %.2f s\n", name, seconds))
+    next
+  }
   if (startsWith(name, "validation")) {
     classifications <- c("lookback_4", "lookback_8", "lookback_12")
     seconds <- system.time({

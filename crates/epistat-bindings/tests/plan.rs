@@ -254,3 +254,22 @@ fn the_concordance_is_one_call_whose_classifications_the_caller_adds() {
         (99, Some("condition_group"))
     );
 }
+
+#[test]
+fn a_mean_difference_is_a_call_per_measure_and_one_for_the_margins() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let gap = calls_of(&calls, "earnings_gap");
+    let labels: Vec<&str> = gap.iter().filter_map(|c| c.label.as_deref()).collect();
+    assert_eq!(labels, ["wage_income", "wage_income_margins"]);
+    assert_eq!(text(gap[0], "slice"), "primary:wage_income:all");
+    assert_eq!(
+        gap[1].columns[..3],
+        ["wage_income_zero", "wage_income", "wage_income_positive"]
+    );
+    for call in gap {
+        let read =
+            epistat_bindings::mean_difference::Params::from_toml(&call.params_toml().unwrap())
+                .unwrap();
+        assert_eq!(read.ages, [24.0]);
+    }
+}

@@ -262,6 +262,52 @@ VALIDATION_PARAMS = {"classifications": CLASSIFICATIONS, "replicates": 200, "see
                      "draws": True}
 
 
+def income_panel(people: int, seed: int) -> pa.Table:
+    """A person-age panel of an amount: families of one to three people, an
+    exposed share, comparator weights below 1, each person followed over a
+    stretch of ages from 18 to 30, and the amount zero for some and missing
+    for one in twenty. Families are coded with gaps.
+    """
+    rng = random.Random(seed)
+    columns: dict[str, list] = {k: [] for k in ("amount", "age", "weight", "exposed", "family")}
+    person = family = 0
+    while person < people:
+        for _ in range(rng.choice((1, 1, 2, 3))):
+            exposed = rng.random() < 0.3
+            weight = 1.0 if exposed else rng.choice((0.25, 0.5, 1 / 3, 0.2))
+            start = rng.randint(18, 24)
+            for age in range(start, rng.randint(start, 30) + 1):
+                u = rng.random()
+                amount = None if u < 0.05 else 0.0 if u < 0.2 else round(rng.lognormvariate(12, 0.6), 2)
+                columns["amount"].append(amount)
+                columns["age"].append(age)
+                columns["weight"].append(weight)
+                columns["exposed"].append(exposed)
+                columns["family"].append(family)
+            person += 1
+        family += 1
+    return pa.table(
+        {
+            "amount": pa.array(columns["amount"], pa.float64()),
+            "age": pa.array(columns["age"], pa.int32()),
+            "weight": pa.array(columns["weight"], pa.float64()),
+            "exposed": pa.array(columns["exposed"], pa.bool_()),
+            "family": pa.array(columns["family"], pa.int32()),
+        }
+    )
+
+
+#: The income panels, for mean_difference.
+INCOME_DATASETS = {
+    "income_small": lambda: income_panel(60, 41),
+    "income": lambda: income_panel(50_000, 42),
+}
+
+#: The parameters of the mean_difference call.
+INCOME_PARAMS = {"values": ["amount"], "ages": list(range(18, 31)), "replicates": 200, "seed": 299792,
+                 "level": 0.95, "quantiles": [0.25, 0.5, 0.75], "cumulative": True, "draws": True}
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for name, (make, extra) in DATASETS.items():
@@ -270,6 +316,8 @@ def main(out: Path) -> None:
     for name, (make, _) in STAY_DATASETS.items():
         write(make(), out / f"{name}.arrows")
     for name, make in VALIDATION_DATASETS.items():
+        write(make(), out / f"{name}.arrows")
+    for name, make in INCOME_DATASETS.items():
         write(make(), out / f"{name}.arrows")
 
 

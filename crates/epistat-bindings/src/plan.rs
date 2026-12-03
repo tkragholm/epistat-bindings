@@ -43,6 +43,8 @@
 //! | `weights_recomputed` | one per reporting set | `weights_recomputed:<label>` |
 //! | `rank_sets` | one per reporting set | `rank_sets:<label>:<axis>` |
 //! | `concordance` | one | `concordance`, then `:overall` or `:<level>` per slice |
+//! | `mean_difference` | one per measure of each outcome | `primary:<measure>:all` |
+//! | the same with `margins` | one more, on the first measure | `primary:<measure>:all:margins` |
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -67,8 +69,8 @@ use serde::Serialize;
 
 use crate::error::Result;
 use crate::spec::{
-    AlsoReport, Concordance, Estimand, Outcome, RankSets, ReportingSets, RiskDifference, Spec,
-    WeightsRecomputed,
+    AlsoReport, Concordance, Estimand, MeanDifference, Outcome, RankSets, ReportingSets,
+    RiskDifference, Spec, WeightsRecomputed,
 };
 
 /// One call of a plan.
@@ -135,6 +137,7 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
             Estimand::WeightsRecomputed(e) => weights_recomputed(&spec, name, e, &mut calls),
             Estimand::RankSets(e) => rank_sets(&spec, name, e, &mut calls),
             Estimand::Concordance(e) => calls.push(concordance(&spec, name, e)),
+            Estimand::MeanDifference(e) => mean_difference(&spec, name, e, &mut calls),
             other => calls.push(not_run(name, kind_name(other), None)),
         }
     }
@@ -464,6 +467,84 @@ fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
                 note: None,
             });
         }
+    }
+}
+
+/// The quartiles a `mean_difference` call reports beside the mean.
+const QUARTILES: [f64; 3] = [0.25, 0.5, 0.75];
+
+fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<Call>) {
+    let columns = |values: &[String]| -> Vec<String> {
+        values
+            .iter()
+            .cloned()
+            .chain(["age", "weight", "exposed", "family"].map(str::to_owned))
+            .collect()
+    };
+    for outcome in &e.outcomes {
+        let declared = &spec.outcomes[outcome];
+        for measure in &declared.measures {
+            let mut params = inference(spec, e.replicates);
+            params.insert("values".into(), values(std::slice::from_ref(measure)));
+            params.insert("ages".into(), values(&declared.reported_at));
+            params.insert("quantiles".into(), values(&QUARTILES));
+            params.insert(
+                "slice".into(),
+                toml::Value::String(format!("primary:{measure}:all")),
+            );
+            calls.push(Call {
+                estimand: name.to_owned(),
+                kind: "mean_difference".into(),
+                outcome: Some(outcome.clone()),
+                label: Some(measure.clone()),
+                reporting_age: None,
+                axis: None,
+                columns: columns(std::slice::from_ref(measure)),
+                params: Some(params),
+                runs: true,
+                note: Some(
+                    "one row per person and age; a null marks an age without the measure".into(),
+                ),
+            });
+        }
+        if let Some(measure) = declared.measures.first().filter(|_| !e.margins.is_empty()) {
+            let parts = [
+                format!("{measure}_zero"),
+                measure.clone(),
+                format!("{measure}_positive"),
+            ];
+            let mut params = inference(spec, e.replicates);
+            params.insert("values".into(), values(&parts));
+            params.insert("ages".into(), values(&declared.reported_at));
+            params.insert(
+                "slice".into(),
+                toml::Value::String(format!("primary:{measure}:all:margins")),
+            );
+            calls.push(Call {
+                estimand: name.to_owned(),
+                kind: "mean_difference".into(),
+                outcome: Some(outcome.clone()),
+                label: Some(format!("{measure}_margins")),
+                reporting_age: None,
+                axis: None,
+                columns: columns(&parts),
+                params: Some(params),
+                runs: true,
+                note: Some(format!(
+                    "the rows with the measure observed; {measure}_zero is 1 where the measure \
+                     is 0 or less and 0 elsewhere, and {measure}_positive is the measure where it \
+                     is above 0 and null elsewhere; the caller splits the mean difference into \
+                     its parts from the rows"
+                )),
+            });
+        }
+    }
+    if !e.by.is_empty() {
+        calls.push(not_run(
+            name,
+            "mean_difference".into(),
+            Some("the call has no subgroup axis yet: run it on each level's rows".into()),
+        ));
     }
 }
 

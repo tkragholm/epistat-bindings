@@ -4,8 +4,8 @@ Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
 under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws and
 ``rank_sets`` of the diagnosis groups and ``risk_ratio`` with the draws on
 the same frames, ``state_occupation`` with the draws on the stay datasets,
-and ``concordance`` and ``outcome_gap`` with the draws on the validation
-datasets, from Python and, through ``run_r.R``, from R, and compares every
+``concordance`` and ``outcome_gap`` with the draws on the validation
+datasets, ``mean_difference`` with the draws on the income panels, from Python and, through ``run_r.R``, from R, and compares every
 value of every column, nulls included. Inputs reach R and results come back as Arrow
 IPC streams, so no number passes through text.
 
@@ -151,9 +151,15 @@ def main(out: Path) -> int:
         result = epistat.outcome_gap(frame, **p, slice="compare:gap")
         data.write(pa.table(result), out / f"{name}.gap.python.arrows")
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
+    for name in data.INCOME_DATASETS:
+        frame = data.read(out / f"{name}.arrows")
+        start = time.perf_counter()
+        result = epistat.mean_difference(frame, **data.INCOME_PARAMS, slice="compare:income")
+        data.write(pa.table(result), out / f"{name}.means.python.arrows")
+        print(f"{name}: Python {time.perf_counter() - start:.2f} s")
     subprocess.run(
         ["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names, *data.STAY_DATASETS,
-         *data.VALIDATION_DATASETS],
+         *data.VALIDATION_DATASETS, *data.INCOME_DATASETS],
         check=True,
     )
     failed = 0
@@ -182,16 +188,23 @@ def main(out: Path) -> int:
         print(f"{name:<18}{'':<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
     for name in data.VALIDATION_DATASETS:
         for call, column in (("agreement", "sensitivity"), ("gap", "estimate")):
-            py = data.read(out / f"{name}.{call}.python.arrows")
-            r = data.read(out / f"{name}.{call}.r.arrows")
-            r = r.cast(py.schema) if r.schema != py.schema else r
-            differ = same(py, r)
-            failed += bool(differ)
-            rows_in = data.read(out / f"{name}.arrows").num_rows
-            defined = py.num_rows - py.column(column).null_count
-            verdict = "identical" if not differ else "differ in " + ", ".join(differ)
-            print(f"{name:<18}{call:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+            failed += compare_one(out, name, call, column)
+    for name in data.INCOME_DATASETS:
+        failed += compare_one(out, name, "means", "estimate")
     return failed
+
+
+def compare_one(out: Path, name: str, call: str, column: str) -> int:
+    """Compares one call's Python and R results, prints a line, and returns 1 if they differ."""
+    py = data.read(out / f"{name}.{call}.python.arrows")
+    r = data.read(out / f"{name}.{call}.r.arrows")
+    r = r.cast(py.schema) if r.schema != py.schema else r
+    differ = same(py, r)
+    rows_in = data.read(out / f"{name}.arrows").num_rows
+    defined = py.num_rows - py.column(column).null_count
+    verdict = "identical" if not differ else "differ in " + ", ".join(differ)
+    print(f"{name:<18}{call:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+    return int(bool(differ))
 
 
 if __name__ == "__main__":

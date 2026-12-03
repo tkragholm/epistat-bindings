@@ -32,6 +32,7 @@ __all__ = [
     "UnsupportedError",
     "concordance",
     "estimate",
+    "mean_difference",
     "outcome_gap",
     "plan",
     "rank_sets",
@@ -191,6 +192,76 @@ def concordance(
     if slice is not None:
         params["slice"] = slice
     return estimate("concordance", frame, params)
+
+
+def mean_difference(
+    frame: Any,
+    *,
+    values: Sequence[str],
+    ages: Sequence[float],
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    quantiles: Sequence[float] = (),
+    cumulative: bool = False,
+    slice: str | None = None,
+    draws: bool = False,
+) -> ArrowFrame:
+    """Weighted mean and quantile differences between the arms at each age.
+
+    The frame has one row per person and age: each of ``values`` (double,
+    integer or Boolean, null where not observed), ``age``, ``weight``
+    (optional, 1 when absent), ``exposed`` and ``family`` (the bootstrap's
+    cluster, a code from 0). The rows at one of ``ages`` form its window.
+    The draws reweight the clusters with fractional random weights, the same
+    in every statistic, and a row whose value is not observed still has its
+    cluster drawn.
+
+    The result has, per value and age at which both arms have an observed
+    value, a row for the mean and one per quantile, and with ``cumulative``
+    a row for the mean differences summed over those ages: ``value``,
+    ``statistic`` (``"mean"``, ``"quantile"`` or ``"cumulative_mean"``),
+    ``probability``, ``age``, ``n_exposed``, ``n_comparator``, ``exposed``
+    and ``comparator`` (each arm's statistic), ``estimate``, ``lower``,
+    ``upper``, ``replicates`` (the defined draws) and ``ages`` (the ages a
+    sum covers).
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    values : sequence of str
+        The value columns.
+    ages : sequence of float
+        The ages, each a window.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    level : float, default 0.95
+        Coverage of the intervals.
+    quantiles : sequence of float, default ()
+        Probabilities of the quantiles compared, each in [0, 1].
+    cumulative : bool, default False
+        Also sum the mean differences over the ages.
+    slice : str, optional
+        Seed the draws with this slice of ``seed``.
+    draws : bool, default False
+        Also return the defined draws in ``draws``.
+    """
+    params: dict[str, Any] = {
+        "values": list(values),
+        "ages": [float(age) for age in ages],
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "quantiles": [float(p) for p in quantiles],
+        "cumulative": cumulative,
+        "draws": draws,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("mean_difference", frame, params)
 
 
 def outcome_gap(

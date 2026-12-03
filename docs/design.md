@@ -65,6 +65,15 @@ over its own clusters; `outcome_gap` bootstraps each classification over
 every cluster of the frame. The classifications are columns the caller
 builds, so the plan leaves them for the caller to add.
 
+`mean_difference` compares weighted means and quantiles of amounts or
+indicators between the arms at each age, and sums the mean differences over
+the ages into a total per person. Its bootstrap reweights clusters with
+fractional random weights, the same in every statistic of the call, so the
+ages and the statistics are dependent as their estimates are. The parts of a
+mean difference, such as the share with any income and the mean among those
+with some, are value columns the caller builds; one call then draws them
+together.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame
