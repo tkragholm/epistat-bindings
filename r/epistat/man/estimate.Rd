@@ -8,22 +8,22 @@ estimate(kind, frame, params)
 }
 \arguments{
 \item{kind}{The call, named as the estimand kind of the specification,
-such as `"risk_difference"`.}
+such as \code{"risk_difference"}.}
 
 \item{frame}{A data frame, or anything
-[nanoarrow::as_nanoarrow_array_stream()] accepts.}
+\code{\link[nanoarrow:as_nanoarrow_array_stream]{nanoarrow::as_nanoarrow_array_stream()}} accepts.}
 
 \item{params}{A named list of the call's parameters. A value of length
 one is a single value; a list is an array.}
 }
 \value{
-A data frame. Undefined values are `NA`.
+A data frame. Undefined values are \code{NA}.
 }
 \description{
 Run one coarse call
 }
 \details{
 A frame or parameter the call refuses raises an error of class
-  `epistat_input_error`, and a call this version does not run one of class
-  `epistat_unsupported_error`. Both inherit from `epistat_error`.
+\code{epistat_input_error}, and a call this version does not run one of class
+\code{epistat_unsupported_error}. Both inherit from \code{epistat_error}.
 }

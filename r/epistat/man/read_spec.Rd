@@ -20,6 +20,6 @@ Read and check a study specification
 }
 \details{
 A specification that is not valid raises an error of class
-  `epistat_spec_error` whose message starts with the dotted path of the
-  key, such as `exposure.window.start_age`.
+\code{epistat_spec_error} whose message starts with the dotted path of the
+key, such as \code{exposure.window.start_age}.
 }

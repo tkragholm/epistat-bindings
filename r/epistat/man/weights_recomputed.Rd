@@ -33,26 +33,26 @@ weights_recomputed(
 
 \item{level}{Coverage of the intervals.}
 
-\item{slice}{Optional: seed the draw with this slice of `seed`.}
+\item{slice}{Optional: seed the draw with this slice of \code{seed}.}
 
 \item{places}{Decimals each term of the stratum counts is rounded to
 before the terms are added exactly.}
 
-\item{draws}{Also return the replicates in `fixed_draws` and
-`recomputed_draws`.}
+\item{draws}{Also return the replicates in \code{fixed_draws} and
+\code{recomputed_draws}.}
 }
 \value{
-A data frame with one row per age: `estimate` and `horizon` as in
-  [risk_difference()], `fixed_lower`, `fixed_upper` and `fixed_se`,
-  `recomputed_lower`, `recomputed_upper` and `recomputed_se`, and
-  `replicates`, the replicates in which both differences are defined.
+A data frame with one row per age: \code{estimate} and \code{horizon} as in
+\code{\link[=risk_difference]{risk_difference()}}, \code{fixed_lower}, \code{fixed_upper} and \code{fixed_se},
+\code{recomputed_lower}, \code{recomputed_upper} and \code{recomputed_se}, and
+\code{replicates}, the replicates in which both differences are defined.
 }
 \description{
 Each replicate of a clustered bootstrap reads the difference twice: with
 each row's weight as given, and with a comparator's weight recomputed as
 the ratio of exposed to comparator in its stratum from the replicate's
-cluster weights. The frame is that of [risk_difference()] with the
-`stratum` columns the weights were built on.
+cluster weights. The frame is that of \code{\link[=risk_difference]{risk_difference()}} with the
+\code{stratum} columns the weights were built on.
 }
 \examples{
 frame <- data.frame(

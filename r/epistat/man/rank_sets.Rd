@@ -17,7 +17,7 @@ rank_sets(
 )
 }
 \arguments{
-\item{frame}{A data frame, that of [risk_difference()] with the `axis`
+\item{frame}{A data frame, that of \code{\link[=risk_difference]{risk_difference()}} with the \code{axis}
 column.}
 
 \item{ages}{Ages at which the levels are ranked.}
@@ -32,24 +32,24 @@ column.}
 
 \item{level}{Coverage of the sets and intervals.}
 
-\item{slice}{Optional: seed the draw with this slice of `seed`.}
+\item{slice}{Optional: seed the draw with this slice of \code{seed}.}
 
 \item{stratum}{The stratum keys of a standardised comparison, as in
-[risk_difference()].}
+\code{\link[=risk_difference]{risk_difference()}}.}
 }
 \value{
 A data frame with, at each age, one row per level whose estimate
-  is defined and that has a draw in every replicate, when there are at
-  least two such levels and three replicates: `level`, `age`, `estimate`,
-  `lower` and `upper` (the level's percentile interval), `shrunk` (the
-  empirical Bayes estimate), `rank`, `rank_low` and `rank_high`, `groups`,
-  `critical` (the critical value of the joint set), and the unweighted
-  counts `n_exposed`, `n_comparator`, `events_exposed` and
-  `events_comparator`.
+is defined and that has a draw in every replicate, when there are at
+least two such levels and three replicates: \code{level}, \code{age}, \code{estimate},
+\code{lower} and \code{upper} (the level's percentile interval), \code{shrunk} (the
+empirical Bayes estimate), \code{rank}, \code{rank_low} and \code{rank_high}, \code{groups},
+\code{critical} (the critical value of the joint set), and the unweighted
+counts \code{n_exposed}, \code{n_comparator}, \code{events_exposed} and
+\code{events_comparator}.
 }
 \description{
-The levels are the cells of [risk_difference()] with `by = axis` and
-`stratum`, drawn under one shared draw, so their draws are dependent as
+The levels are the cells of \code{\link[=risk_difference]{risk_difference()}} with \code{by = axis} and
+\code{stratum}, drawn under one shared draw, so their draws are dependent as
 their estimates are. Rank 1 is the lowest risk difference.
 }
 \examples{

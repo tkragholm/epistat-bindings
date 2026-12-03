@@ -14,15 +14,15 @@ arm's specification.}
 }
 \value{
 A list with one entry per call, in the order of the estimands'
-  names. Run a call with `estimate(call$kind, frame, call$params)`.
+names. Run a call with \code{estimate(call$kind, frame, call$params)}.
 }
 \description{
-Each call is a list with the `estimand` it belongs to, its `kind`, the
-`outcome` whose frame it reads, the outcome's `label` in its reporting
-set, the `reporting_age` to which the frame's cohorts are observed in full
-(`NULL` for every cohort), the subgroup `axis` of a call per axis, the
-`columns` the frame must have, its `params`, whether it `runs` in this
-version, and a `note`. The parameters come from the specification: ages
-from the outcome's `reported_at`, replicates, seed and level from
-`[inference]`, and a `slice` that names the call's seeds.
+Each call is a list with the \code{estimand} it belongs to, its \code{kind}, the
+\code{outcome} whose frame it reads, the outcome's \code{label} in its reporting
+set, the \code{reporting_age} to which the frame's cohorts are observed in full
+(\code{NULL} for every cohort), the subgroup \code{axis} of a call per axis, the
+\code{columns} the frame must have, its \code{params}, whether it \code{runs} in this
+version, and a \code{note}. The parameters come from the specification: ages
+from the outcome's \code{reported_at}, replicates, seed and level from
+\verb{[inference]}, and a \code{slice} that names the call's seeds.
 }

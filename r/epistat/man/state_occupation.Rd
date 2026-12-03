@@ -30,35 +30,35 @@ state_occupation(
 
 \item{level}{Coverage of the interval.}
 
-\item{slice}{Optional: name the seeds by this slice of `seed`. Each arm's
-occupation takes `"{slice}:{arm}"` and its time in state
-`"{slice}:expectancy:{arm}"`.}
+\item{slice}{Optional: name the seeds by this slice of \code{seed}. Each arm's
+occupation takes \code{"{slice}:{arm}"} and its time in state
+\code{"{slice}:expectancy:{arm}"}.}
 
 \item{time_in_state}{Also return the restricted mean time in each state.}
 
 \item{origin}{Where the time in state starts; needed with
-`time_in_state`.}
+\code{time_in_state}.}
 
 \item{draws}{Also return the replicates in a list column.}
 }
 \value{
-A data frame with one row per arm, measure (`"occupation"` or
-  `"time_in_state"`), age and state: `estimate`, `lower` and `upper` (the
-  percentile interval at `level`) and `at_risk` (the weight at risk at the
-  stop time read). The occupation at an age is that after the last stop
-  time at or before it, and `NA` past the arm's last stop.
+A data frame with one row per arm, measure (\code{"occupation"} or
+\code{"time_in_state"}), age and state: \code{estimate}, \code{lower} and \code{upper} (the
+percentile interval at \code{level}) and \code{at_risk} (the weight at risk at the
+stop time read). The occupation at an age is that after the last stop
+time at or before it, and \code{NA} past the arm's last stop.
 }
 \description{
-The probability of each state at each of `ages`, in each arm, and
-optionally the restricted mean time in each state from `origin` to each
+The probability of each state at each of \code{ages}, in each arm, and
+optionally the restricted mean time in each state from \code{origin} to each
 age.
 }
 \details{
-The frame has one row per person and stay: `id` (the person), `start` and
-`stop` (the interval), `from` (the state of the stay, one of `states`),
-`to` (the state entered at `stop`; any other value ends follow-up),
-`exposed` (logical), `family` (the bootstrap's cluster) and, optionally,
-`weight`. A stay has positive length, a person's stays do not overlap,
+The frame has one row per person and stay: \code{id} (the person), \code{start} and
+\code{stop} (the interval), \code{from} (the state of the stay, one of \code{states}),
+\code{to} (the state entered at \code{stop}; any other value ends follow-up),
+\code{exposed} (logical), \code{family} (the bootstrap's cluster) and, optionally,
+\code{weight}. A stay has positive length, a person's stays do not overlap,
 and a person who returns after a gap returns in the state they left.
 Missing values are refused.
 

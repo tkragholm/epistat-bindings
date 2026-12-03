@@ -40,44 +40,44 @@ its levels.}
 \item{draws}{Also return each cell's bootstrap differences in a list
 column.}
 
-\item{draw}{How the cluster weights are drawn for the cells, `"shared"` or
-`"per_cell"`.}
+\item{draw}{How the cluster weights are drawn for the cells, \code{"shared"} or
+\code{"per_cell"}.}
 
-\item{slice}{Optional: name the seeds by this slice of `seed`, the root
-seed. The seed is the first 48 bits of SHA-256 of `"{seed}|{slice}|0"`.
-Under `"per_cell"` each cell takes `slice` with `{axis}` replaced by its
-axis, then `:` and its level; the whole frame is `all`. [plan()] writes
+\item{slice}{Optional: name the seeds by this slice of \code{seed}, the root
+seed. The seed is the first 48 bits of SHA-256 of \code{"{seed}|{slice}|0"}.
+Under \code{"per_cell"} each cell takes \code{slice} with \code{{axis}} replaced by its
+axis, then \code{:} and its level; the whole frame is \code{all}. \code{\link[=plan]{plan()}} writes
 the slices a specification implies.}
 
 \item{overall}{Whether the whole frame is a cell of the result.}
 
 \item{stratum}{The stratum keys of a standardised comparison. The cell of
-a level of a `by` column then holds the exposed at that level and every
+a level of a \code{by} column then holds the exposed at that level and every
 comparator in the strata they occupy, and the column is not read on
 comparator rows.}
 }
 \value{
-A data frame with one row per cell and age: `axis` and `level`
-  (`"overall"` for the whole frame), `age`, `estimate`, `lower` and
-  `upper` (the percentile interval at `level`) and `horizon` (the last time
-  both arms are observed). The estimate and its interval are `NA` past the
-  horizon.
+A data frame with one row per cell and age: \code{axis} and \code{level}
+(\code{"overall"} for the whole frame), \code{age}, \code{estimate}, \code{lower} and
+\code{upper} (the percentile interval at \code{level}) and \code{horizon} (the last time
+both arms are observed). The estimate and its interval are \code{NA} past the
+horizon.
 }
 \description{
-The risk difference in the cumulative incidence of `cause`, exposed minus
-comparator, for the whole frame and for each level of each `by` column,
-at each of `ages`.
+The risk difference in the cumulative incidence of \code{cause}, exposed minus
+comparator, for the whole frame and for each level of each \code{by} column,
+at each of \code{ages}.
 }
 \details{
-The frame has one row per person: `time` (exit time from a common
-origin), `event` (cause of exit, 0 for censoring), `exposed` (logical),
-`family` (the bootstrap's cluster, a code from 0) and, optionally,
-`weight`. Missing values are refused, not dropped.
+The frame has one row per person: \code{time} (exit time from a common
+origin), \code{event} (cause of exit, 0 for censoring), \code{exposed} (logical),
+\code{family} (the bootstrap's cluster, a code from 0) and, optionally,
+\code{weight}. Missing values are refused, not dropped.
 
-Under the `"shared"` draw one weight per cluster of the whole frame is
+Under the \code{"shared"} draw one weight per cluster of the whole frame is
 drawn in each replicate and applied to every cell, so the draws of
 different cells depend on each other through the clusters they share.
-Under `"per_cell"` each cell is bootstrapped on its own rows, over its own
+Under \code{"per_cell"} each cell is bootstrapped on its own rows, over its own
 clusters, from its own seed.
 }
 \examples{
