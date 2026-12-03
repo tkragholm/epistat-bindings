@@ -123,6 +123,14 @@ the call's note. A reference that is not a level of the frame gives no rows
 rather than an error, because a reporting set may lack a level that the
 whole cohort has.
 
+`within_family` fits the linear model with an intercept per family, or one
+common intercept on the same people, by epistat's `glm::within`. It chooses
+its rows itself: a row with a missing value or term is left out and
+counted, and only families with two or more people left enter, under
+either centre, so the pooled fit is on the people of the within-family fit.
+The caller orders the rows, which the replicates' Kahan sums follow. A term
+left out as aliased has a null estimate and no interval.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame

@@ -11,11 +11,11 @@ use arrow_array::RecordBatch;
 use crate::error::{Error, Result};
 use crate::{
     concordance, e_value, equity, heterogeneity, kitagawa, markov_test, mean_difference, rank_sets,
-    risk_difference, risk_ratio, state_occupation, weights_recomputed,
+    risk_difference, risk_ratio, state_occupation, weights_recomputed, within_family,
 };
 
 /// The kinds [`call`] runs.
-pub const KINDS: [&str; 14] = [
+pub const KINDS: [&str; 15] = [
     "concordance",
     "e_value",
     "equity",
@@ -30,6 +30,7 @@ pub const KINDS: [&str; 14] = [
     "risk_ratio",
     "state_occupation",
     "weights_recomputed",
+    "within_family",
 ];
 
 /// Runs the estimator `kind` on `frame` with the parameters in `params`, a
@@ -61,6 +62,10 @@ pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch
         "equity" => {
             let params = equity::Params::from_toml(params)?;
             equity::run(frame, &params)
+        }
+        "within_family" => {
+            let params = within_family::Params::from_toml(params)?;
+            within_family::run(frame, &params)
         }
         "kitagawa" => {
             let params = kitagawa::Params::from_toml(params)?;

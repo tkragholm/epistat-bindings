@@ -325,6 +325,7 @@ dependencies = [
  "arrow-select",
  "epistat-core",
  "epistat-epi",
+ "epistat-glm",
  "epistat-inference",
  "epistat-rng",
  "epistat-stats",

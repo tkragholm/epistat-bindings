@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 epistat-core.workspace = true
 epistat-epi.workspace = true
+epistat-glm.workspace = true
 epistat-inference.workspace = true
 epistat-rng.workspace = true
 epistat-stats.workspace = true

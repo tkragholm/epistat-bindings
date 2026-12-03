@@ -372,3 +372,21 @@ test_that("the equity puts the reference first", {
                       min_group_exposed = 2),
                "also the axis", class = "epistat_input_error")
 })
+
+test_that("the within-family model keeps families of two", {
+  siblings <- data.frame(
+    value = c(1, 0, 0, 1, 1, 0, 0, 0, 1),
+    exposed = c(TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE),
+    year = c(1990, 1992, 1991, NA, 1993, 1995, 1990, 1994, 1999),
+    family = c(0L, 0L, 1L, 1L, 2L, 2L, 3L, 3L, 4L)
+  )
+  result <- within_family(siblings, value = "value",
+                          terms = c("exposed", "year"), replicates = 20,
+                          seed = 1)
+  expect_equal(result$term, c("exposed", "year"))
+  expect_equal(result$people, c(6, 6))
+  expect_equal(result$dropped, c(1, 1))
+  expect_error(within_family(siblings, value = "value", terms = "value",
+                             replicates = 0, seed = 1),
+               "also the value", class = "epistat_input_error")
+})

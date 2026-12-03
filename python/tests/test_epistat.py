@@ -462,3 +462,22 @@ def test_the_equity_puts_the_reference_first():
     with pytest.raises(epistat.InputError, match="also the axis"):
         epistat.equity(equity_people(), ages=[4.0], replicates=0, seed=1, axis="region",
                        mix="region", min_level_exposed=5, min_group_exposed=2)
+
+
+def test_the_within_family_model_keeps_families_of_two():
+    siblings = pa.table(
+        {
+            "value": [1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            "exposed": [True, False, True, False, True, False, False, True, True],
+            "year": [1990.0, 1992.0, 1991.0, None, 1993.0, 1995.0, 1990.0, 1994.0, 1999.0],
+            "family": pa.array([0, 0, 1, 1, 2, 2, 3, 3, 4], pa.int32()),
+        }
+    )
+    result = pl.DataFrame(
+        epistat.within_family(siblings, value="value", terms=["exposed", "year"], replicates=20, seed=1)
+    )
+    assert result["term"].to_list() == ["exposed", "year"]
+    assert result["people"].to_list() == [6, 6]
+    assert result["dropped"].to_list() == [1, 1]
+    with pytest.raises(epistat.InputError, match="also the value"):
+        epistat.within_family(siblings, value="value", terms=["value"], replicates=0, seed=1)

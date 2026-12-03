@@ -919,3 +919,56 @@ toml_value <- function(x) {
   if (is.character(x)) return(as.character(jsonlite::toJSON(x, auto_unbox = TRUE)))
   stop(sprintf("a parameter cannot be of type %s", typeof(x)), call. = FALSE)
 }
+
+#' The within-family linear model
+#'
+#' Each column is centred at its weighted family mean, or with `pooled` at
+#' its weighted sample mean, and the coefficients of `value` on `terms`
+#' solve the normal equations of the centred columns. A pairs cluster
+#' bootstrap over `family` gives the intervals. With a binary value and
+#' `exposed` as the first term this is the sibling comparison of a risk
+#' difference.
+#'
+#' A row with `NA` in the value or a term is left out. Of the rest, only the
+#' people of families with at least two of them enter the model, under
+#' either centre. The rows are used in the frame's order.
+#'
+#' The frame has one row per person: `value`, the `terms`, `family` and,
+#' optionally, `weight`.
+#'
+#' @inheritParams risk_difference
+#' @param value The outcome column.
+#' @param terms The regressor columns, the term of interest first.
+#' @param pooled One common intercept instead of one per family.
+#' @param places Decimals of the fixed-point sums.
+#' @param tolerance A pivot at most this share of a term's sum of squares
+#'   leaves the term out.
+#' @return A data frame with one row per term: `term`, `estimate` (`NA` where
+#'   the term was left out as aliased), `lower`, `upper`, `people`,
+#'   `families`, `discordant_families` (families in which the first term
+#'   varies), `dropped` and `replicates`.
+#' @examples
+#' siblings <- data.frame(
+#'   value = c(1, 0, 0, 1, 1, 0, 0, 0),
+#'   exposed = c(TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE),
+#'   family = c(0L, 0L, 1L, 1L, 2L, 2L, 3L, 3L)
+#' )
+#' within_family(siblings, value = "value", terms = "exposed",
+#'               replicates = 50, seed = 1)
+#' @export
+within_family <- function(frame, value, terms, replicates, seed,
+                          pooled = FALSE, level = 0.95, slice = NULL,
+                          places = 6L, tolerance = 1e-9) {
+  params <- list(
+    value = value,
+    terms = as.list(as.character(terms)),
+    pooled = pooled,
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    places = as.integer(places),
+    tolerance = as.double(tolerance)
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("within_family", frame, params)
+}

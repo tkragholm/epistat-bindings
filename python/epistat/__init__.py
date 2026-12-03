@@ -47,6 +47,7 @@ __all__ = [
     "risk_ratio",
     "state_occupation",
     "weights_recomputed",
+    "within_family",
 ]
 
 
@@ -1058,3 +1059,74 @@ def _toml_value(value: Any) -> str:
     if isinstance(value, Sequence):
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
     raise TypeError(f"a parameter cannot be {type(value).__name__}")
+
+
+def within_family(
+    frame: Any,
+    *,
+    value: str,
+    terms: Sequence[str],
+    replicates: int,
+    seed: int,
+    pooled: bool = False,
+    level: float = 0.95,
+    slice: str | None = None,
+    places: int = 6,
+    tolerance: float = 1e-9,
+) -> ArrowFrame:
+    """The within-family linear model of ``value`` on ``terms``.
+
+    Each column is centred at its weighted family mean, or with ``pooled``
+    at its weighted sample mean, and the coefficients solve the normal
+    equations of the centred columns. A pairs cluster bootstrap over
+    ``family`` gives the intervals. With a binary value and ``exposed`` as
+    the first term this is the sibling comparison of a risk difference.
+
+    A row with a null value or term is left out. Of the rest, only the
+    people of families with at least two of them enter the model, under
+    either centre. The rows are used in the frame's order.
+
+    The frame has one row per person: ``value``, the ``terms``, ``family``
+    and, optionally, ``weight``.
+
+    The result has one row per term: ``term``, ``estimate`` (null where the
+    term was left out as aliased), ``lower``, ``upper``, ``people``,
+    ``families``, ``discordant_families`` (families in which the first term
+    varies), ``dropped`` and ``replicates``.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    value : str
+        The outcome column.
+    terms : sequence of str
+        The regressor columns, the term of interest first.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    pooled : bool, default False
+        One common intercept instead of one per family.
+    level : float, default 0.95
+        Coverage of the intervals.
+    slice : str, optional
+        Seed the draws with this slice of ``seed``.
+    places : int, default 6
+        Decimals of the fixed-point sums.
+    tolerance : float, default 1e-9
+        A pivot at most this share of a term's sum of squares leaves it out.
+    """
+    params: dict[str, Any] = {
+        "value": value,
+        "terms": list(terms),
+        "pooled": pooled,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "places": places,
+        "tolerance": float(tolerance),
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("within_family", frame, params)
