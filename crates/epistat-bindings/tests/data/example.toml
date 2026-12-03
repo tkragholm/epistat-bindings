@@ -1,13 +1,13 @@
-# An invented study that uses every part of specification v0.1. It describes
+# An invented study that uses every part of specification v0.2. It describes
 # no real study: its names, code lists, windows and seeds are made up to
 # exercise the reader.
 
 [spec]
-version = "0.1"
+version = "0.2"
 
 [study]
 name = "example_study"
-title = "An invented study that uses every key of specification v0.1"
+title = "An invented study that uses every key of specification v0.2"
 protocol = "protocol.md"
 
 [units]
@@ -51,6 +51,18 @@ kind = "dispensing"
 extends = "inhaler"
 atc_include = ["R03DC"]
 
+# A diagnosis marker: each person takes the first category with a code of
+# theirs recorded before 16, or "neither".
+[markers.condition_marker]
+kind = "diagnosis"
+categories = [
+  { name = "asthma", icd10 = ["J45", "J46"] },
+  { name = "eczema", icd10 = ["L20"] },
+]
+otherwise = "neither"
+diagnosis_positions = ["action", "secondary"]
+ages = { from = 0, to = 16 }
+
 [comparison]
 design = "exact_matched"
 keys = ["entry_cohort", "sex", "region"]
@@ -70,6 +82,7 @@ end = 26
 competing = ["death"]
 censoring = ["emigration", "end_of_coverage"]
 reporting_sets = "all_cohorts"
+curve_grid = { from = 16, to = 26, step = 2 }
 
 # Options for every outcome built by a builder; an outcome may override them.
 [builders.labour_status.socio13]
@@ -129,7 +142,7 @@ enabled = false
 kind = "risk_difference"
 estimator = "aalen_johansen"
 outcomes = ["school_completion", "first_idle_year"]
-scales = ["difference"]
+scales = ["difference", "ratio"]
 headline = true
 
 [estimands.by_group]
@@ -151,6 +164,31 @@ headline = true
 kind = "mean_difference"
 outcomes = ["earnings"]
 margins = ["any_wage"]
+statistics = ["mean", "median"]
+profile_ages = { from = 18, to = 24 }
+cumulative = true
+
+[estimands.by_sex]
+kind = "heterogeneity"
+of = "main_risk"
+outcomes = ["school_completion"]
+by = "sex"
+low = "girls"
+high = "boys"
+scales = ["difference", "ratio"]
+replicates = 99
+
+[estimands.gradient]
+kind = "equity"
+of = "main_risk"
+by = ["region", "income_band"]
+reference = { region = "north" }
+mix = "condition_marker"
+min_level_exposed = 50
+min_group_exposed = 10
+outcomes = ["activity"]
+states = { idle_any = ["idle"] }
+ages = [26]
 
 [estimands.siblings]
 kind = "within_family"
@@ -158,9 +196,11 @@ of = "main_risk"
 
 [estimands.ranks]
 kind = "rank_sets"
-outcomes = ["school_completion"]
+outcomes = ["school_completion", "activity"]
 replicates = 50
 by = "region"
+states = { idle_any = ["idle"], active = ["studying", "working"] }
+ages = [20, 22]
 
 [estimands.decomposition]
 kind = "kitagawa"
@@ -200,6 +240,7 @@ measure = "ninth_grade_marks"
 
 [estimands.attendance]
 kind = "school_absence"
+by = ["condition_marker"]
 grades = [6, 7]
 coverage_percent = 60
 min_active_days = 30
@@ -208,6 +249,7 @@ thresholds_percent = [15]
 band_cuts_percent = [5, 15]
 mark_cuts = [2, 10]
 completion_ages = [19]
+replicates = 77
 
 [estimands.reweighted]
 kind = "weights_recomputed"

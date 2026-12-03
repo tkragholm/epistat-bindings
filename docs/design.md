@@ -166,17 +166,39 @@ it for that outcome, so a rule the study applies everywhere is written once
 and an arm can change it with one key. The schema is the Rust types;
 a JSON Schema for editors can be generated from them when someone needs one.
 
+Version 0.2 added:
+
+- `[time] curve_grid`, the points at which the cumulative incidence curves
+  and their ratio bands are read besides the reported ages;
+- diagnosis markers, `kind = "diagnosis"` with ordered `categories` of
+  ICD-10 code starts, `otherwise` and `diagnosis_positions`;
+- the kinds `heterogeneity`, a refinement of an estimand with a `low` and a
+  `high` level on one axis, and `equity`, with `of`, `by`, a `reference`
+  level per axis and the `mix` the levels are standardised over;
+- `statistics`, `profile_ages` and `cumulative` on a `mean_difference`;
+- `states` and `ages` on a `rank_sets`, which ranks a state outcome by the
+  share of people in a group of its states;
+- `by` and `replicates` on a `school_absence`.
+
+From 0.2 a `rank_sets` must name the column it ranks; an older file may
+leave it out, and the plan lists such a call as one that does not run.
+
 ## The plan
 
 `plan(spec, arm)` turns a specification, or one of its arms, into the calls
 its estimands make: for each, the kind, the parameters, and what its frame
-holds. The ages are the outcome's `reported_at`; the replicates, root seed
-and level come from `[inference]`, or the estimand's own replicates; `by`
-is the estimand's. Loading data stays outside the packages. A call names
+holds. The ages are the outcome's `reported_at`, and for the cumulative
+incidence of an estimand over outcomes also the curve grid; the replicates,
+root seed and level come from `[inference]`, or the estimand's own
+replicates; `by` is the estimand's. A call that reads another call's result,
+as `e_value` reads the ratio bands, names that call's slice in `reads`. Loading data stays outside the packages. A call names
 the outcome it reads, the reporting age to which its cohorts are observed
 in full, the subgroup axis of a call per axis, and the columns its frame
 must have, and the caller builds the frame. An estimand of a kind the core
-does not run yet is listed with `runs = false` and a note.
+does not run yet is listed with `runs = false` and a note. `equity` is one:
+it needs a case-mix decomposition in epistat, the effect at each level at its
+own mix of groups and at a reference level's with the gap split into a
+case-mix part and a part within the groups, on one shared draw.
 
 Every bootstrap draws from the one root seed through a slice, a short text
 naming the analysis, such as `primary:<outcome>` or

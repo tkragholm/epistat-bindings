@@ -20,14 +20,18 @@ fn text(call: &Call, key: &str) -> String {
 #[test]
 fn a_risk_difference_over_outcomes_is_one_call_per_outcome() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
-    let main: Vec<_> = calls_of(&calls, "main_risk");
+    let main: Vec<_> = calls_of(&calls, "main_risk")
+        .into_iter()
+        .filter(|c| c.kind == "risk_difference")
+        .collect();
     assert_eq!(main.len(), 2);
     let first = main[0];
     assert_eq!(first.outcome.as_deref(), Some("school_completion"));
     assert_eq!(first.reporting_age, None, "all cohorts");
     assert!(first.runs);
     let params = Params::from_toml(&first.params_toml().unwrap()).unwrap();
-    assert_eq!(params.ages, vec![20.0, 24.0]);
+    // The reported ages and the curve grid, 16 to 26 in steps of 2.
+    assert_eq!(params.ages, vec![16.0, 18.0, 20.0, 22.0, 24.0, 26.0]);
     assert_eq!(
         (params.replicates, params.seed, params.level),
         (199, 99, 0.9)
@@ -74,7 +78,10 @@ fn an_outcome_observed_in_full_is_one_call_per_reported_age() {
         "reporting_sets = \"observed_in_full\"",
     );
     let calls = plan(&spec::read(&text).unwrap(), None).unwrap();
-    let main: Vec<_> = calls_of(&calls, "main_risk");
+    let main: Vec<_> = calls_of(&calls, "main_risk")
+        .into_iter()
+        .filter(|c| c.kind == "risk_difference")
+        .collect();
     let labels: Vec<_> = main
         .iter()
         .map(|c| (c.label.clone().unwrap(), c.reporting_age))
@@ -88,7 +95,17 @@ fn an_outcome_observed_in_full_is_one_call_per_reported_age() {
         ]
     );
     let later = Params::from_toml(&main[1].params_toml().unwrap()).unwrap();
-    assert_eq!(later.ages, vec![24.0]);
+    assert_eq!(later.ages, vec![16.0, 18.0, 20.0, 22.0, 24.0, 26.0]);
+    let subgroup = calls_of(&calls, "by_group")
+        .into_iter()
+        .find(|c| c.label.as_deref() == Some("school_completion_age_24_set"))
+        .unwrap();
+    let read = Params::from_toml(&subgroup.params_toml().unwrap()).unwrap();
+    assert_eq!(
+        read.ages,
+        vec![24.0],
+        "a refinement is read at its age only"
+    );
     assert_eq!(
         later.slice.as_deref(),
         Some("primary:school_completion_age_24_set")
@@ -115,11 +132,10 @@ fn a_kind_without_a_call_is_listed_with_a_note() {
     assert_eq!(markov.len(), 1);
     assert!(!markov[0].runs && markov[0].params.is_none());
     assert!(markov[0].note.as_deref().unwrap().contains("markov_test"));
-    let ratio = calls
-        .iter()
-        .filter(|c| c.estimand == "main_risk" && !c.runs)
-        .count();
-    assert_eq!(ratio, 0, "the example asks for the difference scale only");
+    let gradient = calls_of(&calls, "gradient");
+    assert_eq!(gradient.len(), 1);
+    assert!(!gradient[0].runs);
+    assert!(gradient[0].note.as_deref().unwrap().contains("case-mix"));
 }
 
 #[test]
@@ -200,8 +216,9 @@ fn a_standardised_subgroup_takes_the_comparisons_strata() {
 fn the_rank_sets_rank_the_levels_of_their_column() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let ranks = calls_of(&calls, "ranks");
-    assert_eq!(ranks.len(), 1);
-    assert!(ranks[0].runs);
+    // The event outcome, then two groups of the state outcome at two ages.
+    assert_eq!(ranks.len(), 5);
+    assert!(ranks.iter().all(|c| c.runs));
     let params = ranks[0].params.as_ref().unwrap();
     assert_eq!(
         params["slice"].as_str(),
@@ -211,18 +228,30 @@ fn the_rank_sets_rank_the_levels_of_their_column() {
     assert!(!params.contains_key("stratum"), "a matched design");
     epistat_bindings::rank_sets::Params::from_toml(&ranks[0].params_toml().unwrap())
         .expect("the planned parameters are the call's");
-    let unnamed = EXAMPLE.replace("by = \"region\"\n", "");
-    let calls = plan(&spec::read(&unnamed).unwrap(), None).unwrap();
-    assert!(calls_of(&calls, "ranks").iter().all(|c| !c.runs));
+    let states: Vec<_> = ranks[1..]
+        .iter()
+        .map(|c| (c.kind.as_str(), text(c, "slice"), c.label.clone().unwrap()))
+        .collect();
+    assert_eq!(states[0].0, "prevalence_rank_sets");
+    assert_eq!(states[0].1, "rank_sets:active:region:20");
+    assert_eq!(states[3].1, "rank_sets:idle_any:region:22");
+    assert_eq!(states[3].2, "idle_any_at_22");
+    assert_eq!(text(ranks[1], "value"), "active");
+    assert_eq!(ranks[1].columns[0], "active");
+    assert!(
+        ranks[1]
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("studying, working")
+    );
+    epistat_bindings::rank_sets::PrevalenceParams::from_toml(&ranks[1].params_toml().unwrap())
+        .expect("the planned parameters are the call's");
 }
 
 #[test]
 fn the_ratio_scale_is_a_risk_ratio_call_on_the_whole_frame() {
-    let both = EXAMPLE.replace(
-        "scales = [\"difference\"]",
-        "scales = [\"difference\", \"ratio\"]",
-    );
-    let calls = plan(&spec::read(&both).unwrap(), None).unwrap();
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let ratios: Vec<_> = calls_of(&calls, "main_risk")
         .into_iter()
         .filter(|c| c.kind == "risk_ratio")
@@ -232,6 +261,7 @@ fn the_ratio_scale_is_a_risk_ratio_call_on_the_whole_frame() {
     let params = Params::from_toml(&ratios[0].params_toml().unwrap()).unwrap();
     assert_eq!(params.slice.as_deref(), Some("bands:school_completion"));
     assert!(params.overall && params.by.is_empty() && !params.draws);
+    assert_eq!(params.ages, vec![16.0, 18.0, 20.0, 22.0, 24.0, 26.0]);
     assert_eq!(text(ratios[0], "draw"), "shared");
 }
 
@@ -266,10 +296,93 @@ fn a_mean_difference_is_a_call_per_measure_and_one_for_the_margins() {
         gap[1].columns[..3],
         ["wage_income_zero", "wage_income", "wage_income_positive"]
     );
-    for call in gap {
-        let read =
-            epistat_bindings::mean_difference::Params::from_toml(&call.params_toml().unwrap())
-                .unwrap();
-        assert_eq!(read.ages, [24.0]);
-    }
+    let read = |call: &Call| {
+        epistat_bindings::mean_difference::Params::from_toml(&call.params_toml().unwrap()).unwrap()
+    };
+    // The profile's ages, the statistics asked for, and the sum.
+    let profile = read(gap[0]);
+    assert_eq!(profile.ages, [18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0]);
+    assert_eq!(profile.quantiles, [0.5]);
+    assert!(profile.cumulative);
+    // The margins at the reported age.
+    let margins = read(gap[1]);
+    assert_eq!(margins.ages, [24.0]);
+    assert!(!margins.cumulative);
+}
+
+#[test]
+fn a_heterogeneity_is_a_call_per_set_of_its_outcomes() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let by_sex = calls_of(&calls, "by_sex");
+    assert_eq!(by_sex.len(), 1, "the outcome it names");
+    let call = by_sex[0];
+    assert_eq!(call.kind, "heterogeneity");
+    assert_eq!(call.axis.as_deref(), Some("sex"));
+    assert_eq!(text(call, "slice"), "heterogeneity:school_completion:sex");
+    let read =
+        epistat_bindings::heterogeneity::Params::from_toml(&call.params_toml().unwrap()).unwrap();
+    assert_eq!((read.low.as_str(), read.high.as_str()), ("girls", "boys"));
+    assert_eq!(read.replicates, 99);
+    assert_eq!(read.ages, [20.0, 24.0], "read at the reported ages");
+    assert!(read.stratum.is_empty(), "a matched design");
+}
+
+#[test]
+fn an_e_value_reads_the_ratio_call_of_each_set() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let robustness = calls_of(&calls, "robustness");
+    assert_eq!(robustness.len(), 2);
+    let call = robustness[0];
+    assert_eq!(call.kind, "e_value");
+    assert_eq!(call.reads.as_deref(), Some("bands:school_completion"));
+    assert!(calls.iter().any(|c| c.kind == "risk_ratio"
+        && c.params.as_ref().unwrap()["slice"].as_str() == call.reads.as_deref()));
+    let read = epistat_bindings::e_value::Params::from_toml(&call.params_toml().unwrap()).unwrap();
+    assert_eq!(read.ages, [20.0, 24.0]);
+}
+
+#[test]
+fn the_school_absence_contrasts_are_mean_differences_by_cell() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let attendance = calls_of(&calls, "attendance");
+    let slices: Vec<_> = attendance
+        .iter()
+        .filter(|c| c.runs)
+        .map(|c| text(c, "slice"))
+        .collect();
+    assert_eq!(
+        slices,
+        [
+            "absence:grades_6_7:overall",
+            "absence:grades_6_7:condition_marker",
+            "absence:eligible_cohorts:19:overall",
+            "absence:with_grade_9_absence:19:overall",
+            "absence:with_grade_9_absence:19:absence_band_9",
+            "absence:with_grade_9_absence:19:mark_band_9",
+        ]
+    );
+    let read = |call: &Call| {
+        epistat_bindings::mean_difference::Params::from_toml(&call.params_toml().unwrap()).unwrap()
+    };
+    let overall = read(attendance[0]);
+    assert_eq!(
+        overall.values,
+        [
+            "absent_share",
+            "sick_share",
+            "illegal_share",
+            "absent_ge_15",
+            "sick_ge_15"
+        ]
+    );
+    assert!(overall.ages.is_empty() && overall.by.is_empty());
+    assert_eq!(overall.replicates, 77);
+    let by_marker = read(attendance[1]);
+    assert_eq!(by_marker.by, ["condition_marker"]);
+    assert!(
+        !by_marker.overall && by_marker.stratum.is_empty(),
+        "a matched design"
+    );
+    let decomposition = attendance.last().unwrap();
+    assert!(!decomposition.runs);
 }

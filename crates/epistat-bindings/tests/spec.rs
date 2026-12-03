@@ -8,6 +8,7 @@ use epistat_bindings::spec::{
 };
 
 const EXAMPLE: &str = include_str!("data/example.toml");
+const EXAMPLE_V0_1: &str = include_str!("data/example_v0_1.toml");
 
 /// The example with `from` replaced by `to`, once.
 fn with(from: &str, to: &str) -> String {
@@ -40,7 +41,7 @@ fn socio13(options: &BuilderOptions) -> &Socio13Options {
 #[test]
 fn the_example_reads_with_its_values() {
     let s = spec::read(EXAMPLE).unwrap();
-    assert_eq!(s.version.to_string(), "0.1");
+    assert_eq!(s.version.to_string(), "0.2");
     assert_eq!(s.study.name, "example_study");
     assert_eq!(s.units.age_rule, AgeRule::Days365_25);
     assert_eq!(s.population.index, Index::Age { age: 16.0 });
@@ -56,7 +57,7 @@ fn the_example_reads_with_its_values() {
     assert_eq!(s.comparison.design, Design::ExactMatched);
     assert_eq!(s.comparison.fallbacks, Some(vec![4, 2]));
     assert_eq!(s.outcomes.len(), 6);
-    assert_eq!(s.estimands.len(), 14);
+    assert_eq!(s.estimands.len(), 16);
     assert_eq!(s.arms.len(), 5);
     assert_eq!(s.inference.level, 0.9);
     assert!(!s.outcomes["care_costs"].enabled);
@@ -79,7 +80,7 @@ fn every_builder_and_estimand_kind_is_used() {
         .collect();
     kinds.sort_unstable();
     kinds.dedup();
-    assert_eq!(kinds.len(), 13, "{kinds:?}");
+    assert_eq!(kinds.len(), 15, "{kinds:?}");
     let mut builders: Vec<Builder> = s.outcomes.values().map(|o| o.builder).collect();
     builders.sort_unstable();
     builders.dedup();
@@ -166,10 +167,10 @@ fn the_headline_estimands_are_declared() {
         s.arm_estimands("standardised").unwrap(),
         ["main_risk", "earnings_gap"]
     );
-    assert_eq!(s.arm_estimands("any_age").unwrap().len(), 14);
+    assert_eq!(s.arm_estimands("any_age").unwrap().len(), 16);
     let none = with(
-        "scales = [\"difference\"]\nheadline = true",
-        "scales = [\"difference\"]",
+        "scales = [\"difference\", \"ratio\"]\nheadline = true",
+        "scales = [\"difference\", \"ratio\"]",
     )
     .replace(
         "also = [\"time_in_state\"]\nheadline = true",
@@ -178,11 +179,11 @@ fn the_headline_estimands_are_declared() {
     starts(&refused(&none, Kind::Spec), "arms.inpatient_only.estimands");
 }
 
-/// The example as version 0.0: without the keys version 0.1 added.
+/// The example as version 0.0: without the keys versions 0.1 and 0.2 added.
 fn version_0_0() -> String {
-    let start = EXAMPLE.find("# Options for every outcome").unwrap();
-    let end = EXAMPLE.find("[outcomes.school_completion]").unwrap();
-    let mut text = format!("{}{}", &EXAMPLE[..start], &EXAMPLE[end..]);
+    let start = EXAMPLE_V0_1.find("# Options for every outcome").unwrap();
+    let end = EXAMPLE_V0_1.find("[outcomes.school_completion]").unwrap();
+    let mut text = format!("{}{}", &EXAMPLE_V0_1[..start], &EXAMPLE_V0_1[end..]);
     for (from, to) in [
         ("version = \"0.1\"", "version = \"0\""),
         ("headline = true\n", ""),
@@ -209,8 +210,8 @@ fn version_0_0_reads_without_the_keys_of_0_1() {
     );
     starts(&refused(&with_builders, Kind::Spec), "builders");
     let with_headline = version_0_0().replace(
-        "scales = [\"difference\"]",
-        "scales = [\"difference\"]\nheadline = true",
+        "scales = [\"difference\", \"ratio\"]",
+        "scales = [\"difference\", \"ratio\"]\nheadline = true",
     );
     starts(
         &refused(&with_headline, Kind::Spec),
@@ -219,10 +220,197 @@ fn version_0_0_reads_without_the_keys_of_0_1() {
 }
 
 #[test]
+fn version_0_1_reads_without_the_keys_of_0_2() {
+    let s = spec::read(EXAMPLE_V0_1).unwrap();
+    assert_eq!(s.version.to_string(), "0.1");
+    assert!(s.time.curve_grid.is_none());
+    let Estimand::MeanDifference(gap) = &s.estimands["earnings_gap"] else {
+        panic!("earnings_gap is a mean difference");
+    };
+    assert_eq!(gap.statistics.len(), 4, "the mean and the quartiles");
+    assert!(gap.profile_ages.is_none() && !gap.cumulative);
+    // Before version 0.2 a rank set may leave its column unnamed.
+    let unnamed = EXAMPLE_V0_1.replacen("by = \"region\"\n", "", 1);
+    let s = spec::read(&unnamed).unwrap();
+    let Estimand::RankSets(ranks) = &s.estimands["ranks"] else {
+        panic!("ranks is a rank set");
+    };
+    assert!(ranks.by.is_none());
+    let calls = epistat_bindings::plan::plan(&s, None).unwrap();
+    let call = calls.iter().find(|c| c.estimand == "ranks").unwrap();
+    assert!(!call.runs && call.note.as_deref().unwrap().contains("`by`"));
+}
+
+/// The example with its version set to 0.1.
+fn as_version_0_1() -> String {
+    with("version = \"0.2\"", "version = \"0.1\"")
+}
+
+#[test]
+fn a_key_of_version_0_2_is_refused_in_an_older_file() {
+    // The example as 0.1 is refused at its first key of 0.2, and without it
+    // at the next.
+    let as_0_1 = as_version_0_1();
+    starts(&refused(&as_0_1, Kind::Spec), "time.curve_grid");
+    let without_grid = as_0_1.replace("curve_grid = { from = 16, to = 26, step = 2 }\n", "");
+    starts(
+        &refused(&without_grid, Kind::Spec),
+        "markers.condition_marker.kind",
+    );
+    let only = |keep: &str| -> String {
+        // The 0.1 example with one key of 0.2 added.
+        EXAMPLE_V0_1.replacen("[inference]", &format!("{keep}\n\n[inference]"), 1)
+    };
+    for (added, path) in [
+        (
+            "[estimands.sexes]\nkind = \"heterogeneity\"\nof = \"main_risk\"\nby = \"sex\"\n\
+             low = \"a\"\nhigh = \"b\"\nscales = [\"difference\"]",
+            "estimands.sexes.kind",
+        ),
+        (
+            "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\n\
+             mix = \"group\"\nmin_level_exposed = 1\nmin_group_exposed = 1",
+            "estimands.mix.kind",
+        ),
+        (
+            "[estimands.profile]\nkind = \"mean_difference\"\noutcomes = [\"earnings\"]\n\
+             cumulative = true",
+            "estimands.profile.cumulative",
+        ),
+        (
+            "[estimands.absence]\nkind = \"school_absence\"\nby = [\"region\"]\ngrades = [6]\n\
+             coverage_percent = 50\nmin_active_days = 1\nrequire_all_grades = true\n\
+             thresholds_percent = [10]\nband_cuts_percent = [5]\nmark_cuts = [4]\n\
+             completion_ages = [20]",
+            "estimands.absence.by",
+        ),
+    ] {
+        let m = refused(&only(added), Kind::Spec);
+        starts(&m, path);
+        assert!(m.contains("needs specification version 0.2"), "{m}");
+    }
+}
+
+#[test]
+fn the_keys_of_version_0_2_are_read() {
+    let s = spec::read(EXAMPLE).unwrap();
+    let grid = s.time.curve_grid.unwrap();
+    assert_eq!(grid.points(), [16.0, 18.0, 20.0, 22.0, 24.0, 26.0]);
+    let marker = &s.markers["condition_marker"];
+    assert_eq!(marker.categories[1].name, "eczema");
+    assert_eq!(marker.otherwise.as_deref(), Some("neither"));
+    let Estimand::RankSets(ranks) = &s.estimands["ranks"] else {
+        panic!("ranks is a rank set");
+    };
+    assert_eq!(ranks.by.as_deref(), Some("region"));
+    assert_eq!(ranks.states["active"], ["studying", "working"]);
+    let Estimand::Heterogeneity(by_sex) = &s.estimands["by_sex"] else {
+        panic!("by_sex is a heterogeneity");
+    };
+    assert_eq!(
+        (by_sex.low.as_str(), by_sex.high.as_str()),
+        ("girls", "boys")
+    );
+    let Estimand::Equity(gradient) = &s.estimands["gradient"] else {
+        panic!("gradient is an equity");
+    };
+    assert_eq!(gradient.reference["region"], "north");
+    assert_eq!(gradient.mix, "condition_marker");
+}
+
+#[test]
+fn the_rules_of_version_0_2_are_checked() {
+    let cases: [(&str, &str, &str); 16] = [
+        ("step = 2 }", "step = 3 }", "time.curve_grid"),
+        ("to = 26, step", "to = 28, step", "time.curve_grid.to"),
+        (
+            "{ name = \"eczema\", icd10 = [\"L20\"] }",
+            "{ name = \"eczema\", icd10 = [\"20L\"] }",
+            "markers.condition_marker.categories[1].icd10[0]",
+        ),
+        (
+            "{ name = \"eczema\",",
+            "{ name = \"asthma\",",
+            "markers.condition_marker.categories[1].name",
+        ),
+        (
+            "otherwise = \"neither\"",
+            "otherwise = \"asthma\"",
+            "markers.condition_marker.otherwise",
+        ),
+        (
+            "diagnosis_positions = [\"action\", \"secondary\"]\n",
+            "diagnosis_positions = [\"action\", \"secondary\"]\nmin_dispensings = 2\n",
+            "markers.condition_marker.min_dispensings",
+        ),
+        (
+            "statistics = [\"mean\", \"median\"]",
+            "statistics = [\"median\"]",
+            "estimands.earnings_gap.statistics",
+        ),
+        (
+            "profile_ages = { from = 18, to = 24 }",
+            "profile_ages = { from = 18, to = 24.5 }",
+            "estimands.earnings_gap.profile_ages",
+        ),
+        (
+            "profile_ages = { from = 18, to = 24 }",
+            "profile_ages = { from = 18, to = 30 }",
+            "estimands.earnings_gap.profile_ages",
+        ),
+        (
+            "high = \"boys\"",
+            "high = \"girls\"",
+            "estimands.by_sex.high",
+        ),
+        (
+            "outcomes = [\"school_completion\"]\nby = \"sex\"",
+            "outcomes = [\"activity\"]\nby = \"sex\"",
+            "estimands.by_sex.outcomes[0]",
+        ),
+        (
+            "reference = { region = \"north\" }",
+            "reference = { sex = \"girls\" }",
+            "estimands.gradient.reference.sex",
+        ),
+        (
+            "mix = \"condition_marker\"",
+            "mix = \"region\"",
+            "estimands.gradient.by[0]",
+        ),
+        (
+            "idle_any = [\"idle\"], active",
+            "idle_any = [\"resting\"], active",
+            "estimands.ranks.states.idle_any[0]",
+        ),
+        ("ages = [20, 22]", "ages = [20, 40]", "estimands.ranks.ages"),
+        (
+            "outcomes = [\"school_completion\", \"activity\"]",
+            "outcomes = [\"school_completion\"]",
+            "estimands.ranks.states",
+        ),
+    ];
+    for (from, to, path) in cases {
+        starts(&refused(&with(from, to), Kind::Spec), path);
+    }
+    let no_ratio = with(
+        "scales = [\"difference\", \"ratio\"]\nheadline = true",
+        "scales = [\"difference\"]\nheadline = true",
+    );
+    let m = refused(&no_ratio, Kind::Spec);
+    starts(&m, "estimands.robustness.of");
+    assert!(m.contains("ratio scale"), "{m}");
+    let unnamed = with("by = \"region\"\nstates", "states");
+    let m = refused(&unnamed, Kind::Spec);
+    starts(&m, "estimands.ranks.by");
+    assert!(m.contains("required from specification version 0.2"), "{m}");
+}
+
+#[test]
 fn the_json_form_carries_the_values() {
     let s = spec::read(EXAMPLE).unwrap();
     let json: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-    assert_eq!(json["version"], "0.1");
+    assert_eq!(json["version"], "0.2");
     assert_eq!(json["population"]["entry_years"]["last"], 2010);
     assert_eq!(json["exposure"]["window"]["start_age"], 6.0);
     assert_eq!(json["estimands"]["main_risk"]["kind"], "risk_difference");
@@ -247,26 +435,26 @@ fn the_json_form_carries_the_values() {
 
 #[test]
 fn the_version_is_checked_first() {
-    let m = refused(&with("version = \"0.1\"", "version = \"1\""), Kind::Spec);
+    let m = refused(&with("version = \"0.2\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 1"),
+        m.contains("reads major version 0 up to minor version 2"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.1\"", "version = \"0.2\""), Kind::Spec),
+        &refused(&with("version = \"0.2\"", "version = \"0.3\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.1\"", "version = \"zero\""), Kind::Spec),
+        &refused(&with("version = \"0.2\"", "version = \"zero\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.1\"", "version = 0"), Kind::Spec),
+        &refused(&with("version = \"0.2\"", "version = 0"), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("[spec]\nversion = \"0.1\"\n", ""), Kind::Spec),
+        &refused(&with("[spec]\nversion = \"0.2\"\n", ""), Kind::Spec),
         "spec.version",
     );
 }
@@ -419,8 +607,8 @@ fn outcomes_are_checked_against_the_time_axis() {
 fn references_between_tables_are_checked() {
     let m = refused(
         &with(
-            "outcomes = [\"school_completion\"]\nreplicates = 50",
-            "outcomes = [\"completion\"]\nreplicates = 50",
+            "outcomes = [\"school_completion\", \"activity\"]\nreplicates = 50",
+            "outcomes = [\"completion\", \"activity\"]\nreplicates = 50",
         ),
         Kind::Spec,
     );

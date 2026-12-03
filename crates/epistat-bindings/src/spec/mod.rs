@@ -18,6 +18,21 @@
 //! options for the whole study, which an outcome's own options override; and
 //! `headline = true` on an estimand, which makes it one of the estimands an
 //! arm's `estimands = "headline"` runs.
+//!
+//! Version 0.2 adds:
+//!
+//! - `[time] curve_grid`, the points at which an estimand drawn as a curve is
+//!   read;
+//! - markers of kind `diagnosis`, with `categories`, `otherwise` and
+//!   `diagnosis_positions`;
+//! - the estimand kinds `heterogeneity` and `equity`;
+//! - `statistics`, `profile_ages` and `cumulative` on a `mean_difference`;
+//! - `states` and `ages` on a `rank_sets`, which with them ranks state
+//!   outcomes;
+//! - `by` and `replicates` on a `school_absence`.
+//!
+//! From version 0.2 a `rank_sets` must name the column it ranks in `by`;
+//! before, one without it is planned as a call that does not run.
 
 mod estimands;
 mod outcomes;
@@ -30,22 +45,22 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize, Serializer};
 
 pub use estimands::{
-    Absorbing, AlsoReport, Concordance, CumulativeIncidenceEstimator, Distance, Estimand, Margin,
-    MarkovTest, MeanDifference, NegativeControl, NegativeControlMeasure, Of, RankSets,
-    RiskDifference, Scale, SchoolAbsence, SequenceTypology, StateOccupation,
-    StateOccupationEstimator, WeightsRecomputed,
+    Absorbing, AlsoReport, Concordance, CumulativeIncidenceEstimator, Distance, Equity, Estimand,
+    Heterogeneity, Margin, MarkovTest, MeanDifference, NegativeControl, NegativeControlMeasure, Of,
+    RankSets, RiskDifference, Scale, SchoolAbsence, SequenceTypology, StateOccupation,
+    StateOccupationEstimator, Statistic, WeightsRecomputed,
 };
 pub use outcomes::{
     Allocation, Builder, BuilderOptions, EnrolmentReference, IncomeOptions, Outcome, OutcomeKind,
     PreparatoryProgrammes, Residual, Role, Socio13Options, StudentCode,
 };
 pub use schema::{
-    AgeRange, AgeRule, Arm, ArmEstimands, Axis, Caliper, Cluster, ComparatorEligibility,
+    AgeRange, AgeRule, Arm, ArmEstimands, Axis, Caliper, Category, Cluster, ComparatorEligibility,
     Comparison, ComparisonEstimand, Confirmation, ConfirmationRule, ContactTypes, Currency, Design,
-    DiagnosisPosition, Disclosure, Eligibility, EntryYears, ExitReason, Exposure, Host, Index,
-    Inference, InferenceMethod, IntervalRule, LastYear, Lookback, Marker, MarkerKind, Phenotype,
-    Population, ReportingSets, Source, StartAge, Study, Time, Units, Window, WindowGroup,
-    YearRange,
+    DiagnosisPosition, Disclosure, Eligibility, EntryYears, ExitReason, Exposure, Grid, Host,
+    Index, Inference, InferenceMethod, IntervalRule, LastYear, Lookback, Marker, MarkerKind,
+    Phenotype, Population, ReportingSets, Source, StartAge, Study, Time, Units, Window,
+    WindowGroup, YearRange,
 };
 
 use crate::error::{Error, Result};
@@ -54,7 +69,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 1;
+pub const MINOR: u32 = 2;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,10 +251,27 @@ fn from_table(mut table: toml::Table, with_arms: bool) -> Result<Spec> {
     if !with_arms {
         table.remove("arms");
     }
-    let document: Document = typed(toml::Value::Table(table.clone()), "")?;
-    if !version.has_minor(1) && !document.builders.is_empty() {
-        return Err(Error::spec("builders", "needs specification version 0.1"));
+    for (path, minor) in added_keys(&table) {
+        if !version.has_minor(minor) {
+            return Err(Error::spec(
+                &path,
+                format!("needs specification version 0.{minor}"),
+            ));
+        }
     }
+    if version.has_minor(2) {
+        for (path, estimand) in tables_of(&table, "estimands") {
+            let ranks = estimand.get("kind").and_then(toml::Value::as_str) == Some("rank_sets");
+            if ranks && !estimand.contains_key("by") {
+                return Err(Error::spec(
+                    &format!("estimands.{path}.by"),
+                    "names the column whose levels are ranked, and is required from \
+                     specification version 0.2",
+                ));
+            }
+        }
+    }
+    let document: Document = typed(toml::Value::Table(table.clone()), "")?;
     let builders = outcomes::read_builders(document.builders)?;
     let outcomes = document
         .outcomes
@@ -257,9 +289,6 @@ fn from_table(mut table: toml::Table, with_arms: bool) -> Result<Spec> {
             let path = format!("estimands.{name}");
             if let Some(flag) = t.remove("headline") {
                 let key = at(&path, "headline");
-                if !version.has_minor(1) {
-                    return Err(Error::spec(&key, "needs specification version 0.1"));
-                }
                 match flag.as_bool() {
                     Some(true) => headline.push(name.clone()),
                     Some(false) => {}
@@ -302,6 +331,71 @@ fn from_table(mut table: toml::Table, with_arms: bool) -> Result<Spec> {
     };
     check(&spec)?;
     Ok(spec)
+}
+
+/// The named tables under `key` of `table`, such as each estimand.
+fn tables_of<'a>(table: &'a toml::Table, key: &str) -> Vec<(&'a String, &'a toml::Table)> {
+    table
+        .get(key)
+        .and_then(toml::Value::as_table)
+        .map_or_else(Vec::new, |inner| {
+            inner
+                .iter()
+                .filter_map(|(name, value)| value.as_table().map(|t| (name, t)))
+                .collect()
+        })
+}
+
+/// The keys of `table` that a minor version added, each with that version.
+fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
+    let tables = |key: &str| tables_of(table, key);
+    let mut found = Vec::new();
+    if table
+        .get("builders")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|builders| !builders.is_empty())
+    {
+        found.push(("builders".to_owned(), 1));
+    }
+    if table
+        .get("time")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|time| time.contains_key("curve_grid"))
+    {
+        found.push(("time.curve_grid".to_owned(), 2));
+    }
+    for (name, marker) in tables("markers") {
+        if marker.get("kind").and_then(toml::Value::as_str) == Some("diagnosis") {
+            found.push((format!("markers.{name}.kind"), 2));
+        }
+        for key in ["categories", "otherwise", "diagnosis_positions"] {
+            if marker.contains_key(key) {
+                found.push((format!("markers.{name}.{key}"), 2));
+            }
+        }
+    }
+    for (name, estimand) in tables("estimands") {
+        let path = format!("estimands.{name}");
+        if estimand.contains_key("headline") {
+            found.push((at(&path, "headline"), 1));
+        }
+        let keys: &[&str] = match estimand.get("kind").and_then(toml::Value::as_str) {
+            Some("heterogeneity" | "equity") => {
+                found.push((at(&path, "kind"), 2));
+                &[]
+            }
+            Some("mean_difference") => &["statistics", "profile_ages", "cumulative"],
+            Some("rank_sets") => &["states", "ages"],
+            Some("school_absence") => &["by", "replicates"],
+            _ => &[],
+        };
+        for key in keys {
+            if estimand.contains_key(*key) {
+                found.push((at(&path, key), 2));
+            }
+        }
+    }
+    found
 }
 
 /// The version of `[spec]`, checked against what this reader reads.
@@ -374,6 +468,9 @@ fn check(spec: &Spec) -> Result<()> {
             format!("{} is not after time.start, {}", time.end, time.start),
         ));
     }
+    if let Some(grid) = time.curve_grid {
+        check_grid(grid, time.start, time.end)?;
+    }
     if let Some(reason) = time.competing.iter().find(|r| time.censoring.contains(r)) {
         return Err(Error::spec(
             "time.censoring",
@@ -383,7 +480,7 @@ fn check(spec: &Spec) -> Result<()> {
     for (name, outcome) in &spec.outcomes {
         outcomes::check(outcome, &format!("outcomes.{name}"), time.start, time.end)?;
     }
-    estimands::check(&spec.estimands, &spec.outcomes)?;
+    estimands::check(&spec.estimands, &spec.outcomes, time)?;
     let inference = &spec.inference;
     epistat_core::Level::confidence(inference.level)
         .map_err(|error| Error::spec("inference.level", error))?;
@@ -398,6 +495,42 @@ fn check(spec: &Spec) -> Result<()> {
     }
     for (name, arm) in &spec.arms {
         check_arm(spec, name, arm)?;
+    }
+    Ok(())
+}
+
+fn check_grid(grid: Grid, start: f64, end: f64) -> Result<()> {
+    let path = "time.curve_grid";
+    if !(grid.step.is_finite() && grid.step > 0.0) {
+        return Err(Error::spec(
+            &at(path, "step"),
+            format!("{} is not a positive number", grid.step),
+        ));
+    }
+    if grid.from >= grid.to {
+        return Err(Error::spec(
+            path,
+            format!("from {} is not before to {}", grid.from, grid.to),
+        ));
+    }
+    for (key, point) in [("from", grid.from), ("to", grid.to)] {
+        if !(start..=end).contains(&point) {
+            return Err(Error::spec(
+                &at(path, key),
+                format!("{point} is outside the time axis, {start} to {end}"),
+            ));
+        }
+    }
+    let steps = (grid.to - grid.from) / grid.step;
+    let whole = steps.fract() == 0.0 && grid.points().last() == Some(&grid.to);
+    if !whole {
+        return Err(Error::spec(
+            path,
+            format!(
+                "{} to {} is not a whole number of steps of {}",
+                grid.from, grid.to, grid.step
+            ),
+        ));
     }
     Ok(())
 }
@@ -450,6 +583,25 @@ fn check_exposure(exposure: &Exposure) -> Result<()> {
 fn check_markers(markers: &BTreeMap<String, Marker>) -> Result<()> {
     for (name, marker) in markers {
         let path = format!("markers.{name}");
+        if marker.kind == MarkerKind::Diagnosis {
+            check_diagnosis_marker(&path, marker)?;
+            continue;
+        }
+        for (key, present) in [
+            ("categories", !marker.categories.is_empty()),
+            ("otherwise", marker.otherwise.is_some()),
+            (
+                "diagnosis_positions",
+                !marker.diagnosis_positions.is_empty(),
+            ),
+        ] {
+            if present {
+                return Err(Error::spec(
+                    &at(&path, key),
+                    "a dispensing marker does not take it",
+                ));
+            }
+        }
         for (key, codes) in [
             ("atc_include", &marker.atc_include),
             ("atc_exclude", &marker.atc_exclude),
@@ -490,6 +642,87 @@ fn check_markers(markers: &BTreeMap<String, Marker>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Checks a diagnosis marker: its categories, their codes and names, and the
+/// keys of a dispensing marker it does not take.
+fn check_diagnosis_marker(path: &str, marker: &Marker) -> Result<()> {
+    for (key, present) in [
+        ("atc_include", !marker.atc_include.is_empty()),
+        ("atc_exclude", !marker.atc_exclude.is_empty()),
+        ("min_dispensings", marker.min_dispensings.is_some()),
+        ("extends", marker.extends.is_some()),
+    ] {
+        if present {
+            return Err(Error::spec(
+                &at(path, key),
+                "a diagnosis marker does not take it",
+            ));
+        }
+    }
+    if marker.categories.is_empty() {
+        return Err(Error::spec(&at(path, "categories"), "names no category"));
+    }
+    if marker.diagnosis_positions.is_empty() {
+        return Err(Error::spec(
+            &at(path, "diagnosis_positions"),
+            "names no position",
+        ));
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for (i, category) in marker.categories.iter().enumerate() {
+        let here = format!("{path}.categories[{i}]");
+        if category.name.trim().is_empty() {
+            return Err(Error::spec(&at(&here, "name"), "is empty"));
+        }
+        if names.contains(&category.name.as_str()) {
+            return Err(Error::spec(
+                &at(&here, "name"),
+                format!("\"{}\" is named twice", category.name),
+            ));
+        }
+        names.push(&category.name);
+        if category.icd10.is_empty() {
+            return Err(Error::spec(&at(&here, "icd10"), "names no code"));
+        }
+        for (j, code) in category.icd10.iter().enumerate() {
+            if !is_icd10_prefix(code) {
+                return Err(Error::spec(
+                    &format!("{here}.icd10[{j}]"),
+                    format!("\"{code}\" is not an ICD-10 code or the start of one"),
+                ));
+            }
+        }
+    }
+    if let Some(otherwise) = &marker.otherwise
+        && names.contains(&otherwise.as_str())
+    {
+        return Err(Error::spec(
+            &at(path, "otherwise"),
+            format!("\"{otherwise}\" is also a category"),
+        ));
+    }
+    if let Some(ages) = marker.ages {
+        estimands::check_ages(&at(path, "ages"), ages)?;
+    }
+    Ok(())
+}
+
+/// Whether `code` is an ICD-10 code or the start of one: a letter, then two
+/// digits, then up to four letters or digits, cut after the letter or any
+/// character after it.
+fn is_icd10_prefix(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 7
+        && bytes[0].is_ascii_uppercase()
+        && bytes.iter().enumerate().skip(1).all(|(i, c)| {
+            if i < 3 {
+                c.is_ascii_digit()
+            } else {
+                c.is_ascii_uppercase() || c.is_ascii_digit()
+            }
+        })
 }
 
 /// Whether `code` is an ATC code or a prefix of one: a letter, two digits, two

@@ -9,7 +9,10 @@
 //!
 //! # Parameters from the specification
 //!
-//! - `ages` are the outcome's `reported_at`.
+//! - `ages` are the outcome's `reported_at`. A risk difference over
+//!   outcomes, and its ratio scale, are curves: they are also read at every
+//!   point of `[time] curve_grid`. A mean difference reads every age of its
+//!   `profile_ages`.
 //! - `replicates` are the estimand's own when it sets them, and
 //!   `[inference] replicates` otherwise; `level` is `[inference] level`.
 //! - `seed` is `[inference] root_seed`, and `slice` names the seeds drawn
@@ -42,9 +45,13 @@
 //! | `state_occupation` | one per outcome | `<outcome>`, then `:exposed` or `:comparator`, and for the time in state `:expectancy:` before the arm |
 //! | `weights_recomputed` | one per reporting set | `weights_recomputed:<label>` |
 //! | `rank_sets` | one per reporting set | `rank_sets:<label>:<axis>` |
+//! | the same over a state outcome | a `prevalence_rank_sets` call per group of `states` and age | `rank_sets:<group>:<axis>:<age>` |
 //! | `concordance` | one | `concordance`, then `:overall` or `:<level>` per slice |
 //! | `mean_difference` | one per measure of each outcome | `primary:<measure>:all` |
 //! | the same with `margins` | one more, on the first measure | `primary:<measure>:all:margins` |
+//! | `heterogeneity` | one per reporting set of its outcomes | `heterogeneity:<label>:<axis>` |
+//! | `e_value` | one per reporting set of the estimand it refines, on the result of its `risk_ratio` call | none |
+//! | `school_absence` | `mean_difference` calls: one for the whole frame and one per `by` axis, then two per completion age and one per band of each | `absence:grades_<first>_<last>:<axis>`, `absence:<sample>:<age>:overall`, `absence:<sample>:<age>:<band>` |
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -56,7 +63,8 @@
 //! same keys and the same frame under that design.
 //!
 //! An estimand of a kind this version does not run is listed with
-//! `runs = false` and a note.
+//! `runs = false` and a note. A call whose frame is the result of another
+//! call names that call's slice in `reads`.
 //!
 //! # The frame
 //!
@@ -69,8 +77,8 @@ use serde::Serialize;
 
 use crate::error::Result;
 use crate::spec::{
-    AlsoReport, Concordance, Estimand, MeanDifference, Outcome, RankSets, ReportingSets,
-    RiskDifference, Spec, WeightsRecomputed,
+    AlsoReport, Concordance, Estimand, Heterogeneity, MeanDifference, Of, Outcome, OutcomeKind,
+    RankSets, ReportingSets, RiskDifference, Scale, SchoolAbsence, Spec, WeightsRecomputed,
 };
 
 /// One call of a plan.
@@ -97,6 +105,9 @@ pub struct Call {
     pub runs: bool,
     /// Why the call does not run, or what the caller does with its result.
     pub note: Option<String>,
+    /// The slice of the call whose result is this call's frame, for a call
+    /// that reads another's result.
+    pub reads: Option<String>,
 }
 
 impl Call {
@@ -138,6 +149,20 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
             Estimand::RankSets(e) => rank_sets(&spec, name, e, &mut calls),
             Estimand::Concordance(e) => calls.push(concordance(&spec, name, e)),
             Estimand::MeanDifference(e) => mean_difference(&spec, name, e, &mut calls),
+            Estimand::Heterogeneity(e) => heterogeneity(&spec, name, e, &mut calls),
+            Estimand::EValue(e) => e_value(&spec, name, e, &mut calls),
+            Estimand::SchoolAbsence(e) => school_absence(&spec, name, e, &mut calls),
+            Estimand::Equity(_) => calls.push(not_run(
+                name,
+                "equity".into(),
+                Some(
+                    "this version has no call of kind equity: it needs a case-mix \
+                     decomposition of a curve in epistat, the effect at each level at its own \
+                     and at a reference mix of groups with the gap split into a case-mix part \
+                     and a part within groups, under one shared draw"
+                        .into(),
+                ),
+            )),
             other => calls.push(not_run(name, kind_name(other), None)),
         }
     }
@@ -169,6 +194,7 @@ fn not_run(estimand: &str, kind: String, note: Option<String>) -> Call {
         columns: Vec::new(),
         params: None,
         runs: false,
+        reads: None,
     }
 }
 
@@ -205,6 +231,30 @@ fn sets(spec: &Spec, name: &str, outcome: &Outcome) -> Vec<Set> {
             reporting_age: None,
         }],
     }
+}
+
+/// `ages` with the points of the study's curve grid, in order.
+fn with_grid(spec: &Spec, ages: &[f64]) -> Vec<f64> {
+    let mut all = ages.to_vec();
+    if let Some(grid) = spec.time.curve_grid {
+        all.extend(grid.points());
+    }
+    all.sort_by(f64::total_cmp);
+    all.dedup();
+    all
+}
+
+/// The sets of `of`'s outcomes that `outcomes` names, or all of them when it
+/// names none.
+fn sets_of(spec: &Spec, of: &str, outcomes: &[String]) -> Vec<Set> {
+    let Estimand::RiskDifference(base) = &spec.estimands[of] else {
+        unreachable!("the reader checks that `of` names a risk difference");
+    };
+    base.outcomes
+        .iter()
+        .filter(|outcome| outcomes.is_empty() || outcomes.contains(outcome))
+        .flat_map(|outcome| sets(spec, outcome, &spec.outcomes[outcome]))
+        .collect()
 }
 
 fn values<T: Into<toml::Value> + Clone>(items: &[T]) -> toml::Value {
@@ -249,9 +299,11 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
     };
     for outcome in &base.outcomes {
         for set in sets(spec, outcome, &spec.outcomes[outcome]) {
+            let curve = with_grid(spec, &set.ages);
             let call = |by: &[String], slice: String, overall: bool, draws: bool| {
+                let read_at = if axes.is_none() { &curve } else { &set.ages };
                 let mut params = toml::Table::new();
-                params.insert("ages".into(), values(&set.ages));
+                params.insert("ages".into(), values(read_at));
                 params.insert("cause".into(), toml::Value::Integer(1));
                 params.extend(inference(spec, e.replicates));
                 params.insert("by".into(), values(by));
@@ -286,6 +338,7 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                     params: Some(params),
                     runs: true,
                     note: None,
+                    reads: None,
                 }
             };
             match axes {
@@ -296,7 +349,7 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                         format!("primary:{{axis}}:{}", set.label)
                     };
                     calls.push(call(&e.by, slice, true, false));
-                    if e.scales.contains(&crate::spec::Scale::Ratio) {
+                    if e.scales.contains(&Scale::Ratio) {
                         let mut ratio = call(&[], format!("bands:{}", set.label), true, true);
                         ratio.kind = "risk_ratio".into();
                         if let Some(params) = &mut ratio.params {
@@ -381,6 +434,7 @@ fn state_occupation(
         runs: crate::KINDS.contains(&"state_occupation"),
         note: (!crate::KINDS.contains(&"state_occupation"))
             .then(|| "this version has no call of kind state_occupation".to_owned()),
+        reads: None,
     }
 }
 
@@ -412,6 +466,7 @@ fn weights_recomputed(spec: &Spec, name: &str, e: &WeightsRecomputed, calls: &mu
                      nothing to recompute"
                         .to_owned()
                 }),
+                reads: None,
             });
         }
     }
@@ -419,9 +474,9 @@ fn weights_recomputed(spec: &Spec, name: &str, e: &WeightsRecomputed, calls: &mu
 
 fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
     let standardised = !spec.comparison.design.is_matched();
-    for outcome in &e.outcomes {
-        for set in sets(spec, outcome, &spec.outcomes[outcome]) {
-            let Some(axis) = &e.by else {
+    let Some(axis) = &e.by else {
+        for outcome in &e.outcomes {
+            for set in sets(spec, outcome, &spec.outcomes[outcome]) {
                 calls.push(Call {
                     outcome: Some(set.outcome.clone()),
                     label: Some(set.label.clone()),
@@ -432,8 +487,63 @@ fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
                         Some("the estimand names no column to rank in `by`".into()),
                     )
                 });
-                continue;
-            };
+            }
+        }
+        return;
+    };
+    let stratum = |params: &mut toml::Table, columns: &mut Vec<String>| {
+        if standardised {
+            params.insert("stratum".into(), values(&spec.comparison.keys));
+            columns.extend(
+                spec.comparison
+                    .keys
+                    .iter()
+                    .filter(|key| *key != axis)
+                    .cloned(),
+            );
+        }
+    };
+    for outcome in &e.outcomes {
+        let declared = &spec.outcomes[outcome];
+        if declared.kind == OutcomeKind::State {
+            for (group, states) in &e.states {
+                for &age in &e.ages {
+                    let mut params = inference(spec, e.replicates);
+                    params.insert("value".into(), toml::Value::String(group.clone()));
+                    params.insert(
+                        "slice".into(),
+                        toml::Value::String(format!("rank_sets:{group}:{axis}:{age}")),
+                    );
+                    params.insert("axis".into(), toml::Value::String(axis.clone()));
+                    let mut columns: Vec<String> = [group.as_str(), "weight", "exposed", "family"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .chain([axis.clone()])
+                        .collect();
+                    stratum(&mut params, &mut columns);
+                    calls.push(Call {
+                        estimand: name.to_owned(),
+                        kind: "prevalence_rank_sets".into(),
+                        outcome: Some(outcome.clone()),
+                        label: Some(format!("{group}_at_{age}")),
+                        reporting_age: None,
+                        axis: Some(axis.clone()),
+                        columns,
+                        params: Some(params),
+                        runs: true,
+                        note: Some(format!(
+                            "one row per person; {group} is 1 where the person is at age {age} \
+                             in one of {}, 0 where in another state, and null where not observed \
+                             at that age",
+                            states.join(", ")
+                        )),
+                        reads: None,
+                    });
+                }
+            }
+            continue;
+        }
+        for set in sets(spec, outcome, declared) {
             let mut params = toml::Table::new();
             params.insert("ages".into(), values(&set.ages));
             params.insert("cause".into(), toml::Value::Integer(1));
@@ -444,16 +554,7 @@ fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
             );
             params.insert("axis".into(), toml::Value::String(axis.clone()));
             let mut columns = time_to_event_columns(std::slice::from_ref(axis));
-            if standardised {
-                params.insert("stratum".into(), values(&spec.comparison.keys));
-                columns.extend(
-                    spec.comparison
-                        .keys
-                        .iter()
-                        .filter(|key| *key != axis)
-                        .cloned(),
-                );
-            }
+            stratum(&mut params, &mut columns);
             calls.push(Call {
                 estimand: name.to_owned(),
                 kind: "rank_sets".into(),
@@ -465,13 +566,11 @@ fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
                 params: Some(params),
                 runs: true,
                 note: None,
+                reads: None,
             });
         }
     }
 }
-
-/// The quartiles a `mean_difference` call reports beside the mean.
-const QUARTILES: [f64; 3] = [0.25, 0.5, 0.75];
 
 fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<Call>) {
     let columns = |values: &[String]| -> Vec<String> {
@@ -481,13 +580,32 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
             .chain(["age", "weight", "exposed", "family"].map(str::to_owned))
             .collect()
     };
+    let quantiles: Vec<f64> = e
+        .statistics
+        .iter()
+        .filter_map(|statistic| statistic.probability())
+        .collect();
     for outcome in &e.outcomes {
         let declared = &spec.outcomes[outcome];
+        let ages: Vec<f64> = e.profile_ages.map_or_else(
+            || declared.reported_at.clone(),
+            |range| {
+                crate::spec::Grid {
+                    from: range.from,
+                    to: range.to,
+                    step: 1.0,
+                }
+                .points()
+            },
+        );
         for measure in &declared.measures {
             let mut params = inference(spec, e.replicates);
             params.insert("values".into(), values(std::slice::from_ref(measure)));
-            params.insert("ages".into(), values(&declared.reported_at));
-            params.insert("quantiles".into(), values(&QUARTILES));
+            params.insert("ages".into(), values(&ages));
+            params.insert("quantiles".into(), values(&quantiles));
+            if e.cumulative {
+                params.insert("cumulative".into(), toml::Value::Boolean(true));
+            }
             params.insert(
                 "slice".into(),
                 toml::Value::String(format!("primary:{measure}:all")),
@@ -505,6 +623,7 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
                 note: Some(
                     "one row per person and age; a null marks an age without the measure".into(),
                 ),
+                reads: None,
             });
         }
         if let Some(measure) = declared.measures.first().filter(|_| !e.margins.is_empty()) {
@@ -536,6 +655,7 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
                      is above 0 and null elsewhere; the caller splits the mean difference into \
                      its parts from the rows"
                 )),
+                reads: None,
             });
         }
     }
@@ -543,9 +663,234 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
         calls.push(not_run(
             name,
             "mean_difference".into(),
-            Some("the call has no subgroup axis yet: run it on each level's rows".into()),
+            Some("the plan has no subgroups of a mean difference yet: run its calls on each level's rows".into()),
         ));
     }
+}
+
+fn heterogeneity(spec: &Spec, name: &str, e: &Heterogeneity, calls: &mut Vec<Call>) {
+    let standardised = !spec.comparison.design.is_matched();
+    let axis = &e.by;
+    for set in sets_of(spec, &e.of, &e.outcomes) {
+        let mut params = toml::Table::new();
+        params.insert("ages".into(), values(&set.ages));
+        params.insert("cause".into(), toml::Value::Integer(1));
+        params.extend(inference(spec, e.replicates));
+        params.insert(
+            "slice".into(),
+            toml::Value::String(format!("heterogeneity:{}:{axis}", set.label)),
+        );
+        params.insert("axis".into(), toml::Value::String(axis.clone()));
+        params.insert("low".into(), toml::Value::String(e.low.clone()));
+        params.insert("high".into(), toml::Value::String(e.high.clone()));
+        params.insert(
+            "scales".into(),
+            toml::Value::Array(
+                e.scales
+                    .iter()
+                    .map(|scale| {
+                        toml::Value::String(
+                            match scale {
+                                Scale::Difference => "difference",
+                                Scale::Ratio => "ratio",
+                            }
+                            .into(),
+                        )
+                    })
+                    .collect(),
+            ),
+        );
+        let mut columns = time_to_event_columns(std::slice::from_ref(axis));
+        if standardised {
+            params.insert("stratum".into(), values(&spec.comparison.keys));
+            columns.extend(
+                spec.comparison
+                    .keys
+                    .iter()
+                    .filter(|key| *key != axis)
+                    .cloned(),
+            );
+        }
+        calls.push(Call {
+            estimand: name.to_owned(),
+            kind: "heterogeneity".into(),
+            outcome: Some(set.outcome),
+            label: Some(set.label),
+            reporting_age: set.reporting_age,
+            axis: Some(axis.clone()),
+            columns,
+            params: Some(params),
+            runs: true,
+            note: None,
+            reads: None,
+        });
+    }
+}
+
+fn e_value(spec: &Spec, name: &str, e: &Of, calls: &mut Vec<Call>) {
+    for set in sets_of(spec, &e.of, &[]) {
+        let mut params = toml::Table::new();
+        params.insert("ages".into(), values(&set.ages));
+        calls.push(Call {
+            estimand: name.to_owned(),
+            kind: "e_value".into(),
+            outcome: Some(set.outcome),
+            label: Some(set.label.clone()),
+            reporting_age: set.reporting_age,
+            axis: None,
+            columns: [
+                "age",
+                "ratio",
+                "ratio_lower",
+                "ratio_upper",
+                "exposed",
+                "comparator",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            params: Some(params),
+            runs: true,
+            note: Some(format!(
+                "the frame is the result of the risk_ratio call of estimand {} with slice \
+                 bands:{}",
+                e.of, set.label
+            )),
+            reads: Some(format!("bands:{}", set.label)),
+        });
+    }
+}
+
+/// The samples of the completion contrasts of a school absence estimand:
+/// every person of the cohorts, and those with absence recorded in the last
+/// grade.
+const ABSENCE_SAMPLES: [&str; 2] = ["eligible_cohorts", "with_grade_9_absence"];
+
+fn school_absence(spec: &Spec, name: &str, e: &SchoolAbsence, calls: &mut Vec<Call>) {
+    let standardised = !spec.comparison.design.is_matched();
+    let (first, last) = (
+        e.grades.iter().min().copied().unwrap_or_default(),
+        e.grades.iter().max().copied().unwrap_or_default(),
+    );
+    let grades = format!("grades_{first}_{last}");
+    let mut measures: Vec<String> = ["absent_share", "sick_share", "illegal_share"]
+        .map(str::to_owned)
+        .to_vec();
+    for kind in ["absent", "sick"] {
+        for cut in &e.thresholds_percent {
+            measures.push(format!("{kind}_ge_{cut}"));
+        }
+    }
+    let call = |values_of: &[String],
+                by: Option<&str>,
+                stratum: bool,
+                slice: String,
+                label: String,
+                note: String| {
+        let mut params = inference(spec, e.replicates);
+        params.insert("values".into(), values(values_of));
+        params.insert("slice".into(), toml::Value::String(slice));
+        let mut columns: Vec<String> = values_of
+            .iter()
+            .cloned()
+            .chain(["weight", "exposed", "family"].map(str::to_owned))
+            .collect();
+        if let Some(axis) = by {
+            params.insert("by".into(), values(&[axis.to_owned()]));
+            params.insert("overall".into(), toml::Value::Boolean(false));
+            columns.push(axis.to_owned());
+            if stratum {
+                params.insert("stratum".into(), values(&spec.comparison.keys));
+                columns.extend(
+                    spec.comparison
+                        .keys
+                        .iter()
+                        .filter(|key| *key != axis)
+                        .cloned(),
+                );
+            }
+        }
+        Call {
+            estimand: name.to_owned(),
+            kind: "mean_difference".into(),
+            outcome: None,
+            label: Some(label),
+            reporting_age: None,
+            axis: by.map(str::to_owned),
+            columns,
+            params: Some(params),
+            runs: true,
+            note: Some(note),
+            reads: None,
+        }
+    };
+    let contrasts = format!(
+        "one row per person of the cohorts the absence register covers in grades {first} to \
+         {last}, with at least {} days in school over them; absent_share, sick_share and \
+         illegal_share are those days over the days in school, and <kind>_ge_<cut> is 1 where \
+         the share is at least cut percent and 0 otherwise",
+        e.min_active_days
+    );
+    calls.push(call(
+        &measures,
+        None,
+        false,
+        format!("absence:{grades}:overall"),
+        grades.clone(),
+        contrasts.clone(),
+    ));
+    for axis in &e.by {
+        calls.push(call(
+            &measures,
+            Some(axis),
+            standardised,
+            format!("absence:{grades}:{axis}"),
+            grades.clone(),
+            contrasts.clone(),
+        ));
+    }
+    let completed = vec!["completed".to_owned()];
+    let mut ages = e.completion_ages.clone();
+    ages.sort_by(f64::total_cmp);
+    for age in ages {
+        for sample in ABSENCE_SAMPLES {
+            calls.push(call(
+                &completed,
+                None,
+                false,
+                format!("absence:{sample}:{age}:overall"),
+                format!("{sample}:{age}"),
+                format!(
+                    "one row per person of the sample {sample} among the entry cohorts \
+                     followed to {age}; completed is 1 where upper secondary education was \
+                     completed by {age} and 0 otherwise"
+                ),
+            ));
+        }
+        let sample = ABSENCE_SAMPLES[1];
+        for band in ["absence_band_9", "mark_band_9"] {
+            calls.push(call(
+                &completed,
+                Some(band),
+                false,
+                format!("absence:{sample}:{age}:{band}"),
+                format!("{sample}:{age}"),
+                format!(
+                    "the frame of the completion contrast of {sample} at {age}, with the rows \
+                     whose {band} is null left out and the clusters coded again from 0"
+                ),
+            ));
+        }
+    }
+    calls.push(not_run(
+        name,
+        "school_absence".into(),
+        Some(
+            "the decomposition of the completion gap over the absence and mark bands needs a \
+             call of kind kitagawa"
+                .into(),
+        ),
+    ));
 }
 
 fn concordance(spec: &Spec, name: &str, e: &Concordance) -> Call {
@@ -566,6 +911,7 @@ fn concordance(spec: &Spec, name: &str, e: &Concordance) -> Call {
         columns,
         params: Some(params),
         runs: true,
+        reads: None,
         note: Some(
             "the caller adds `classifications`, the columns of the classifications it compares \
              with the reference, and keeps the people born in `birth_years`"

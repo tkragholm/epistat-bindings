@@ -82,7 +82,8 @@ test_that("a per-cell draw and a slice move the draws only", {
 test_that("the plan lists each call with its parameters", {
   skip_if_not(file.exists(example))
   calls <- plan(example)
-  main <- Filter(function(c) c$estimand == "main_risk", calls)
+  main <- Filter(function(c) c$estimand == "main_risk" &&
+                   c$kind == "risk_difference", calls)
   expect_equal(vapply(main, `[[`, "", "outcome"),
                c("school_completion", "first_idle_year"))
   expect_equal(main[[1]]$params$slice, "primary:school_completion")

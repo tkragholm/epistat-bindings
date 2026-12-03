@@ -213,6 +213,13 @@ pub enum ConfirmationRule {
 }
 
 /// `[markers.<name>]`, a study's own code list.
+///
+/// A `dispensing` marker reads ATC codes of dispensed prescriptions:
+/// `atc_include`, `atc_exclude`, `min_dispensings`, and `extends` for a list
+/// built on another. A `diagnosis` marker (from version 0.2) reads ICD-10
+/// codes of hospital diagnoses at `diagnosis_positions`, and gives each person
+/// the first of its `categories` with a code of theirs, or `otherwise`. Both
+/// read the codes recorded at `ages`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Marker {
@@ -225,12 +232,30 @@ pub struct Marker {
     pub min_dispensings: Option<u32>,
     /// The marker this one adds codes to.
     pub extends: Option<String>,
+    /// The categories of a diagnosis marker, in the order they are tried.
+    #[serde(default)]
+    pub categories: Vec<Category>,
+    /// The category of a person with no code of any category.
+    pub otherwise: Option<String>,
+    /// The positions of the diagnoses a diagnosis marker reads.
+    #[serde(default)]
+    pub diagnosis_positions: Vec<DiagnosisPosition>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MarkerKind {
     Dispensing,
+    Diagnosis,
+}
+
+/// One category of a diagnosis marker: its name and the ICD-10 codes, or
+/// starts of codes, that place a person in it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Category {
+    pub name: String,
+    pub icd10: Vec<String>,
 }
 
 /// `[comparison]`.
@@ -298,6 +323,40 @@ pub struct Time {
     pub competing: Vec<ExitReason>,
     pub censoring: Vec<ExitReason>,
     pub reporting_sets: Option<ReportingSets>,
+    /// The points at which an estimand drawn as a curve is read, from
+    /// version 0.2.
+    pub curve_grid: Option<Grid>,
+}
+
+/// Points on the time axis from `from` to `to`, `step` apart.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grid {
+    pub from: f64,
+    pub to: f64,
+    #[serde(default = "one")]
+    pub step: f64,
+}
+
+const fn one() -> f64 {
+    1.0
+}
+
+impl Grid {
+    /// The points of the grid, `from` first. The reader checks that `to` is
+    /// a whole number of steps from `from`.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the reader checks that the number of steps is a whole number"
+    )]
+    pub fn points(&self) -> Vec<f64> {
+        let steps = ((self.to - self.from) / self.step).round() as u64;
+        (0..=steps)
+            .map(|i| self.from + i as f64 * self.step)
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

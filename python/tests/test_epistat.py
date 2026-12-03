@@ -140,10 +140,12 @@ def test_a_per_cell_draw_and_a_slice_move_the_draws_only():
 
 def test_the_plan_lists_each_call_with_its_parameters():
     calls = epistat.plan(EXAMPLE)
-    main = [c for c in calls if c["estimand"] == "main_risk"]
+    main = [c for c in calls if c["estimand"] == "main_risk" and c["kind"] == "risk_difference"]
     assert [c["outcome"] for c in main] == ["school_completion", "first_idle_year"]
     params = main[0]["params"]
-    assert params["ages"] == [20.0, 24.0]
+    assert params["ages"] == [16.0, 18.0, 20.0, 22.0, 24.0, 26.0]
+    e_value = next(c for c in calls if c["kind"] == "e_value")
+    assert e_value["reads"] == "bands:school_completion"
     assert (params["replicates"], params["seed"], params["level"]) == (199, 99, 0.9)
     assert params["slice"] == "primary:school_completion"
     assert not [c for c in calls if c["estimand"] == "markov"][0]["runs"]
