@@ -1,9 +1,11 @@
 # The R side of python_r.py: runs risk_difference under each draw and
 # weights_recomputed, rank_sets, prevalence_rank_sets, risk_ratio, e_value
-# and heterogeneity on each dataset the Python side wrote, state_occupation
-# on each stay dataset, concordance and outcome_gap on each validation
-# dataset and mean_difference by age and by group on each income panel, and
-# writes the result beside it, all as Arrow IPC streams.
+# heterogeneity and equity on each dataset the Python side wrote,
+# state_occupation and markov_test on each stay dataset, concordance and
+# outcome_gap on each validation dataset, mean_difference by age and by group,
+# kitagawa, within_family and negative_control on each income panel, and
+# sequence_typology on each sequence dataset, and writes the result beside
+# it, all as Arrow IPC streams.
 #
 #   Rscript compare/run_r.R DIR NAME...
 
@@ -37,6 +39,33 @@ for (name in args[-1]) {
                                 seed = 299792, by = "group",
                                 slice = "compare:cells", draws = TRUE)
       write_result(result, file.path(dir, paste0(name, ".cells.r.arrows")))
+      result <- kitagawa(frame, value = "amount", by = "group",
+                         replicates = 200, seed = 299792,
+                         slice = "compare:kitagawa")
+      write_result(result, file.path(dir, paste0(name, ".kitagawa.r.arrows")))
+      result <- within_family(frame, value = "amount",
+                              terms = c("exposed", "age"), replicates = 200,
+                              seed = 299792, slice = "compare:within")
+      write_result(result, file.path(dir, paste0(name, ".within.r.arrows")))
+      result <- negative_control(frame, value = "amount", by = "group",
+                                 stratum = "age",
+                                 shares = c(a = 0.5, b = 0.3, c = 0.2),
+                                 pools = list(ab = c("a", "b")),
+                                 contrasts = list(ab_minus_all = c("ab", "standardised")),
+                                 replicates = 200, seed = 299792,
+                                 slice = "compare:negative")
+      write_result(result, file.path(dir, paste0(name, ".negative.r.arrows")))
+    })[["elapsed"]]
+    cat(sprintf("%s: R %.2f s\n", name, seconds))
+    next
+  }
+  if (startsWith(name, "sequences")) {
+    seconds <- system.time({
+      result <- sequence_typology(frame, k = 5, distance = "dhd",
+                                  replicates = 200, seed = 299792,
+                                  slice = "compare:typology",
+                                  stability_replicates = 20)
+      write_result(result, file.path(dir, paste0(name, ".typology.r.arrows")))
     })[["elapsed"]]
     cat(sprintf("%s: R %.2f s\n", name, seconds))
     next
@@ -64,6 +93,13 @@ for (name in args[-1]) {
       slice = p$slice, time_in_state = TRUE, origin = p$origin, draws = TRUE
     )))[["elapsed"]]
     write_result(result, file.path(dir, paste0(name, ".r.arrows")))
+    result <- markov_test(frame, states = p$states[[1]],
+                          transitions = list(c("other", "working"),
+                                             c("working", "other"),
+                                             c("studying", "working")),
+                          landmarks = c(20, 22, 25), replicates = 200,
+                          seed = 271828, slice = "compare:markov")
+    write_result(result, file.path(dir, paste0(name, ".markov.r.arrows")))
     cat(sprintf("%s: R %.2f s\n", name, seconds))
     next
   }
@@ -128,4 +164,9 @@ for (name in args[-1]) {
   ))[["elapsed"]]
   write_result(result, file.path(dir, paste0(name, ".heterogeneity.r.arrows")))
   cat(sprintf("%s heterogeneity: R %.2f s\n", name, seconds))
+  result <- equity(frame, ages = p$ages[[1]], replicates = 200,
+                   seed = 314159, axis = "sex", mix = "diagnosis_group",
+                   min_level_exposed = 20, min_group_exposed = 3,
+                   stratum = "entry_cohort", slice = "compare:equity")
+  write_result(result, file.path(dir, paste0(name, ".equity.r.arrows")))
 }

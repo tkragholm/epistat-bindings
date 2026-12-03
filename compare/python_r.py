@@ -4,11 +4,13 @@ Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
 under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws,
 ``rank_sets`` and ``prevalence_rank_sets`` of the diagnosis groups,
 ``risk_ratio`` with the draws, ``e_value`` of its result and
-``heterogeneity`` with the draws on the same frames, ``state_occupation``
-with the draws on the stay datasets, ``concordance`` and ``outcome_gap``
-with the draws on the validation datasets, and ``mean_difference`` with the
-draws on the income panels, by age and by group, from Python and, through
-``run_r.R``, from R, and compares every value of every column, nulls
+``heterogeneity`` with the draws and ``equity`` on the same frames,
+``state_occupation`` with the draws and ``markov_test`` on the stay
+datasets, ``concordance`` and ``outcome_gap`` with the draws on the
+validation datasets, ``mean_difference`` with the draws on the income
+panels, by age and by group, and ``kitagawa``, ``within_family`` and
+``negative_control`` on them, and ``sequence_typology`` on the sequence
+datasets, from Python and, through ``run_r.R``, from R, and compares every value of every column, nulls
 included. Inputs reach R and results come back as Arrow IPC streams, so no
 number passes through text.
 
@@ -152,12 +154,16 @@ def main(out: Path) -> int:
         )
         print(f"{name} heterogeneity: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.heterogeneity.python.arrows")
+        result = epistat.equity(frame, ages=p["ages"], **data.EQUITY_PARAMS)
+        data.write(pa.table(result), out / f"{name}.equity.python.arrows")
     for name, (_, ages) in data.STAY_DATASETS.items():
         frame = data.read(out / f"{name}.arrows")
         start = time.perf_counter()
         result = epistat.estimate("state_occupation", frame, {**data.STAY_PARAMS, "ages": ages})
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.python.arrows")
+        result = epistat.markov_test(frame, **data.MARKOV_PARAMS)
+        data.write(pa.table(result), out / f"{name}.markov.python.arrows")
         p = data.STAY_PARAMS
         data.write(
             pa.table(
@@ -189,10 +195,22 @@ def main(out: Path) -> int:
         data.write(pa.table(result), out / f"{name}.means.python.arrows")
         result = epistat.mean_difference(frame, **data.CELL_PARAMS, slice="compare:cells")
         data.write(pa.table(result), out / f"{name}.cells.python.arrows")
+        result = epistat.kitagawa(frame, **data.KITAGAWA_PARAMS)
+        data.write(pa.table(result), out / f"{name}.kitagawa.python.arrows")
+        result = epistat.within_family(frame, **data.WITHIN_PARAMS)
+        data.write(pa.table(result), out / f"{name}.within.python.arrows")
+        result = epistat.negative_control(frame, **data.NEGATIVE_PARAMS)
+        data.write(pa.table(result), out / f"{name}.negative.python.arrows")
+        print(f"{name}: Python {time.perf_counter() - start:.2f} s")
+    for name in data.SEQUENCE_DATASETS:
+        frame = data.read(out / f"{name}.arrows")
+        start = time.perf_counter()
+        result = epistat.sequence_typology(frame, **data.TYPOLOGY_PARAMS)
+        data.write(pa.table(result), out / f"{name}.typology.python.arrows")
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
     subprocess.run(
         ["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names, *data.STAY_DATASETS,
-         *data.VALIDATION_DATASETS, *data.INCOME_DATASETS],
+         *data.VALIDATION_DATASETS, *data.INCOME_DATASETS, *data.SEQUENCE_DATASETS],
         check=True,
     )
     failed = 0
@@ -210,6 +228,7 @@ def main(out: Path) -> int:
             defined = py.num_rows - py.column(column).null_count
             verdict = "identical" if not differ else "differ in " + ", ".join(differ)
             print(f"{name:<18}{draw:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+        failed += compare_one(out, name, "equity", "difference_lower")
     for name in data.STAY_DATASETS:
         py = data.read(out / f"{name}.python.arrows")
         r = data.read(out / f"{name}.r.arrows")
@@ -220,12 +239,18 @@ def main(out: Path) -> int:
         defined = py.num_rows - py.column("estimate").null_count
         verdict = "identical" if not differ else "differ in " + ", ".join(differ)
         print(f"{name:<18}{'':<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+        failed += compare_one(out, name, "markov", "p_value")
     for name in data.VALIDATION_DATASETS:
         for call, column in (("agreement", "sensitivity"), ("gap", "estimate")):
             failed += compare_one(out, name, call, column)
     for name in data.INCOME_DATASETS:
         failed += compare_one(out, name, "means", "estimate")
         failed += compare_one(out, name, "cells", "estimate")
+        failed += compare_one(out, name, "kitagawa", "composition_lower")
+        failed += compare_one(out, name, "within", "lower")
+        failed += compare_one(out, name, "negative", "lower")
+    for name in data.SEQUENCE_DATASETS:
+        failed += compare_one(out, name, "typology", "lower")
     return failed
 
 

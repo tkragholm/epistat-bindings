@@ -317,6 +317,72 @@ CELL_PARAMS = {"values": ["amount"], "replicates": 200, "seed": 299792, "level":
 HETEROGENEITY_PARAMS = {"axis": "sex", "low": "female", "high": "male", "draws": True}
 
 
+#: The parameters of the Markov test on the stay datasets.
+MARKOV_PARAMS = {"states": STATES, "transitions": [["other", "working"], ["working", "other"],
+                 ["studying", "working"]], "landmarks": [20.0, 22.0, 25.0], "replicates": 200,
+                 "seed": 271828, "slice": "compare:markov"}
+
+#: The parameters of the Kitagawa decomposition on the income panels.
+KITAGAWA_PARAMS = {"value": "amount", "by": "group", "replicates": 200, "seed": 299792, "level": 0.95,
+                   "slice": "compare:kitagawa"}
+
+
+#: The parameters of the equity call on the cohorts, with the dataset's ages.
+EQUITY_PARAMS = {"axis": "sex", "mix": "diagnosis_group", "min_level_exposed": 20, "min_group_exposed": 3,
+                 "stratum": ["entry_cohort"], "replicates": 200, "seed": 314159, "slice": "compare:equity"}
+
+#: The parameters of the within-family model on the income panels.
+WITHIN_PARAMS = {"value": "amount", "terms": ["exposed", "age"], "replicates": 200, "seed": 299792,
+                 "slice": "compare:within"}
+
+#: The parameters of the negative control on the income panels.
+NEGATIVE_PARAMS = {"value": "amount", "by": "group", "stratum": ["age"], "shares": {"a": 0.5, "b": 0.3, "c": 0.2},
+                   "pools": {"ab": ["a", "b"]}, "contrasts": {"ab_minus_all": ("ab", "standardised")},
+                   "replicates": 200, "seed": 299792, "slice": "compare:negative"}
+
+
+def sequences(people: int, seed: int) -> pa.Table:
+    """One row per person: a sequence of eight yearly states drawn from five
+    courses, each position changed with probability 0.08, families of one to
+    three, and comparator weights below 1.
+    """
+    rng = random.Random(seed)
+    courses = ["SSSSEEEE", "SSSSSSEE", "SSNNNNUU", "SSSEEUEE", "NNNNNNNN"]
+    columns: dict[str, list] = {k: [] for k in ("sequence", "weight", "exposed", "family")}
+    family = 0
+    while len(columns["sequence"]) < people:
+        for _ in range(rng.choice((1, 1, 2, 3))):
+            exposed = rng.random() < 0.3
+            course = list(rng.choices(courses, weights=(5, 4, 2 + 2 * exposed, 3, 1 + exposed))[0])
+            for at in range(len(course)):
+                if rng.random() < 0.08:
+                    course[at] = rng.choice("SENU")
+            columns["sequence"].append("".join(course))
+            columns["weight"].append(1.0 if exposed else rng.choice((0.25, 0.5, 1 / 3, 0.2)))
+            columns["exposed"].append(exposed)
+            columns["family"].append(family)
+        family += 1
+    return pa.table(
+        {
+            "sequence": pa.array(columns["sequence"], pa.string()),
+            "weight": pa.array(columns["weight"], pa.float64()),
+            "exposed": pa.array(columns["exposed"], pa.bool_()),
+            "family": pa.array(columns["family"], pa.int32()),
+        }
+    )
+
+
+#: The sequence datasets, for sequence_typology.
+SEQUENCE_DATASETS = {
+    "sequences_small": lambda: sequences(60, 51),
+    "sequences": lambda: sequences(5_000, 52),
+}
+
+#: The parameters of the sequence typology.
+TYPOLOGY_PARAMS = {"k": 5, "distance": "dhd", "replicates": 200, "seed": 299792, "slice": "compare:typology",
+                   "stability_replicates": 20}
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for name, (make, extra) in DATASETS.items():
@@ -327,6 +393,8 @@ def main(out: Path) -> None:
     for name, make in VALIDATION_DATASETS.items():
         write(make(), out / f"{name}.arrows")
     for name, make in INCOME_DATASETS.items():
+        write(make(), out / f"{name}.arrows")
+    for name, make in SEQUENCE_DATASETS.items():
         write(make(), out / f"{name}.arrows")
 
 
