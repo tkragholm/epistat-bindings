@@ -1,0 +1,53 @@
+# epistat-bindings
+
+Python and R packages over the [epistat](https://github.com/tkragholm/epistat)
+crates. Each estimator is one call, a whole frame in and one frame out, and
+both packages make it through the same Rust code, so the same frame gives the
+same numbers in Python and R. Frames cross as Arrow: the Python package takes
+any object of the Arrow PyCapsule interface and depends on no frame library,
+and the R package takes a data frame. The packages also read and check a study
+specification, a TOML file that declares a study's design.
+
+Early work: one estimator so far, the Aalen-Johansen risk difference with a
+clustered bootstrap. `docs/design.md` sets out the design.
+
+## Python
+
+```sh
+cd python && maturin develop --release
+```
+
+```python
+import polars as pl
+import epistat
+
+frame = pl.read_parquet("cohort.parquet")  # time, event, exposed, family
+result = epistat.risk_difference(frame, ages=[25, 30], replicates=500, seed=1, by=["sex"])
+pl.DataFrame(result)  # or pyarrow.table(result)
+spec = epistat.read_spec("spec.toml")
+```
+
+## R
+
+```sh
+R CMD INSTALL r/epistat
+```
+
+```r
+library(epistat)
+risk_difference(frame, ages = c(25, 30), replicates = 500, seed = 1, by = "sex")
+spec <- read_spec("spec.toml")
+```
+
+## Checks
+
+```sh
+cargo test -p epistat-bindings
+pytest python/tests
+Rscript -e 'testthat::test_local("r/epistat")'
+python compare/python_r.py   # Python and R, bit for bit
+```
+
+## Licence
+
+MIT or Apache-2.0, at your option.
