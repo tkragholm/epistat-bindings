@@ -36,7 +36,7 @@ estimate <- function(kind, frame, params) {
   stream <- nanoarrow::as_nanoarrow_array_stream(frame)
   out <- nanoarrow::nanoarrow_allocate_array_stream()
   raise_if_refused(estimate_stream(kind, stream, toml(params), out))
-  nanoarrow::convert_array_stream(out)
+  convert_result(out)
 }
 
 #' Aalen-Johansen risk difference with a clustered bootstrap
@@ -91,6 +91,51 @@ risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
     by = as.list(as.character(by)),
     draws = draws
   ))
+}
+
+# Converts a result stream to a data frame. nanoarrow converts a list column
+# through vctrs, which the package does not depend on, so a stream with list
+# columns is converted column by column and each list column is cut from its
+# values at its offsets.
+convert_result <- function(stream) {
+  formats <- vapply(stream$get_schema()$children, function(x) x$format, "")
+  if (!any(formats %in% c("+l", "+L"))) {
+    return(nanoarrow::convert_array_stream(stream))
+  }
+  batches <- nanoarrow::collect_array_stream(stream, validate = FALSE)
+  columns <- lapply(seq_along(formats), function(i) {
+    pieces <- lapply(batches, function(batch) {
+      column <- batch$children[[i]]
+      if (formats[[i]] %in% c("+l", "+L")) convert_list(column) else
+        nanoarrow::convert_array(column)
+    })
+    if (formats[[i]] %in% c("+l", "+L")) {
+      unlist(pieces, recursive = FALSE)
+    } else {
+      do.call(c, pieces)
+    }
+  })
+  names(columns) <- names(stream$get_schema()$children)
+  structure(columns, class = "data.frame",
+            row.names = .set_row_names(length(columns[[1L]])))
+}
+
+# A list array as an R list of vectors, NULL where the list is missing.
+convert_list <- function(array) {
+  offsets <- nanoarrow::convert_buffer(array$buffers[[2L]])
+  length <- array$length
+  start <- array$offset
+  values <- nanoarrow::convert_array(array$children[[1L]])
+  present <- rep(TRUE, length)
+  if (array$null_count != 0L) {
+    bits <- as.integer(nanoarrow::convert_buffer(array$buffers[[1L]]))
+    index <- start + seq_len(length) - 1L
+    present <- bitwAnd(bits[index %/% 8L + 1L], bitwShiftL(1L, index %% 8L)) != 0L
+  }
+  lapply(seq_len(length), function(i) {
+    if (!present[[i]]) return(NULL)
+    values[(offsets[[start + i]] + 1L):offsets[[start + i + 1L]]]
+  })
 }
 
 raise_if_refused <- function(result) {

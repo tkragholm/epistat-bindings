@@ -53,3 +53,11 @@ test_that("a nanoarrow stream gives what its data frame gives", {
     risk_difference(frame, ages = c(2, 4), replicates = 20, seed = 9)
   )
 })
+
+test_that("a list column is converted without vctrs", {
+  skip_if("vctrs" %in% loadedNamespaces())
+  result <- risk_difference(frame, ages = 2, replicates = 5, seed = 1, draws = TRUE)
+  expect_type(result$draws, "list")
+  expect_length(result$draws[[1]], 5)
+  expect_false("vctrs" %in% loadedNamespaces())
+})
