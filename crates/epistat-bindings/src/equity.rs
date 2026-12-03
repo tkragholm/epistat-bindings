@@ -32,7 +32,7 @@
 //! | `time` | double | the time of the event or censoring |
 //! | `event` | integer | 0 for censoring, a positive cause otherwise |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of the bootstrap |
+//! | `family` | integer or text | the cluster of the bootstrap |
 //! | `axis` (the parameter) | integer, Boolean, text or factor | the level; a null is no level |
 //! | `mix` (the parameter) | integer, Boolean, text or factor | the group of an exposed person; a null is no group |
 //! | each of `stratum` | integer, Boolean, text or factor | the strata the comparators are weighted within |
@@ -207,7 +207,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let time = frame::f64s(batch, "time")?;
     let event = frame::i32s(batch, "event")?;
     let exposed = frame::bools(batch, "exposed")?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let (level, labels) = frame::group_levels(batch, &params.axis)?;
     let (mix, _) = frame::group_levels(batch, &params.mix)?;
     let stratum = frame::strata(batch, &params.stratum)?;

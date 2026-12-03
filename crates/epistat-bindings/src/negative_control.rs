@@ -29,7 +29,7 @@
 //! | `value` (the parameter) | double, integer or Boolean | the value compared; a null leaves the person out |
 //! | `by` (the parameter) | integer, Boolean, text or factor | the level of an exposed person; a null is no level |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of the bootstrap |
+//! | `family` | integer or text | the cluster of the bootstrap |
 //! | each of `stratum` | integer, Boolean, text or factor | the strata the arms are compared within; with none, one stratum |
 //!
 //! The rows are read in the order of the frame. The families drawn are those
@@ -244,7 +244,7 @@ fn ratio(a: usize, b: usize) -> f64 {
 pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let value = crate::mean_difference::observed(batch, &params.value)?;
     let exposed = frame::bools(batch, "exposed")?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let stratum = frame::strata(batch, &params.stratum)?;
     let (level, labels) = frame::group_levels(batch, &params.by)?;
     let empty = || Ok(Table::default().finish());

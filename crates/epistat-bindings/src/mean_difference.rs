@@ -36,6 +36,7 @@
 //! one weight per cluster of the whole frame in each replicate.
 //! The clusters are numbered by their codes, `0` to one less than the
 //! number of clusters, and a code no row carries still takes a weight.
+//! Labels are numbered by [`frame::clusters`], so they leave no code unused.
 //!
 //! # Seeds
 //!
@@ -51,7 +52,7 @@
 //! | `age` | double or integer, with `ages` only | the window of the row; rows at other ages are in no window |
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of the bootstrap, a code from 0 |
+//! | `family` | integer or text | the cluster of the bootstrap: a code from 0, or a label |
 //! | each `by` column | integer, Boolean, text or factor | a subgroup axis |
 //! | each `stratum` column | integer, Boolean, text or factor | a stratum key of a standardised comparison |
 //!
@@ -398,7 +399,7 @@ impl Rows {
             weight,
             weighted,
             exposed: frame::bools(batch, "exposed")?,
-            family: frame::u32s(batch, "family")?.into_owned(),
+            family: frame::clusters(batch, "family")?.into_owned(),
         })
     }
 

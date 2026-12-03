@@ -349,10 +349,11 @@ def mean_difference(
     The frame has one row per person, or per person and age: each of
     ``values`` (double, integer or Boolean, null where not observed),
     ``age`` (with ``ages``), ``weight`` (optional, 1 when absent),
-    ``exposed``, ``family`` (the bootstrap's cluster, a code from 0) and the
-    ``by`` and ``stratum`` columns. A cell is the whole frame or a level of a
-    ``by`` column, formed as in :func:`risk_difference`. The rows of a cell
-    at one of ``ages`` form its window, or all its rows without ``ages``.
+    ``exposed``, ``family`` (the bootstrap's cluster: a code from 0, or a
+    label) and the ``by`` and ``stratum`` columns. A cell is the whole frame
+    or a level of a ``by`` column, formed as in :func:`risk_difference`. The
+    rows of a cell at one of ``ages`` form its window, or all its rows
+    without ``ages``.
     The draws reweight the clusters of the whole frame with fractional
     random weights, the same in every cell and statistic, and a row whose
     value is not observed still has its cluster drawn.
@@ -727,8 +728,8 @@ def risk_difference(
 
     The frame has one row per person: ``time`` (exit time from a common
     origin), ``event`` (cause of exit, 0 for censoring), ``exposed``
-    (Boolean), ``family`` (the bootstrap's cluster, a code from 0) and,
-    optionally, ``weight``. Nulls are refused, not dropped.
+    (Boolean), ``family`` (the bootstrap's cluster: a code from 0, or a
+    label) and, optionally, ``weight``. Nulls are refused, not dropped.
 
     The result has one row for the whole frame (axis and level ``overall``)
     and for each level of each ``by`` column, at each age: ``estimate``,

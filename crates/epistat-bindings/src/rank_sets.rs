@@ -152,7 +152,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         None => None,
     };
     let exposed = frame::bools(batch, "exposed")?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let n_codes = event
         .iter()
         .filter_map(|&code| u32::try_from(code).ok())

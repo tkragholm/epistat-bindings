@@ -71,8 +71,8 @@ at each of \code{ages}.
 \details{
 The frame has one row per person: \code{time} (exit time from a common
 origin), \code{event} (cause of exit, 0 for censoring), \code{exposed} (logical),
-\code{family} (the bootstrap's cluster, a code from 0) and, optionally,
-\code{weight}. Missing values are refused, not dropped.
+\code{family} (the bootstrap's cluster: a code from 0, or a label) and,
+optionally, \code{weight}. Missing values are refused, not dropped.
 
 Under the \code{"shared"} draw one weight per cluster of the whole frame is
 drawn in each replicate and applied to every cell, so the draws of

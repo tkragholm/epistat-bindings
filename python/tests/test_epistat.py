@@ -326,6 +326,19 @@ def test_the_mean_difference_sums_over_the_ages():
     assert result["exposed"][1] == 8.0
 
 
+def test_cluster_labels_are_numbered_in_order_of_first_appearance():
+    labels = [f"f{(i % 12) // 2:02d}" for i in range(24)]
+    codes = pl.DataFrame(panel())
+    text = codes.with_columns(pl.Series("family", labels))
+    categorical = codes.with_columns(pl.Series("family", labels, dtype=pl.Categorical))
+    expected = pl.DataFrame(epistat.mean_difference(codes, values=["pay"], ages=[20], replicates=30, seed=1,
+                                                    draws=True))
+    for frame in (text, categorical):
+        got = pl.DataFrame(epistat.mean_difference(frame, values=["pay"], ages=[20], replicates=30, seed=1,
+                                                   draws=True))
+        assert got.equals(expected)
+
+
 def test_prevalence_rank_sets_count_the_observed_values():
     n = 90
     people = pa.table(

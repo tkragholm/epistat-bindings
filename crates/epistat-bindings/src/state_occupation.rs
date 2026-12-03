@@ -24,7 +24,7 @@
 //! | `to` | text, factor or integer | the state entered at `stop`; a value that is not one of `states` ends follow-up |
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of the bootstrap |
+//! | `family` | integer or text | the cluster of the bootstrap |
 //!
 //! A stay has positive length, a person's stays do not overlap, and a person
 //! who returns after a gap returns in the state they left, since a move that
@@ -217,7 +217,7 @@ fn columns<'a>(batch: &'a RecordBatch, params: &Params) -> Result<Columns<'a>> {
             None => None,
         },
         exposed: frame::bools(batch, "exposed")?,
-        family: frame::u32s(batch, "family")?,
+        family: frame::clusters(batch, "family")?,
     })
 }
 

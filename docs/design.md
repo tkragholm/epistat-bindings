@@ -154,6 +154,24 @@ replicates, and each stability replicate takes its own slice seed. The
 result stacks two parts in one frame, marked by `part`, because both come
 from one fit and a second call would refit it.
 
+## Clusters
+
+Every bootstrap draws one weight per cluster, from the `family` column. A
+column of integers holds codes and is used as given, so a caller that has
+coded its clusters keeps its draws. Any other column holds labels, text or a
+factor, and the labels are numbered from 0 in the order they first appear in
+the frame's rows; a factor is read by its labels, not its level order. A
+call that takes an arm or a cell out of the frame keeps those codes, and the
+estimator numbers the clusters present in its rows by their codes. The order
+of first appearance needs nothing beyond the frame, does not depend on how
+labels sort as text in one language or another, and is the order a frame
+library keeps when it numbers groups by `unique(maintain_order=True)`.
+
+Considered and rejected: numbering labels in their sorted order, which
+depends on the type and collation of the labels; and renumbering integer
+codes by first appearance as well, which would move the draws of every
+caller that has coded its clusters already.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame
@@ -308,11 +326,11 @@ packages.
    `reporting_age` and `axis` say which, and `columns` names what it must
    hold. Building it means reading the registers, applying the outcome's
    builder, keeping the cohorts observed in full to the reporting age,
-   coding the event, the arm, the design weight and the cluster codes from
-   0, and, under a standardised design, the per-axis reweighting the plan's
-   note describes. Columns a call compares, such as the classifications of
-   a concordance or the parts of a mean difference, are the caller's too,
-   and the note names them.
+   coding the event, the arm and the design weight, giving each row its
+   cluster as a code from 0 or a label, and, under a standardised design,
+   the per-axis reweighting the plan's note describes. Columns a call
+   compares, such as the classifications of a concordance or the parts of
+   a mean difference, are the caller's too, and the note names them.
 2. The packages run the plan. `plan(spec, arm)` lists the calls, and
    `estimate(call.kind, frame, call.params)` runs one. The parameters go
    in unchanged: the seeds of every call are fixed by the specification's

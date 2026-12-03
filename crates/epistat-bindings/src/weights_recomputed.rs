@@ -25,7 +25,7 @@
 //! | `event` | integer | cause of exit, 0 for censoring |
 //! | `weight` | double, optional | the design weight; 1 when absent |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of the bootstrap, a code from 0 |
+//! | `family` | integer or text | the cluster of the bootstrap: a code from 0, or a label |
 //! | each `stratum` column | integer, Boolean, text or factor | the strata the weights were built on |
 //!
 //! # The result
@@ -162,7 +162,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         None => None,
     };
     let exposed = frame::bools(batch, "exposed")?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let stratum = frame::strata(batch, &params.stratum)?;
     let n_codes = event
         .iter()

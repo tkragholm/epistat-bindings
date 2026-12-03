@@ -236,6 +236,19 @@ test_that("the mean difference sums over the ages", {
   expect_equal(result$exposed[[2]], 8)
 })
 
+test_that("cluster labels are numbered in the order they first appear", {
+  codes <- mean_difference(panel, values = "pay", ages = 20, replicates = 30,
+                           seed = 1, draws = TRUE)
+  labels <- sprintf("f%02d", panel$family)
+  # A factor whose levels run the other way is read by its labels.
+  factored <- transform(panel, family = factor(labels, levels = rev(unique(labels))))
+  expect_identical(mean_difference(transform(panel, family = labels), values = "pay",
+                                   ages = 20, replicates = 30, seed = 1,
+                                   draws = TRUE), codes)
+  expect_identical(mean_difference(factored, values = "pay", ages = 20,
+                                   replicates = 30, seed = 1, draws = TRUE), codes)
+})
+
 test_that("prevalence rank sets count the observed values", {
   i <- 0:89
   people <- data.frame(

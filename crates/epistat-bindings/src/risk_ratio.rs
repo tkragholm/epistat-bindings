@@ -163,7 +163,7 @@ pub(crate) fn cell_arms(
             None => None,
         },
         exposed: frame::bools(batch, "exposed")?,
-        family: frame::u32s(batch, "family")?,
+        family: frame::clusters(batch, "family")?,
         n_codes,
     };
     let mut sorted = params.ages.clone();

@@ -268,6 +268,52 @@ pub fn u32s<'a>(batch: &'a RecordBatch, name: &str) -> Result<Cow<'a, [u32]>> {
     })
 }
 
+/// The cluster code of each row, from a column of codes or of labels.
+///
+/// A column of integers, or of doubles holding whole numbers, is read as
+/// codes from 0 by [`u32s`] and used as given. A column of text, or a
+/// dictionary of text such as an R factor or a Polars categorical, holds
+/// labels, and the labels are numbered from 0 in the order they first appear
+/// in the rows. A dictionary is read by the text of its values, not by its
+/// keys or the order of its levels.
+///
+/// # Errors
+///
+/// For a missing column, a null, another type, or a code that does not fit.
+pub fn clusters<'a>(batch: &'a RecordBatch, name: &str) -> Result<Cow<'a, [u32]>> {
+    let array = column(batch, name)?;
+    no_nulls(array, name)?;
+    let rows: Vec<&str> = match array.data_type() {
+        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => texts(array, name)?,
+        DataType::Dictionary(_, _) => {
+            let dictionary = array.as_any_dictionary();
+            let values = texts(dictionary.values(), name)?;
+            dictionary
+                .normalized_keys()
+                .iter()
+                .map(|&key| values[key])
+                .collect()
+        }
+        DataType::Boolean => {
+            return Err(wrong_type(
+                name,
+                array.data_type(),
+                "a column of integer codes or of text labels",
+            ));
+        }
+        _ => return u32s(batch, name),
+    };
+    let mut index: HashMap<&str, u32> = HashMap::new();
+    Ok(Cow::Owned(
+        rows.iter()
+            .map(|&label| {
+                let next = code(index.len());
+                *index.entry(label).or_insert(next)
+            })
+            .collect(),
+    ))
+}
+
 /// A Boolean column.
 ///
 /// # Errors

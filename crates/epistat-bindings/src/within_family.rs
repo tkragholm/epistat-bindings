@@ -30,7 +30,7 @@
 //! | `value` (the parameter) | double, integer or Boolean | the outcome; a null is not observed |
 //! | each of `terms` | double, integer or Boolean | a regressor; a null leaves the row out |
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
-//! | `family` | integer | the family, which is both the absorbed group and the cluster of the bootstrap |
+//! | `family` | integer or text | the family, which is both the absorbed group and the cluster of the bootstrap |
 //!
 //! # Seeds
 //!
@@ -164,7 +164,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         Some(_) => frame::f64s(batch, "weight")?.into_owned(),
         None => vec![1.0; batch.num_rows()],
     };
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
 
     // The rows with a value and every term, then those of families of two
     // or more of them.

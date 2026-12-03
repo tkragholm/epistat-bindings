@@ -21,7 +21,7 @@
 //! | `sequence` | text | one character per position, each character a state; every sequence has the same length |
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of both bootstraps |
+//! | `family` | integer or text | the cluster of both bootstraps |
 //!
 //! The states are the characters that occur, in the order of their code
 //! points. The families drawn are those of the frame, in the order of their
@@ -193,7 +193,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         None => vec![1.0; batch.num_rows()],
     };
     let exposed = frame::bools(batch, "exposed")?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let used: BTreeSet<usize> = sequences.codes.iter().map(|&c| c as usize).collect();
     if used.len() < 2 {
         return Ok(Table::default().finish());

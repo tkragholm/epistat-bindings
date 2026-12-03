@@ -36,12 +36,14 @@
 //! | `event` | integer | cause of exit, 0 for censoring |
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of the bootstrap, a code from 0 |
+//! | `family` | integer or text | the cluster of the bootstrap: a code from 0, or a label |
 //! | each `by` column | integer, Boolean, text or factor | a subgroup axis |
 //! | each `stratum` column | integer, Boolean, text or factor | a stratum key of a standardised comparison, with `stratum` only |
 //!
-//! The cluster codes are used as given: the bootstrap draws one weight per
-//! code, so relabelling the clusters changes the draws.
+//! Integer cluster codes are used as given, and labels are numbered in the
+//! order they first appear in the frame's rows, by [`frame::clusters`]. The
+//! bootstrap draws one weight per code, so recoding the clusters changes the
+//! draws.
 //!
 //! # Cells of a standardised comparison
 //!
@@ -407,7 +409,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         None => None,
     };
     let exposed = frame::bools(batch, "exposed")?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let n_codes = event
         .iter()
         .filter_map(|&code| u32::try_from(code).ok())

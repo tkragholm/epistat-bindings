@@ -68,10 +68,10 @@ mean differences summed over the ages at which both arms have a mean.
 The frame has one row per person, or per person and age: each of
 \code{values} (double, integer or logical, \code{NA} where not observed), \code{age}
 (with \code{ages}), \code{weight} (optional, 1 when absent), \code{exposed}, \code{family}
-(the bootstrap's cluster, a code from 0) and the \code{by} and \code{stratum}
-columns. A cell is the whole frame or a level of a \code{by} column, formed as
-in \code{\link[=risk_difference]{risk_difference()}}. The rows of a cell at one of \code{ages} form its
-window, or all its rows without \code{ages}. Every cell and statistic reads the
+(the bootstrap's cluster: a code from 0, or a label) and the \code{by} and
+\code{stratum} columns. A cell is the whole frame or a level of a \code{by} column,
+formed as in \code{\link[=risk_difference]{risk_difference()}}. The rows of a cell at one of \code{ages} form
+its window, or all its rows without \code{ages}. Every cell and statistic reads the
 same replicate weights, and a row whose value is not observed still has
 its cluster drawn.
 }

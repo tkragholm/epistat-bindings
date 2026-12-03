@@ -42,7 +42,7 @@
 //! | --- | --- | --- |
 //! | `reference` | Boolean | the reference classification |
 //! | each of `classifications` | Boolean | a classification compared with it |
-//! | `family` | integer | the cluster of the bootstrap |
+//! | `family` | integer or text | the cluster of the bootstrap |
 //! | `by` | integer, Boolean, text or factor, optional | the groups of `concordance`; a null puts the row in no group |
 //! | `outcome` | Boolean or double | for `outcome_gap`; a null marks an outcome that is not observed |
 //!
@@ -187,7 +187,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .iter()
         .map(|name| frame::bools(batch, name))
         .collect::<Result<Vec<_>>>()?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let n = reference.len();
     let mut slices: Vec<(String, Vec<usize>)> = vec![(OVERALL.to_owned(), (0..n).collect())];
     if let Some(by) = &params.by {
@@ -324,7 +324,7 @@ pub fn run_gap(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .iter()
         .map(|name| frame::bools(batch, name))
         .collect::<Result<Vec<_>>>()?;
-    let family = frame::u32s(batch, "family")?;
+    let family = frame::clusters(batch, "family")?;
     let outcome = frame::observed_f64s(batch, "outcome")?;
     let value: Vec<f64> = outcome.iter().map(|v| v.unwrap_or(0.0)).collect();
     let level = params.confidence()?;

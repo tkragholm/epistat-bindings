@@ -126,10 +126,10 @@ concordance <- function(frame, classifications, replicates, seed,
 #' The frame has one row per person, or per person and age: each of
 #' `values` (double, integer or logical, `NA` where not observed), `age`
 #' (with `ages`), `weight` (optional, 1 when absent), `exposed`, `family`
-#' (the bootstrap's cluster, a code from 0) and the `by` and `stratum`
-#' columns. A cell is the whole frame or a level of a `by` column, formed as
-#' in [risk_difference()]. The rows of a cell at one of `ages` form its
-#' window, or all its rows without `ages`. Every cell and statistic reads the
+#' (the bootstrap's cluster: a code from 0, or a label) and the `by` and
+#' `stratum` columns. A cell is the whole frame or a level of a `by` column,
+#' formed as in [risk_difference()]. The rows of a cell at one of `ages` form
+#' its window, or all its rows without `ages`. Every cell and statistic reads the
 #' same replicate weights, and a row whose value is not observed still has
 #' its cluster drawn.
 #'
@@ -552,8 +552,8 @@ prevalence_rank_sets <- function(frame, value, axis, replicates, seed,
 #'
 #' The frame has one row per person: `time` (exit time from a common
 #' origin), `event` (cause of exit, 0 for censoring), `exposed` (logical),
-#' `family` (the bootstrap's cluster, a code from 0) and, optionally,
-#' `weight`. Missing values are refused, not dropped.
+#' `family` (the bootstrap's cluster: a code from 0, or a label) and,
+#' optionally, `weight`. Missing values are refused, not dropped.
 #'
 #' Under the `"shared"` draw one weight per cluster of the whole frame is
 #' drawn in each replicate and applied to every cell, so the draws of

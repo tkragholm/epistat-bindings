@@ -39,7 +39,7 @@
 //! | `by` (the parameter) | integer, Boolean, text or factor | the level of the intermediate variable; a null is no level |
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
 //! | `exposed` | Boolean | the arm |
-//! | `family` | integer | the cluster of the bootstrap, a code from 0 |
+//! | `family` | integer or text | the cluster of the bootstrap: a code from 0, or a label |
 //!
 //! A row without an observed value or a level, or with a weight of 0, enters
 //! no total. The clusters drawn are those of the rows that do, in the order
