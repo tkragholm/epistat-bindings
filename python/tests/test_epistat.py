@@ -417,3 +417,21 @@ def test_the_markov_test_has_a_row_per_landmark_and_qualifying_state():
     with pytest.raises(epistat.InputError, match="to itself"):
         epistat.markov_test(markov_stays(), states=["a", "b"], transitions=[("a", "a")],
                             landmarks=[1.0], replicates=0, seed=1)
+
+
+def test_the_kitagawa_parts_add_to_the_gap():
+    people = pa.table(
+        {
+            "value": [1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0],
+            "school": ["short", "short", "short", "long", "short", "long", "long", "long", "rare"],
+            "exposed": [True] * 4 + [False] * 5,
+            "family": pa.array([0, 0, 1, 2, 3, 4, 4, 5, 6], pa.int32()),
+        }
+    )
+    result = pl.DataFrame(epistat.kitagawa(people, value="value", by="school", replicates=50, seed=1))
+    assert result["reference"].to_list() == ["comparator", "exposed"]
+    parts = result["composition"] + result["rate"] + result["unmatched"]
+    assert all(abs(a - b) < 1e-12 for a, b in zip(parts, result["gap"], strict=True))
+    assert result["unmatched_levels"].to_list() == [1, 1]
+    with pytest.raises(epistat.InputError, match="cancellation"):
+        epistat.kitagawa(people, value="value", by="school", replicates=0, seed=1, cancellation=-1)

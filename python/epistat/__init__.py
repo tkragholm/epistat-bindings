@@ -34,6 +34,7 @@ __all__ = [
     "e_value",
     "estimate",
     "heterogeneity",
+    "kitagawa",
     "markov_test",
     "mean_difference",
     "outcome_gap",
@@ -196,6 +197,74 @@ def concordance(
     if slice is not None:
         params["slice"] = slice
     return estimate("concordance", frame, params)
+
+
+def kitagawa(
+    frame: Any,
+    *,
+    value: str,
+    by: str,
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    slice: str | None = None,
+    cancellation: float = 0.01,
+    places: int = 15,
+) -> ArrowFrame:
+    """The gap between the arms in a weighted mean, split by the levels of a variable.
+
+    The Kitagawa decomposition: the exposed-minus-comparator gap in the mean
+    of ``value`` splits, over the levels of ``by`` both arms hold, into a
+    composition part (the arms' different shares of the levels) and a rate
+    part (their different means within levels), once at the comparators'
+    means and once at the exposed means. The levels one arm holds alone are
+    the unmatched part, so the parts add to the gap. A pairs cluster
+    bootstrap over ``family`` gives the intervals, each replicate splitting
+    the gap of its own draw.
+
+    The frame has one row per person: ``value`` (a null is not observed),
+    ``by`` (a null is no level), ``exposed``, ``family`` and, optionally,
+    ``weight``.
+
+    The result has a row per reference, ``comparator`` and ``exposed``:
+    ``gap``, ``composition``, ``rate``, ``unmatched``, ``composition_share``,
+    the level and arm counts, the intervals ``gap_lower`` to ``rate_upper``
+    and ``replicates``. No row when an arm has no weight.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    value : str
+        The column whose mean is compared.
+    by : str
+        The column of the levels.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    level : float, default 0.95
+        Coverage of the intervals.
+    slice : str, optional
+        Seed the draws with this slice of ``seed``.
+    cancellation : float, default 0.01
+        The composition share is withheld when the gap is at most this
+        fraction of ``|composition| + |rate|``.
+    places : int, default 15
+        Decimals of the fixed-point sums of the point.
+    """
+    params: dict[str, Any] = {
+        "value": value,
+        "by": by,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "cancellation": float(cancellation),
+        "places": places,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("kitagawa", frame, params)
 
 
 def markov_test(

@@ -332,3 +332,21 @@ test_that("the Markov test has a row per landmark and qualifying state", {
                            replicates = 0, seed = 1),
                "to itself", class = "epistat_input_error")
 })
+
+test_that("the Kitagawa parts add to the gap", {
+  people <- data.frame(
+    value = c(1, 1, 0, 0, 1, 1, 0, 0, 1),
+    school = c("short", "short", "short", "long", "short", "long", "long",
+               "long", "rare"),
+    exposed = rep(c(TRUE, FALSE), c(4, 5)),
+    family = c(0L, 0L, 1L, 2L, 3L, 4L, 4L, 5L, 6L)
+  )
+  result <- kitagawa(people, value = "value", by = "school", replicates = 50,
+                     seed = 1)
+  expect_equal(result$reference, c("comparator", "exposed"))
+  expect_equal(result$composition + result$rate + result$unmatched,
+               result$gap)
+  expect_error(kitagawa(people, value = "value", by = "school",
+                        replicates = 0, seed = 1, cancellation = -1),
+               "cancellation", class = "epistat_input_error")
+})

@@ -242,6 +242,59 @@ heterogeneity <- function(frame, ages, replicates, seed, axis, low, high,
   estimate("heterogeneity", frame, params)
 }
 
+#' The gap between the arms in a mean, split by the levels of a variable
+#'
+#' The Kitagawa decomposition: the exposed-minus-comparator gap in the
+#' weighted mean of `value` splits, over the levels of `by` both arms hold,
+#' into a composition part (the arms' different shares of the levels) and a
+#' rate part (their different means within levels), once at the
+#' comparators' means and once at the exposed means. The levels one arm
+#' holds alone are the unmatched part, so the parts add to the gap. A pairs
+#' cluster bootstrap over `family` gives the intervals, each replicate
+#' splitting the gap of its own draw.
+#'
+#' The frame has one row per person: `value` (`NA` is not observed), `by`
+#' (`NA` is no level), `exposed`, `family` and, optionally, `weight`. The
+#' clusters drawn are the families of the rows with a value, a level and a
+#' positive weight.
+#'
+#' @inheritParams risk_difference
+#' @param value The column whose mean is compared.
+#' @param by The column of the levels.
+#' @param cancellation The composition share is withheld when the gap is at
+#'   most this fraction of `|composition| + |rate|`.
+#' @param places Decimals of the fixed-point sums of the point.
+#' @return A data frame with a row per reference, `"comparator"` and
+#'   `"exposed"`: `gap`, `composition`, `rate`, `unmatched`,
+#'   `composition_share`, `levels` and `unmatched_levels` (the levels both
+#'   arms hold and those one arm holds alone), `n_exposed` and
+#'   `n_comparator`, the intervals `gap_lower` to `rate_upper` and
+#'   `replicates` (those with a decomposition). No row when an arm has no
+#'   weight.
+#' @examples
+#' people <- data.frame(
+#'   value = c(1, 0, 1, 1, 0, 0, 1, 0, 0, 1),
+#'   school = rep(c("short", "long"), 5),
+#'   exposed = rep(c(TRUE, FALSE), each = 5),
+#'   family = 0:9
+#' )
+#' kitagawa(people, value = "value", by = "school", replicates = 50, seed = 1)
+#' @export
+kitagawa <- function(frame, value, by, replicates, seed, level = 0.95,
+                     slice = NULL, cancellation = 0.01, places = 15L) {
+  params <- list(
+    value = value,
+    by = by,
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    cancellation = as.double(cancellation),
+    places = as.integer(places)
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("kitagawa", frame, params)
+}
+
 #' The Titman-Putter test of the Markov property, in each arm
 #'
 #' Whether the intensity of a transition depends on the state a person

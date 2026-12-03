@@ -102,6 +102,16 @@ leads into it, so a caller does not list them per transition. A seed is
 named per transition and arm, which keeps the p-value of one transition
 fixed when another is added.
 
+`kitagawa` splits the gap between the arms in a weighted mean by the
+levels of an intermediate variable, at both arms' means as reference, and
+bootstraps the parts by drawing families. The point totals are fixed-point
+sums, as in the other weighted calls. Each family's totals are Kahan sums in
+row order, which is how polars sums a column within the groups of a
+`group_by`, so a caller that forms the cluster totals in polars gets the
+same draws. Only the families of rows that enter a total are drawn: a family
+whose outcomes are all missing adds nothing to a replicate except a smaller
+share for the others, which would widen the interval without information.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame
