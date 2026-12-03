@@ -4,12 +4,13 @@
 use epistat_bindings::Kind;
 use epistat_bindings::spec::{
     self, AgeRule, Allocation, ArmEstimands, Builder, BuilderOptions, Design, EnrolmentReference,
-    Estimand, Index, LastYear, Lookback, Residual, Socio13Options, StartAge, StudentCode,
+    Estimand, Gaps, Index, LastYear, Lookback, Residual, Socio13Options, StartAge, StudentCode,
 };
 
 const EXAMPLE: &str = include_str!("data/example.toml");
 const EXAMPLE_V0_1: &str = include_str!("data/example_v0_1.toml");
 const EXAMPLE_V0_2: &str = include_str!("data/example_v0_2.toml");
+const EXAMPLE_V0_3: &str = include_str!("data/example_v0_3.toml");
 
 /// The example with `from` replaced by `to`, once.
 fn with(from: &str, to: &str) -> String {
@@ -42,7 +43,7 @@ fn socio13(options: &BuilderOptions) -> &Socio13Options {
 #[test]
 fn the_example_reads_with_its_values() {
     let s = spec::read(EXAMPLE).unwrap();
-    assert_eq!(s.version.to_string(), "0.3");
+    assert_eq!(s.version.to_string(), "0.4");
     assert_eq!(s.study.name, "example_study");
     assert_eq!(s.units.age_rule, AgeRule::Days365_25);
     assert_eq!(s.population.index, Index::Age { age: 16.0 });
@@ -244,7 +245,7 @@ fn version_0_1_reads_without_the_keys_of_0_2() {
 
 /// The example with its version set to 0.1.
 fn as_version_0_1() -> String {
-    with("version = \"0.3\"", "version = \"0.1\"")
+    EXAMPLE_V0_3.replacen("version = \"0.3\"", "version = \"0.1\"", 1)
 }
 
 #[test]
@@ -415,7 +416,7 @@ fn the_rules_of_version_0_2_are_checked() {
 fn the_json_form_carries_the_values() {
     let s = spec::read(EXAMPLE).unwrap();
     let json: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-    assert_eq!(json["version"], "0.3");
+    assert_eq!(json["version"], "0.4");
     assert_eq!(json["population"]["entry_years"]["last"], 2010);
     assert_eq!(json["exposure"]["window"]["start_age"], 6.0);
     assert_eq!(json["estimands"]["main_risk"]["kind"], "risk_difference");
@@ -440,26 +441,26 @@ fn the_json_form_carries_the_values() {
 
 #[test]
 fn the_version_is_checked_first() {
-    let m = refused(&with("version = \"0.3\"", "version = \"1\""), Kind::Spec);
+    let m = refused(&with("version = \"0.4\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 3"),
+        m.contains("reads major version 0 up to minor version 4"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.3\"", "version = \"0.4\""), Kind::Spec),
+        &refused(&with("version = \"0.4\"", "version = \"0.5\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.3\"", "version = \"zero\""), Kind::Spec),
+        &refused(&with("version = \"0.4\"", "version = \"zero\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.3\"", "version = 0"), Kind::Spec),
+        &refused(&with("version = \"0.4\"", "version = 0"), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("[spec]\nversion = \"0.3\"\n", ""), Kind::Spec),
+        &refused(&with("[spec]\nversion = \"0.4\"\n", ""), Kind::Spec),
         "spec.version",
     );
 }
@@ -778,7 +779,7 @@ fn version_0_2_reads_without_the_keys_of_0_3() {
 
 #[test]
 fn a_key_of_version_0_3_is_refused_in_an_older_file() {
-    let as_0_2 = with("version = \"0.3\"", "version = \"0.2\"");
+    let as_0_2 = EXAMPLE_V0_3.replacen("version = \"0.3\"", "version = \"0.2\"", 1);
     let m = refused(&as_0_2, Kind::Spec);
     starts(&m, "estimands.decomposition.outcomes");
     assert!(m.contains("needs specification version 0.3"), "{m}");
@@ -811,6 +812,43 @@ fn a_key_of_version_0_3_is_refused_in_an_older_file() {
         starts(&m, path);
         assert!(m.contains("needs specification version 0.3"), "{m}");
     }
+}
+
+#[test]
+fn the_gaps_of_a_state_outcome_are_a_key_of_version_0_4() {
+    let s = spec::read(EXAMPLE).unwrap();
+    assert_eq!(s.outcomes["activity"].gaps, Some(Gaps::DelayedEntry));
+    assert_eq!(s.outcomes["weekly_activity"].gaps, None);
+    let calls = epistat_bindings::plan::plan(&s, None).unwrap();
+    let gaps = |label: &str| {
+        calls
+            .iter()
+            .find(|c| c.kind == "state_occupation" && c.label.as_deref() == Some(label))
+            .unwrap()
+            .params
+            .as_ref()
+            .unwrap()
+            .get("gaps")
+            .cloned()
+    };
+    assert_eq!(
+        gaps("activity"),
+        Some(toml::Value::String("delayed_entry".into()))
+    );
+    assert_eq!(gaps("weekly_activity"), None, "absent, the call refuses");
+    let m = refused(&with("version = \"0.4\"", "version = \"0.3\""), Kind::Spec);
+    starts(&m, "outcomes.activity.gaps");
+    assert!(m.contains("needs specification version 0.4"), "{m}");
+    let on_an_amount = with(
+        "full_years_only = false\n",
+        "full_years_only = false\ngaps = \"refuse\"\n",
+    );
+    starts(
+        &refused(&on_an_amount, Kind::Spec),
+        "outcomes.earnings.gaps",
+    );
+    let unknown = with("gaps = \"delayed_entry\"", "gaps = \"bridge\"");
+    starts(&refused(&unknown, Kind::Spec), "outcomes.activity.gaps");
 }
 
 #[test]

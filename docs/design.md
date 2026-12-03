@@ -46,9 +46,16 @@ array.
 own people, clusters and seeds, and reads the curve at the last stop time at
 or before each age. Its frame holds one row per stay with text states, so a
 model's state space is a parameter and not a coding the caller must agree
-with. Stays of no length, stays that overlap and a return after a gap in
-another state are refused rather than repaired: joining or dropping such
-stays is a choice about the data, which belongs where the frame is built.
+with. Stays of no length and stays that overlap are refused rather than
+repaired: joining or dropping such stays is a choice about the data, which
+belongs where the frame is built. A return after a gap in another state is
+refused by default too. With `gaps = "delayed_entry"` it is a new entry into
+the risk set of the state returned in, at the return, the rule of epistat's
+`multistate::Stays::data`, which bridges the gap with a row of weight 0. A
+register that misses a year's status has such gaps, and reading the return
+as an entry assumes, as for censoring, that the missing year says nothing
+about the process. The rule belongs to how an outcome's stays are recorded,
+so a state outcome declares it and the plan passes it to the call.
 
 `risk_ratio` is the ratio scale of `risk_difference`, with the same cells,
 draws and seeds. It returns each arm's incidence and their ratio, and forms
@@ -284,6 +291,12 @@ a named group of a state outcome's states at an age, or a measure of an
 amount outcome at an age, and its column is named after it. These estimands
 without their 0.3 keys are planned as calls that do not run, so a 0.2 file
 still plans.
+
+Version 0.4 added `gaps` on a state outcome, how its stays read a return
+after a gap in another state: `"refuse"`, as without the key, or
+`"delayed_entry"`. It is a key of the outcome rather than of an estimand
+because it says what the recorded stays mean, the same for every call that
+reads them.
 
 ## The plan
 

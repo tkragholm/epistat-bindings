@@ -194,6 +194,21 @@ def test_the_state_occupation_reads_each_arm_at_each_age():
                                  time_in_state=True)
 
 
+def test_a_return_in_another_state_is_a_delayed_entry_on_request():
+    gap = stays().to_pydict()
+    # Person 1 comes back in b at 3 after leaving a at 2.
+    for column, value in [("id", 1), ("start", 3.0), ("stop", 4.0), ("from", "b"), ("to", "gone"),
+                          ("exposed", True), ("family", 1)]:
+        gap[column].append(value)
+    gap = pa.table(gap)
+    args = {"ages": [1, 3.5], "states": ["a", "b", "dead"], "replicates": 20, "seed": 1}
+    with pytest.raises(epistat.InputError):
+        epistat.state_occupation(gap, **args)
+    result = pl.DataFrame(epistat.state_occupation(gap, gaps="delayed_entry", **args))
+    assert result.height == 2 * 2 * 3
+    assert result["estimate"].null_count() == 0
+
+
 def test_the_weights_recomputed_read_both_intervals_from_one_draw():
     frame = pa.table(
         {

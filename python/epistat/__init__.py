@@ -915,6 +915,7 @@ def state_occupation(
     time_in_state: bool = False,
     origin: float | None = None,
     draws: bool = False,
+    gaps: str = "refuse",
 ) -> ArrowFrame:
     """Aalen-Johansen state occupation probabilities in each arm, with a clustered bootstrap.
 
@@ -922,9 +923,10 @@ def state_occupation(
     and ``stop`` (the interval), ``from`` (the state of the stay, one of
     ``states``), ``to`` (the state entered at ``stop``; any other value ends
     follow-up), ``exposed`` (Boolean), ``family`` (the bootstrap's cluster)
-    and, optionally, ``weight``. A stay has positive length, a person's stays
-    do not overlap, and a person who returns after a gap returns in the state
-    they left.
+    and, optionally, ``weight``. A stay has positive length and a person's
+    stays do not overlap. A person who returns after a gap in another state
+    than the one left is refused, or with ``gaps="delayed_entry"`` enters the
+    risk set of that state again at the return.
 
     Each arm is its own analysis, on its own rows and clusters. The result
     has one row per arm, measure, age and state: ``estimate``, ``lower`` and
@@ -957,10 +959,14 @@ def state_occupation(
         Where the time in state starts; needed with ``time_in_state``.
     draws : bool, default False
         Also return the replicates in a list column.
+    gaps : str, default "refuse"
+        How a return after a gap in another state is read: ``"refuse"`` or
+        ``"delayed_entry"``.
     """
     params: dict[str, Any] = {
         "ages": [float(age) for age in ages],
         "states": list(states),
+        "gaps": gaps,
         "replicates": replicates,
         "seed": seed,
         "level": level,

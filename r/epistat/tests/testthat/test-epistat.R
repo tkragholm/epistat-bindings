@@ -126,6 +126,18 @@ test_that("the state occupation reads each arm at each age", {
                "column from", class = "epistat_input_error")
 })
 
+test_that("a return in another state is a delayed entry on request", {
+  gap <- rbind(stays, data.frame(id = 1L, start = 3, stop = 4, from = "b",
+                                 to = "gone", exposed = TRUE, family = 1L))
+  expect_error(state_occupation(gap, ages = c(1, 3.5), states = c("a", "b", "dead"),
+                                replicates = 20, seed = 1),
+               class = "epistat_input_error")
+  result <- state_occupation(gap, ages = c(1, 3.5), states = c("a", "b", "dead"),
+                             replicates = 20, seed = 1, gaps = "delayed_entry")
+  expect_equal(nrow(result), 12)
+  expect_false(anyNA(result$estimate))
+})
+
 test_that("the weights recomputed read both intervals from one draw", {
   frame <- data.frame(
     time = c(1, 2, 3, 4, 5, 6, 2.5, 3.5),

@@ -1,9 +1,9 @@
-# An invented study that uses every part of specification v0.3. It describes
+# An invented study that uses every part of specification v0.4. It describes
 # no real study: its names, code lists, windows and seeds are made up to
 # exercise the reader.
 
 [spec]
-version = "0.3"
+version = "0.4"
 
 [study]
 name = "example_study"
@@ -114,6 +114,7 @@ builder = "labour_status.socio13"
 states = ["studying", "working", "idle"]
 reported_at = [18, 22, 26]
 role = "primary"
+gaps = "delayed_entry"
 
 [outcomes.weekly_activity]
 kind = "state"

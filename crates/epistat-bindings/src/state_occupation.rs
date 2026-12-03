@@ -26,10 +26,23 @@
 //! | `exposed` | Boolean | the arm |
 //! | `family` | integer or text | the cluster of the bootstrap |
 //!
-//! A stay has positive length, a person's stays do not overlap, and a person
-//! who returns after a gap returns in the state they left, since a move that
-//! was not observed is not a transition. Data that break any of the three
-//! are refused rather than repaired. During a gap the person is not at risk.
+//! A stay has positive length and a person's stays do not overlap; data that
+//! break either are refused rather than repaired. During a gap in a person's
+//! stays the person is not at risk. A return after a gap in another state
+//! than the one left is read by `gaps`:
+//!
+//! - `refuse`, the default: the data are refused, since a move that was not
+//!   observed is not a transition.
+//! - `delayed_entry`: the return is a new entry into the risk set of the
+//!   state returned in, at the time of the return, and no transition is
+//!   counted. This is the rule of
+//!   [`epistat_survival::multistate::Stays::data`], which puts a row of
+//!   weight 0 in the gap so that the stays read as one follow-up; the row
+//!   enters no risk set, no transition and no initial distribution. The
+//!   estimator then assumes that entry, like censoring, is independent of
+//!   the process.
+//!
+//! The times read are the stop times of the frame's stays in both cases.
 //!
 //! # Seeds
 //!
@@ -72,7 +85,7 @@ use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_rng::replicate_seed;
 use epistat_survival::SurvData;
 use epistat_survival::lowlevel;
-use epistat_survival::multistate::{self, MultistateOptions};
+use epistat_survival::multistate::{self, MultistateOptions, Stays};
 use serde::Deserialize;
 
 use crate::error::{Error, Result};
@@ -106,6 +119,21 @@ pub struct Params {
     /// Whether the result holds the draws.
     #[serde(default)]
     pub draws: bool,
+    /// How a return after a gap in another state is read.
+    #[serde(default)]
+    pub gaps: Gaps,
+}
+
+/// How a return after a gap in follow-up, in another state than the one
+/// left, is read; see the module documentation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gaps {
+    /// The data are refused.
+    #[default]
+    Refuse,
+    /// The return is a new entry into the risk set at the time of the return.
+    DelayedEntry,
 }
 
 impl Params {
@@ -290,17 +318,52 @@ fn arm(
     let id: Vec<u32> = rows.iter().map(|&r| columns.id[r]).collect();
     let family: Vec<u32> = rows.iter().map(|&r| columns.family[r]).collect();
     let weight = columns.weight.as_ref().map(|w| pick(w));
-    let mut builder = SurvData::builder(&stop, &entered)
-        .n_codes(n_codes)
-        .start(&start)
-        .id(&id)
-        .istate(&istate)
-        .cluster(&family);
-    if let Some(weight) = &weight {
-        builder = builder
-            .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
-    }
-    let data = builder.build()?;
+    let bridged;
+    let data = match params.gaps {
+        Gaps::Refuse => {
+            let mut builder = SurvData::builder(&stop, &entered)
+                .n_codes(n_codes)
+                .start(&start)
+                .id(&id)
+                .istate(&istate)
+                .cluster(&family);
+            if let Some(weight) = &weight {
+                builder = builder.case_weights(
+                    CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?,
+                );
+            }
+            builder.build()?
+        }
+        Gaps::DelayedEntry => {
+            #[expect(
+                clippy::float_cmp,
+                reason = "a stay has no length when its times are equal"
+            )]
+            if let Some(at) = (0..rows.len()).find(|&i| start[i] == stop[i]) {
+                return Err(Error::input(format!(
+                    "the stay of row {} has no length; join or drop it before the call",
+                    rows[at]
+                )));
+            }
+            // Ranks from 0, a rank of `n_codes` being outside the space.
+            let from: Vec<u32> = istate.iter().map(|&code| code - 1).collect();
+            let to: Vec<u32> = entered
+                .iter()
+                .map(|&code| u32::try_from(code - 1).unwrap_or(n_codes))
+                .collect();
+            bridged = Stays {
+                person: &id,
+                start: &start,
+                stop: &stop,
+                from: &from,
+                to: &to,
+                weight: weight.as_deref(),
+                cluster: Some(&family),
+            }
+            .data(states)?;
+            bridged.as_data()
+        }
+    };
 
     // Every stop time of the arm, censoring times included, as survfit
     // reports them.
@@ -405,9 +468,11 @@ fn arm(
 /// # Errors
 ///
 /// For a frame the columns' readers refuse, see [`frame`], a `from` that is
-/// none of the states, and data the estimator refuses: overlapping stays or
-/// a return in another state, a time or weight that is not finite, a
-/// negative weight, an arm whose opening rows carry no weight.
+/// none of the states, and data the estimator refuses: overlapping stays, a
+/// stay of no length, a return in another state after a gap under `refuse`,
+/// a stay that starts in another state where the one before it ended, a time
+/// or weight that is not finite, a negative weight, an arm whose opening rows
+/// carry no weight.
 pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let columns = columns(batch, params)?;
     let states = params.states.len();

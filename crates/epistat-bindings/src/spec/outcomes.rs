@@ -32,7 +32,34 @@ pub struct Outcome {
     pub primary_at: Option<f64>,
     pub role: Role,
     pub enabled: bool,
+    /// How a state outcome's stays read a return after a gap in another
+    /// state, from version 0.4; absent, such a return is refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gaps: Option<Gaps>,
     pub options: BuilderOptions,
+}
+
+/// How a return after a gap in follow-up, in another state than the one
+/// left, is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gaps {
+    /// The stays are refused.
+    Refuse,
+    /// The return is a new entry into the risk set of the state returned
+    /// in, at the time of the return.
+    DelayedEntry,
+}
+
+impl Gaps {
+    /// The value of the parameter `gaps` of a call.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Refuse => "refuse",
+            Self::DelayedEntry => "delayed_entry",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -246,9 +273,10 @@ struct Common {
     role: Role,
     #[serde(default = "yes")]
     enabled: bool,
+    gaps: Option<Gaps>,
 }
 
-const COMMON: [&str; 9] = [
+const COMMON: [&str; 10] = [
     "kind",
     "builder",
     "event",
@@ -258,6 +286,7 @@ const COMMON: [&str; 9] = [
     "primary_at",
     "role",
     "enabled",
+    "gaps",
 ];
 
 /// The study-level options of each builder, from `[builders]`.
@@ -331,6 +360,7 @@ pub(super) fn read(table: toml::Table, path: &str, study: &StudyOptions) -> Resu
         primary_at: common.primary_at,
         role: common.role,
         enabled: common.enabled,
+        gaps: common.gaps,
         options,
     })
 }
@@ -402,6 +432,7 @@ pub(super) fn check(outcome: &Outcome, path: &str, start: f64, end: f64) -> Resu
     };
     match outcome.kind {
         OutcomeKind::Event => {
+            refuses("gaps", outcome.gaps.is_some())?;
             needs("event", outcome.event.is_some())?;
             refuses("states", !outcome.states.is_empty())?;
             refuses("measures", !outcome.measures.is_empty())?;
@@ -414,6 +445,7 @@ pub(super) fn check(outcome: &Outcome, path: &str, start: f64, end: f64) -> Resu
             }
         }
         OutcomeKind::Amount => {
+            refuses("gaps", outcome.gaps.is_some())?;
             refuses("event", outcome.event.is_some())?;
             refuses("states", !outcome.states.is_empty())?;
             if outcome.enabled {

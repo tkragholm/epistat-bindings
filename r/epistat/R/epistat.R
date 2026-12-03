@@ -724,9 +724,10 @@ rank_sets <- function(frame, ages, axis, replicates, seed, cause = 1L,
 #' `stop` (the interval), `from` (the state of the stay, one of `states`),
 #' `to` (the state entered at `stop`; any other value ends follow-up),
 #' `exposed` (logical), `family` (the bootstrap's cluster) and, optionally,
-#' `weight`. A stay has positive length, a person's stays do not overlap,
-#' and a person who returns after a gap returns in the state they left.
-#' Missing values are refused.
+#' `weight`. A stay has positive length and a person's stays do not overlap.
+#' A person who returns after a gap in another state than the one left is
+#' refused, or with `gaps = "delayed_entry"` enters the risk set of that
+#' state again at the return. Missing values are refused.
 #'
 #' Each arm is its own analysis, on its own rows and clusters, with its own
 #' seed.
@@ -744,6 +745,8 @@ rank_sets <- function(frame, ages, axis, replicates, seed, cause = 1L,
 #' @param origin Where the time in state starts; needed with
 #'   `time_in_state`.
 #' @param draws Also return the replicates in a list column.
+#' @param gaps How a return after a gap in another state is read:
+#'   `"refuse"` or `"delayed_entry"`.
 #' @return A data frame with one row per arm, measure (`"occupation"` or
 #'   `"time_in_state"`), age and state: `estimate`, `lower` and `upper` (the
 #'   percentile interval at `level`) and `at_risk` (the weight at risk at the
@@ -765,10 +768,11 @@ rank_sets <- function(frame, ages, axis, replicates, seed, cause = 1L,
 state_occupation <- function(frame, ages, states, replicates, seed,
                              level = 0.95, slice = NULL,
                              time_in_state = FALSE, origin = NULL,
-                             draws = FALSE) {
+                             draws = FALSE, gaps = "refuse") {
   params <- list(
     ages = as.list(as.double(ages)),
     states = as.list(as.character(states)),
+    gaps = gaps,
     replicates = replicates,
     seed = seed,
     level = level,

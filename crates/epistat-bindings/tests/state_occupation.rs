@@ -10,7 +10,7 @@ use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
 use epistat_core::{Bootstrap, CaseWeights, Seed};
 use epistat_survival::SurvData;
-use epistat_survival::multistate::{self, MultistateOptions};
+use epistat_survival::multistate::{self, MultistateOptions, Stays};
 
 const STATES: &str = "states = [\"a\", \"b\", \"dead\"]\n";
 
@@ -290,4 +290,172 @@ fn what_the_call_refuses() {
     let overlapping = RecordBatch::try_from_iter(columns).unwrap();
     let error = call("state_occupation", &overlapping, &params("")).unwrap_err();
     assert_eq!(error.kind, Kind::Input, "{}", error.message);
+}
+
+/// Stays where person 1 leaves in a at 1 and comes back in b at 2, and
+/// person 4 leaves in b at 1.5 and comes back in a at 2.5.
+fn stays_with_gaps() -> RecordBatch {
+    RecordBatch::try_from_iter(vec![
+        (
+            "id",
+            Arc::new(Int32Array::from(vec![0, 0, 1, 1, 2, 3, 4, 4])) as ArrayRef,
+        ),
+        (
+            "start",
+            Arc::new(Float64Array::from(vec![
+                0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.5,
+            ])),
+        ),
+        (
+            "stop",
+            Arc::new(Float64Array::from(vec![
+                1.0, 3.0, 1.0, 4.0, 3.5, 2.5, 1.5, 4.0,
+            ])),
+        ),
+        (
+            "from",
+            Arc::new(StringArray::from(vec![
+                "a", "b", "a", "b", "a", "a", "b", "a",
+            ])),
+        ),
+        (
+            "to",
+            Arc::new(StringArray::from(vec![
+                "b", "dead", "gone", "a", "gone", "b", "gone", "gone",
+            ])),
+        ),
+        (
+            "weight",
+            Arc::new(Float64Array::from(vec![
+                1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5,
+            ])),
+        ),
+        (
+            "exposed",
+            Arc::new(BooleanArray::from(vec![
+                true, true, true, true, true, false, false, false,
+            ])),
+        ),
+        (
+            "family",
+            Arc::new(Int32Array::from(vec![0, 0, 1, 1, 1, 2, 3, 3])),
+        ),
+    ])
+    .unwrap()
+}
+
+#[test]
+fn a_return_in_another_state_is_refused_unless_it_is_a_delayed_entry() {
+    let batch = stays_with_gaps();
+    let error = call("state_occupation", &batch, &params("")).unwrap_err();
+    assert_eq!(error.kind, Kind::Input, "{}", error.message);
+    let refused = call("state_occupation", &batch, &params("gaps = \"refuse\"\n")).unwrap_err();
+    assert_eq!(refused.message, error.message);
+
+    let result = call(
+        "state_occupation",
+        &batch,
+        &params("gaps = \"delayed_entry\"\ndraws = true\n"),
+    )
+    .unwrap();
+    // The exposed arm as the stays the estimator reads: person 1's return
+    // is bridged by a row of weight 0 in the gap.
+    let (id, start, stop) = (
+        [0, 0, 1, 1, 2],
+        [0.0, 1.0, 0.0, 2.0, 0.0],
+        [1.0, 3.0, 1.0, 4.0, 3.5],
+    );
+    let (from, to) = ([0, 1, 0, 1, 0], [1, 2, 3, 0, 3]);
+    let family = [0, 0, 1, 1, 1];
+    let data = Stays {
+        person: &id,
+        start: &start,
+        stop: &stop,
+        from: &from,
+        to: &to,
+        weight: Some(&[1.0; 5]),
+        cluster: Some(&family),
+    }
+    .data(3)
+    .unwrap();
+    assert_eq!(data.as_data().n_rows(), 6, "one row in the gap");
+    let times = [1.0, 3.0, 3.5, 4.0];
+    let direct =
+        multistate::estimate(&data.as_data(), &times, &MultistateOptions::default()).unwrap();
+    let estimate = floats(&result, "estimate");
+    let at_risk = floats(&result, "at_risk");
+    // Age 2.0 reads stop time 1.0, age 3.0 reads 3.0.
+    for (row, time) in [(3, 0), (6, 1)] {
+        for state in 0..3 {
+            assert_eq!(
+                estimate[row + state],
+                Some(direct.probabilities[time * 3 + state])
+            );
+            assert_eq!(at_risk[row + state], Some(direct.at_risk[time]));
+        }
+    }
+    // Between 1 and 2 nobody of person 1 is at risk; from 2 they are in b.
+    assert_eq!(direct.at_risk[0], 3.0);
+    let replicated = multistate::bootstrap(
+        &data.as_data(),
+        &times,
+        &[],
+        0.0,
+        Bootstrap::new(20, Seed(epistat_rng::replicate_seed(5, 0))),
+        &MultistateOptions::default(),
+    )
+    .unwrap();
+    let column = result
+        .column_by_name("draws")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .unwrap()
+        .value(7);
+    let column = column.as_any().downcast_ref::<Float64Array>().unwrap();
+    let expected: Vec<f64> = (0..20).map(|r| replicated.values[r * 12 + 3 + 1]).collect();
+    assert_eq!(column.values().to_vec(), expected);
+}
+
+#[test]
+fn without_a_gap_the_delayed_entry_changes_nothing() {
+    let extra = "draws = true\ntime_in_state = true\norigin = 0.0\n";
+    let plain = call("state_occupation", &stays(), &params(extra)).unwrap();
+    let entry = call(
+        "state_occupation",
+        &stays(),
+        &params(&format!("{extra}gaps = \"delayed_entry\"\n")),
+    )
+    .unwrap();
+    assert_eq!(plain, entry);
+}
+
+#[test]
+fn a_stay_of_no_length_is_refused_under_either_rule() {
+    let batch = stays();
+    let mut columns: Vec<(String, ArrayRef)> = batch
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| {
+            (
+                f.name().clone(),
+                batch.column_by_name(f.name()).unwrap().clone(),
+            )
+        })
+        .collect();
+    // Person 1's only stay starts and stops at 4.
+    columns[1].1 = Arc::new(Float64Array::from(vec![
+        0.0, 1.0, 4.0, 0.0, 2.0, 0.0, 0.0, 1.5, 0.0,
+    ]));
+    let instant = RecordBatch::try_from_iter(columns).unwrap();
+    for gaps in ["refuse", "delayed_entry"] {
+        let error = call(
+            "state_occupation",
+            &instant,
+            &params(&format!("gaps = \"{gaps}\"\n")),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, Kind::Input, "{gaps}: {}", error.message);
+    }
 }

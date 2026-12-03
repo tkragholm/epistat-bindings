@@ -418,6 +418,9 @@ fn state_occupation(
     if time_in_state {
         params.insert("origin".into(), toml::Value::Float(spec.time.start));
     }
+    if let Some(gaps) = declared.gaps {
+        params.insert("gaps".into(), toml::Value::String(gaps.name().to_owned()));
+    }
     Call {
         estimand: name.to_owned(),
         kind: "state_occupation".into(),

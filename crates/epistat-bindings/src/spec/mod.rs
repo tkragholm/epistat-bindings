@@ -47,6 +47,10 @@
 //!
 //! An estimand of these kinds without its version 0.3 keys is planned as a
 //! call that does not run.
+//!
+//! Version 0.4 adds `gaps` on a state outcome: `"delayed_entry"` reads a
+//! return after a gap in another state as a new entry into the risk set at
+//! the return, and `"refuse"`, as without the key, refuses such stays.
 
 mod estimands;
 mod outcomes;
@@ -66,8 +70,8 @@ pub use estimands::{
     WeightsRecomputed, WithinFamily,
 };
 pub use outcomes::{
-    Allocation, Builder, BuilderOptions, EnrolmentReference, IncomeOptions, Outcome, OutcomeKind,
-    PreparatoryProgrammes, Residual, Role, Socio13Options, StudentCode,
+    Allocation, Builder, BuilderOptions, EnrolmentReference, Gaps, IncomeOptions, Outcome,
+    OutcomeKind, PreparatoryProgrammes, Residual, Role, Socio13Options, StudentCode,
 };
 pub use schema::{
     AgeRange, AgeRule, Arm, ArmEstimands, Axis, Caliper, Category, Cluster, ComparatorEligibility,
@@ -84,7 +88,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 3;
+pub const MINOR: u32 = 4;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -378,6 +382,11 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         .is_some_and(|time| time.contains_key("curve_grid"))
     {
         found.push(("time.curve_grid".to_owned(), 2));
+    }
+    for (name, outcome) in tables("outcomes") {
+        if outcome.contains_key("gaps") {
+            found.push((format!("outcomes.{name}.gaps"), 4));
+        }
     }
     for (name, marker) in tables("markers") {
         if marker.get("kind").and_then(toml::Value::as_str) == Some("diagnosis") {

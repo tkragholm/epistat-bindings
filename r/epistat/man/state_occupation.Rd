@@ -14,7 +14,8 @@ state_occupation(
   slice = NULL,
   time_in_state = FALSE,
   origin = NULL,
-  draws = FALSE
+  draws = FALSE,
+  gaps = "refuse"
 )
 }
 \arguments{
@@ -40,6 +41,9 @@ occupation takes \code{"{slice}:{arm}"} and its time in state
 \code{time_in_state}.}
 
 \item{draws}{Also return the replicates in a list column.}
+
+\item{gaps}{How a return after a gap in another state is read:
+\code{"refuse"} or \code{"delayed_entry"}.}
 }
 \value{
 A data frame with one row per arm, measure (\code{"occupation"} or
@@ -58,9 +62,10 @@ The frame has one row per person and stay: \code{id} (the person), \code{start} 
 \code{stop} (the interval), \code{from} (the state of the stay, one of \code{states}),
 \code{to} (the state entered at \code{stop}; any other value ends follow-up),
 \code{exposed} (logical), \code{family} (the bootstrap's cluster) and, optionally,
-\code{weight}. A stay has positive length, a person's stays do not overlap,
-and a person who returns after a gap returns in the state they left.
-Missing values are refused.
+\code{weight}. A stay has positive length and a person's stays do not overlap.
+A person who returns after a gap in another state than the one left is
+refused, or with \code{gaps = "delayed_entry"} enters the risk set of that
+state again at the return. Missing values are refused.
 
 Each arm is its own analysis, on its own rows and clusters, with its own
 seed.
