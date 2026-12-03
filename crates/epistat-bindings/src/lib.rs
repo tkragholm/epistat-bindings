@@ -25,6 +25,7 @@ pub mod plan;
 pub mod risk_difference;
 pub mod seed;
 pub mod spec;
+pub mod state_occupation;
 
 pub use call::{KINDS, call};
 pub use error::{Error, Kind, Result};

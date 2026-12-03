@@ -11,6 +11,17 @@ args <- commandArgs(trailingOnly = TRUE)
 dir <- args[[1]]
 for (name in args[-1]) {
   frame <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".arrows"))))
+  if (startsWith(name, "stays_")) {
+    p <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".params.arrows"))))
+    seconds <- system.time(result <- estimate("state_occupation", frame, list(
+      ages = as.list(p$ages[[1]]), states = as.list(p$states[[1]]),
+      replicates = p$replicates, seed = p$seed, level = p$level,
+      slice = p$slice, time_in_state = TRUE, origin = p$origin, draws = TRUE
+    )))[["elapsed"]]
+    write_nanoarrow(result, file.path(dir, paste0(name, ".r.arrows")))
+    cat(sprintf("%s: R %.2f s\n", name, seconds))
+    next
+  }
   p <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".params.arrows"))))
   draws <- list(
     shared = list(),

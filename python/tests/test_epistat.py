@@ -158,3 +158,34 @@ def test_a_planned_call_runs_on_its_frame():
     events = frame().append_column("weight", pa.array([1.0] * 8))
     result = pl.DataFrame(epistat.estimate(call["kind"], events, call["params"]))
     assert result["axis"].unique().to_list() == ["sex"]
+
+
+def stays() -> pa.Table:
+    return pa.table(
+        {
+            "id": [0, 0, 1, 2, 3, 3],
+            "start": [0.0, 1.0, 0.0, 0.0, 0.0, 2.0],
+            "stop": [1.0, 3.0, 2.0, 3.0, 2.0, 4.0],
+            "from": ["a", "b", "a", "b", "a", "b"],
+            "to": ["b", "dead", "gone", "a", "b", "gone"],
+            "exposed": [True, True, True, False, False, False],
+            "family": [0, 0, 1, 2, 3, 3],
+        }
+    )
+
+
+def test_the_state_occupation_reads_each_arm_at_each_age():
+    result = pl.DataFrame(
+        epistat.state_occupation(
+            stays(), ages=[1, 2, 9], states=["a", "b", "dead"], replicates=20, seed=1,
+            time_in_state=True, origin=0,
+        )
+    )
+    occupation = result.filter(pl.col("measure") == "occupation")
+    assert occupation.height == 2 * 3 * 3
+    exposed = occupation.filter((pl.col("arm") == "exposed") & (pl.col("age") == 1.0))
+    assert exposed["estimate"].to_list() == [0.5, 0.5, 0.0]
+    assert occupation.filter(pl.col("age") == 9.0)["estimate"].null_count() == 6
+    with pytest.raises(epistat.InputError, match="origin"):
+        epistat.state_occupation(stays(), ages=[1], states=["a", "b"], replicates=0, seed=1,
+                                 time_in_state=True)

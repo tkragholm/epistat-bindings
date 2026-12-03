@@ -85,3 +85,34 @@ test_that("the plan lists each call with its parameters", {
   expect_equal(unique(result$axis), "sex")
   expect_error(plan(example, arm = "nonesuch"), class = "epistat_spec_error")
 })
+
+stays <- data.frame(
+  id = c(0L, 0L, 1L, 2L, 3L, 3L),
+  start = c(0, 1, 0, 0, 0, 2),
+  stop = c(1, 3, 2, 3, 2, 4),
+  from = c("a", "b", "a", "b", "a", "b"),
+  to = c("b", "dead", "gone", "a", "b", "gone"),
+  exposed = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE),
+  family = c(0L, 0L, 1L, 2L, 3L, 3L)
+)
+
+test_that("the state occupation reads each arm at each age", {
+  result <- state_occupation(stays, ages = c(1, 2, 9), states = c("a", "b", "dead"),
+                             replicates = 20, seed = 1, time_in_state = TRUE,
+                             origin = 0)
+  occupation <- result[result$measure == "occupation", ]
+  expect_equal(nrow(occupation), 18)
+  first <- occupation[occupation$arm == "exposed" & occupation$age == 1, ]
+  expect_equal(first$estimate, c(0.5, 0.5, 0))
+  expect_true(all(is.na(occupation$estimate[occupation$age == 9])))
+  factored <- transform(stays, from = factor(from), to = factor(to))
+  expect_identical(
+    state_occupation(factored, ages = 2, states = c("a", "b", "dead"),
+                     replicates = 20, seed = 1),
+    state_occupation(stays, ages = 2, states = c("a", "b", "dead"),
+                     replicates = 20, seed = 1)
+  )
+  expect_error(state_occupation(stays, ages = 1, states = c("b", "dead"),
+                                replicates = 0, seed = 1),
+               "column from", class = "epistat_input_error")
+})

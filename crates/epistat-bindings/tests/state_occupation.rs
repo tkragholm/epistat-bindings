@@ -1,0 +1,293 @@
+//! The state occupation call: its numbers against the estimator run directly
+//! on each arm, its seeds, and what it refuses.
+
+use std::sync::Arc;
+
+use arrow_array::{
+    Array, ArrayRef, BooleanArray, Float64Array, Int32Array, ListArray, RecordBatch, StringArray,
+};
+use epistat_bindings::seed::slice_seed;
+use epistat_bindings::{Kind, call};
+use epistat_core::{Bootstrap, CaseWeights, Seed};
+use epistat_survival::SurvData;
+use epistat_survival::multistate::{self, MultistateOptions};
+
+const STATES: &str = "states = [\"a\", \"b\", \"dead\"]\n";
+
+fn params(extra: &str) -> String {
+    format!("ages = [0.5, 2.0, 3.0, 9.0]\n{STATES}replicates = 20\nseed = 5\nlevel = 0.9\n{extra}")
+}
+
+/// Six people, three in each arm, moving between a and b, one dying and two
+/// leaving follow-up.
+fn stays() -> RecordBatch {
+    let column = |values: ArrayRef| values;
+    RecordBatch::try_from_iter(vec![
+        (
+            "id",
+            column(Arc::new(Int32Array::from(vec![0, 0, 1, 2, 2, 3, 4, 4, 5]))),
+        ),
+        (
+            "start",
+            column(Arc::new(Float64Array::from(vec![
+                0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.5, 0.0,
+            ]))),
+        ),
+        (
+            "stop",
+            column(Arc::new(Float64Array::from(vec![
+                1.0, 3.0, 4.0, 2.0, 3.5, 2.5, 1.5, 4.0, 3.0,
+            ]))),
+        ),
+        (
+            "from",
+            column(Arc::new(StringArray::from(vec![
+                "a", "b", "a", "b", "a", "a", "b", "a", "a",
+            ]))),
+        ),
+        (
+            "to",
+            column(Arc::new(StringArray::from(vec![
+                "b", "dead", "gone", "a", "gone", "b", "a", "gone", "dead",
+            ]))),
+        ),
+        (
+            "weight",
+            column(Arc::new(Float64Array::from(vec![
+                1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.25,
+            ]))),
+        ),
+        (
+            "exposed",
+            column(Arc::new(BooleanArray::from(vec![
+                true, true, true, true, true, false, false, false, false,
+            ]))),
+        ),
+        (
+            "family",
+            column(Arc::new(Int32Array::from(vec![0, 0, 0, 1, 1, 2, 3, 3, 3]))),
+        ),
+    ])
+    .unwrap()
+}
+
+fn floats(batch: &RecordBatch, name: &str) -> Vec<Option<f64>> {
+    let column = batch.column_by_name(name).unwrap();
+    column
+        .as_any()
+        .downcast_ref::<Float64Array>()
+        .unwrap()
+        .iter()
+        .collect()
+}
+
+fn texts(batch: &RecordBatch, name: &str) -> Vec<String> {
+    let column = batch.column_by_name(name).unwrap();
+    column
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap()
+        .iter()
+        .map(|v| v.unwrap().to_owned())
+        .collect()
+}
+
+/// The rows of the exposed arm as the estimator reads them: states a, b and
+/// dead are codes 1, 2 and 3, and leaving follow-up is 0.
+struct Exposed {
+    start: Vec<f64>,
+    stop: Vec<f64>,
+    to: Vec<i32>,
+    from: Vec<u32>,
+    id: Vec<u32>,
+    family: Vec<u32>,
+    weight: Vec<f64>,
+}
+
+fn exposed() -> Exposed {
+    Exposed {
+        start: vec![0.0, 1.0, 0.0, 0.0, 2.0],
+        stop: vec![1.0, 3.0, 4.0, 2.0, 3.5],
+        to: vec![2, 3, 0, 1, 0],
+        from: vec![1, 2, 1, 2, 1],
+        id: vec![0, 0, 1, 2, 2],
+        family: vec![0, 0, 0, 1, 1],
+        weight: vec![1.0; 5],
+    }
+}
+
+fn data(arm: &Exposed) -> SurvData<'_> {
+    SurvData::builder(&arm.stop, &arm.to)
+        .n_codes(3)
+        .start(&arm.start)
+        .id(&arm.id)
+        .istate(&arm.from)
+        .cluster(&arm.family)
+        .case_weights(CaseWeights::new(&arm.weight).unwrap())
+        .build()
+        .unwrap()
+}
+
+const TIMES: [f64; 5] = [1.0, 2.0, 3.0, 3.5, 4.0];
+
+#[test]
+fn each_arm_is_the_estimator_on_its_own_rows() {
+    let result = call("state_occupation", &stays(), &params("")).unwrap();
+    assert_eq!(result.num_rows(), 2 * 4 * 3);
+    let arm = exposed();
+    let direct = multistate::estimate(&data(&arm), &TIMES, &MultistateOptions::default()).unwrap();
+    let estimate = floats(&result, "estimate");
+    let at_risk = floats(&result, "at_risk");
+    // Age 2.0 reads stop time 2.0, the second; age 3.0 the third.
+    for (row, time) in [(3, 1), (6, 2)] {
+        for state in 0..3 {
+            assert_eq!(
+                estimate[row + state],
+                Some(direct.probabilities[time * 3 + state])
+            );
+            assert_eq!(at_risk[row + state], Some(direct.at_risk[time]));
+        }
+    }
+    assert_eq!(texts(&result, "arm")[..12], ["exposed"; 12]);
+    assert_eq!(texts(&result, "state")[..3], ["a", "b", "dead"]);
+}
+
+#[test]
+fn before_the_first_stop_the_initial_distribution_and_past_the_last_nothing() {
+    let result = call("state_occupation", &stays(), &params("")).unwrap();
+    let estimate = floats(&result, "estimate");
+    // Exposed: two of three people open in a, one in b.
+    assert_eq!(estimate[..3], [Some(2.0 / 3.0), Some(1.0 / 3.0), Some(0.0)]);
+    assert!(floats(&result, "lower")[..3].iter().all(Option::is_none));
+    assert!(floats(&result, "at_risk")[..3].iter().all(Option::is_none));
+    // Age 9 is past the exposed arm's last stop, 4.
+    assert!(estimate[9..12].iter().all(Option::is_none));
+}
+
+#[test]
+fn the_draws_are_the_bootstrap_of_the_arm_from_its_seed() {
+    let result = call("state_occupation", &stays(), &params("draws = true\n")).unwrap();
+    let draws = result
+        .column_by_name("draws")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .unwrap()
+        .clone();
+    let arm = exposed();
+    let seed = epistat_rng::replicate_seed(5, 0);
+    let direct = multistate::bootstrap(
+        &data(&arm),
+        &TIMES,
+        &[],
+        0.0,
+        Bootstrap::new(20, Seed(seed)),
+        &MultistateOptions::default(),
+    )
+    .unwrap();
+    // Row 4: age 2.0, state b, stop time 2.0 at position 1.
+    let values = draws.value(4);
+    let values = values.as_any().downcast_ref::<Float64Array>().unwrap();
+    let expected: Vec<f64> = (0..20).map(|r| direct.values[r * 15 + 3 + 1]).collect();
+    assert_eq!(values.values().to_vec(), expected);
+    assert!(draws.is_null(0), "no draws before the first stop");
+}
+
+#[test]
+fn a_slice_names_each_arms_seed() {
+    let sliced = call(
+        "state_occupation",
+        &stays(),
+        &params("draws = true\nslice = \"model\"\n"),
+    )
+    .unwrap();
+    let arm = exposed();
+    let direct = multistate::bootstrap(
+        &data(&arm),
+        &TIMES,
+        &[],
+        0.0,
+        Bootstrap::new(20, Seed(slice_seed(5, "model:exposed", 0))),
+        &MultistateOptions::default(),
+    )
+    .unwrap();
+    let draws = sliced
+        .column_by_name("draws")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .unwrap()
+        .value(4);
+    let draws = draws.as_any().downcast_ref::<Float64Array>().unwrap();
+    assert_eq!(draws.value(0), direct.values[3 + 1]);
+}
+
+#[test]
+fn the_time_in_state_integrates_the_curve_from_the_origin() {
+    let result = call(
+        "state_occupation",
+        &stays(),
+        &params("time_in_state = true\norigin = 0.0\n"),
+    )
+    .unwrap();
+    assert_eq!(result.num_rows(), 2 * 2 * 4 * 3);
+    let measure = texts(&result, "measure");
+    let estimate = floats(&result, "estimate");
+    // Exposed, time in state to age 2.0: rows 12 to 23 hold the exposed
+    // time in state, age 2.0 is the second age.
+    assert_eq!(measure[12], "time_in_state");
+    let total: f64 = estimate[15..18].iter().map(|v| v.unwrap()).sum();
+    assert!((total - 2.0).abs() < 1e-12, "the states share the time");
+    assert!(
+        estimate[21..24].iter().all(Option::is_some),
+        "past the last stop the time holds the last probabilities"
+    );
+}
+
+#[test]
+fn what_the_call_refuses() {
+    let refused = |batch: &RecordBatch, extra: &str| {
+        let error = call("state_occupation", batch, &params(extra)).unwrap_err();
+        assert_eq!(error.kind, Kind::Input, "{}", error.message);
+        error.message
+    };
+    let batch = stays();
+    assert!(refused(&batch, "time_in_state = true\n").contains("origin"));
+    assert!(refused(&batch, "time_in_state = true\norigin = 1.0\n").contains("before the origin"));
+    let unknown = call(
+        "state_occupation",
+        &batch,
+        &params("").replace(STATES, "states = [\"b\", \"dead\"]\n"),
+    )
+    .unwrap_err();
+    assert!(
+        unknown.message.contains("column from"),
+        "{}",
+        unknown.message
+    );
+    let twice = call(
+        "state_occupation",
+        &batch,
+        &params("").replace(STATES, "states = [\"a\", \"a\"]\n"),
+    )
+    .unwrap_err();
+    assert!(twice.message.contains("named twice"));
+    // Person 0's second stay starts before the first ends.
+    let mut columns: Vec<(String, ArrayRef)> = batch
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| {
+            (
+                f.name().clone(),
+                batch.column_by_name(f.name()).unwrap().clone(),
+            )
+        })
+        .collect();
+    columns[1].1 = Arc::new(Float64Array::from(vec![
+        0.0, 0.5, 0.0, 0.0, 2.0, 0.0, 0.0, 1.5, 0.0,
+    ]));
+    let overlapping = RecordBatch::try_from_iter(columns).unwrap();
+    let error = call("state_occupation", &overlapping, &params("")).unwrap_err();
+    assert_eq!(error.kind, Kind::Input, "{}", error.message);
+}

@@ -1,7 +1,8 @@
 """Python and R on the same frames: every result column compared bit for bit.
 
 Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
-under each draw of ``data.DRAWS`` from Python and, through ``run_r.R``, from R, and compares every value of
+under each draw of ``data.DRAWS``, and ``state_occupation`` with the draws
+on the stay datasets, from Python and, through ``run_r.R``, from R, and compares every value of
 every column, nulls included. Inputs reach R and results come back as Arrow
 IPC streams, so no number passes through text.
 
@@ -39,7 +40,7 @@ def same(a: pa.Table, b: pa.Table) -> list[str]:
         return [f"shape {a.column_names} {a.num_rows} against {b.column_names} {b.num_rows}"]
     for name in a.column_names:
         x, y = a.column(name).to_pylist(), b.column(name).to_pylist()
-        if name in ("axis", "level"):
+        if pa.types.is_string(a.schema.field(name).type):
             ok = x == y
         elif name == "draws":
             ok = all(
@@ -75,7 +76,28 @@ def main(out: Path) -> int:
             )
             print(f"{name} {draw}: Python {time.perf_counter() - start:.2f} s")
             data.write(pa.table(result), out / f"{name}.{draw}.python.arrows")
-    subprocess.run(["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names], check=True)
+    for name, (_, ages) in data.STAY_DATASETS.items():
+        frame = data.read(out / f"{name}.arrows")
+        start = time.perf_counter()
+        result = epistat.estimate("state_occupation", frame, {**data.STAY_PARAMS, "ages": ages})
+        print(f"{name}: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.python.arrows")
+        p = data.STAY_PARAMS
+        data.write(
+            pa.table(
+                {
+                    "ages": pa.array([ages], pa.list_(pa.float64())),
+                    "states": pa.array([p["states"]], pa.list_(pa.string())),
+                    "replicates": pa.array([p["replicates"]], pa.int32()),
+                    "seed": pa.array([p["seed"]], pa.float64()),
+                    "level": pa.array([p["level"]], pa.float64()),
+                    "slice": pa.array([p["slice"]], pa.string()),
+                    "origin": pa.array([p["origin"]], pa.float64()),
+                }
+            ),
+            out / f"{name}.params.arrows",
+        )
+    subprocess.run(["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names, *data.STAY_DATASETS], check=True)
     failed = 0
     print(f"{'dataset':<15}{'draw':<10}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
     for name in names:
@@ -90,6 +112,16 @@ def main(out: Path) -> int:
             defined = py.num_rows - py.column("estimate").null_count
             verdict = "identical" if not differ else "differ in " + ", ".join(differ)
             print(f"{name:<15}{draw:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+    for name in data.STAY_DATASETS:
+        py = data.read(out / f"{name}.python.arrows")
+        r = data.read(out / f"{name}.r.arrows")
+        r = r.cast(py.schema) if r.schema != py.schema else r
+        differ = same(py, r)
+        failed += bool(differ)
+        rows_in = data.read(out / f"{name}.arrows").num_rows
+        defined = py.num_rows - py.column("estimate").null_count
+        verdict = "identical" if not differ else "differ in " + ", ".join(differ)
+        print(f"{name:<15}{'':<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
     return failed
 
 

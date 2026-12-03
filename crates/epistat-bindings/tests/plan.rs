@@ -137,4 +137,7 @@ fn the_state_occupation_reads_the_states_and_the_absorbing_state() {
     assert_eq!(states, ["studying", "working", "idle", "death"]);
     assert_eq!(params["slice"].as_str(), Some("activity"));
     assert_eq!(params["origin"].as_float(), Some(16.0));
+    assert!(occupancy[0].runs);
+    epistat_bindings::state_occupation::Params::from_toml(&occupancy[0].params_toml().unwrap())
+        .expect("the planned parameters are the call's");
 }

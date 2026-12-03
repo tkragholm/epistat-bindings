@@ -42,6 +42,14 @@ dicts by serde adapters in each crate, which would be two conversions that
 can differ, for example on whether an R vector of length one is a value or an
 array.
 
+`state_occupation` fits each arm on its own rows, as two analyses with their
+own people, clusters and seeds, and reads the curve at the last stop time at
+or before each age. Its frame holds one row per stay with text states, so a
+model's state space is a parameter and not a coding the caller must agree
+with. Stays of no length, stays that overlap and a return after a gap in
+another state are refused rather than repaired: joining or dropping such
+stays is a choice about the data, which belongs where the frame is built.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame

@@ -133,6 +133,72 @@ risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
   estimate("risk_difference", frame, params)
 }
 
+#' Aalen-Johansen state occupation probabilities with a clustered bootstrap
+#'
+#' The probability of each state at each of `ages`, in each arm, and
+#' optionally the restricted mean time in each state from `origin` to each
+#' age.
+#'
+#' The frame has one row per person and stay: `id` (the person), `start` and
+#' `stop` (the interval), `from` (the state of the stay, one of `states`),
+#' `to` (the state entered at `stop`; any other value ends follow-up),
+#' `exposed` (logical), `family` (the bootstrap's cluster) and, optionally,
+#' `weight`. A stay has positive length, a person's stays do not overlap,
+#' and a person who returns after a gap returns in the state they left.
+#' Missing values are refused.
+#'
+#' Each arm is its own analysis, on its own rows and clusters, with its own
+#' seed.
+#'
+#' @param frame A data frame.
+#' @param ages Times at which the occupation is read.
+#' @param states The state space, in the order of the result.
+#' @param replicates Bootstrap replicates, 0 for none.
+#' @param seed Root seed of the draws.
+#' @param level Coverage of the interval.
+#' @param slice Optional: name the seeds by this slice of `seed`. Each arm's
+#'   occupation takes `"{slice}:{arm}"` and its time in state
+#'   `"{slice}:expectancy:{arm}"`.
+#' @param time_in_state Also return the restricted mean time in each state.
+#' @param origin Where the time in state starts; needed with
+#'   `time_in_state`.
+#' @param draws Also return the replicates in a list column.
+#' @return A data frame with one row per arm, measure (`"occupation"` or
+#'   `"time_in_state"`), age and state: `estimate`, `lower` and `upper` (the
+#'   percentile interval at `level`) and `at_risk` (the weight at risk at the
+#'   stop time read). The occupation at an age is that after the last stop
+#'   time at or before it, and `NA` past the arm's last stop.
+#' @examples
+#' stays <- data.frame(
+#'   id = c(0L, 0L, 1L, 2L, 3L, 3L),
+#'   start = c(0, 1, 0, 0, 0, 2),
+#'   stop = c(1, 3, 2, 3, 2, 4),
+#'   from = c("a", "b", "a", "b", "a", "b"),
+#'   to = c("b", "dead", "gone", "a", "b", "gone"),
+#'   exposed = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE),
+#'   family = c(0L, 0L, 1L, 2L, 3L, 3L)
+#' )
+#' state_occupation(stays, ages = c(1, 2), states = c("a", "b", "dead"),
+#'                  replicates = 20, seed = 1)
+#' @export
+state_occupation <- function(frame, ages, states, replicates, seed,
+                             level = 0.95, slice = NULL,
+                             time_in_state = FALSE, origin = NULL,
+                             draws = FALSE) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    states = as.list(as.character(states)),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    time_in_state = time_in_state,
+    draws = draws
+  )
+  if (!is.null(slice)) params$slice <- slice
+  if (!is.null(origin)) params$origin <- as.double(origin)
+  estimate("state_occupation", frame, params)
+}
+
 raise_if_refused <- function(result) {
   if (!is.null(result$error)) {
     stop(structure(

@@ -34,6 +34,7 @@ __all__ = [
     "plan",
     "read_spec",
     "risk_difference",
+    "state_occupation",
 ]
 
 
@@ -199,6 +200,77 @@ def risk_difference(
     if slice is not None:
         params["slice"] = slice
     return estimate("risk_difference", frame, params)
+
+
+def state_occupation(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    states: Sequence[str],
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    slice: str | None = None,
+    time_in_state: bool = False,
+    origin: float | None = None,
+    draws: bool = False,
+) -> ArrowFrame:
+    """Aalen-Johansen state occupation probabilities in each arm, with a clustered bootstrap.
+
+    The frame has one row per person and stay: ``id`` (the person), ``start``
+    and ``stop`` (the interval), ``from`` (the state of the stay, one of
+    ``states``), ``to`` (the state entered at ``stop``; any other value ends
+    follow-up), ``exposed`` (Boolean), ``family`` (the bootstrap's cluster)
+    and, optionally, ``weight``. A stay has positive length, a person's stays
+    do not overlap, and a person who returns after a gap returns in the state
+    they left.
+
+    Each arm is its own analysis, on its own rows and clusters. The result
+    has one row per arm, measure, age and state: ``estimate``, ``lower`` and
+    ``upper`` (the percentile interval at ``level``) and ``at_risk`` (the
+    weight at risk at the stop time read). The occupation at an age is that
+    after the last stop time at or before it, null past the arm's last stop.
+    With ``time_in_state`` the result also holds the restricted mean time in
+    each state from ``origin`` to each age.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float
+        Times at which the occupation is read.
+    states : sequence of str
+        The state space, in the order of the result.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    level : float, default 0.95
+        Coverage of the interval.
+    slice : str, optional
+        Name the seeds by this slice of ``seed``: each arm's occupation takes
+        ``"{slice}:{arm}"`` and its time in state ``"{slice}:expectancy:{arm}"``.
+    time_in_state : bool, default False
+        Also return the restricted mean time in each state.
+    origin : float, optional
+        Where the time in state starts; needed with ``time_in_state``.
+    draws : bool, default False
+        Also return the replicates in a list column.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "states": list(states),
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "time_in_state": time_in_state,
+        "draws": draws,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    if origin is not None:
+        params["origin"] = float(origin)
+    return estimate("state_occupation", frame, params)
 
 
 def _toml(params: Mapping[str, Any]) -> str:

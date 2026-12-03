@@ -194,7 +194,9 @@ impl Params {
     }
 }
 
-fn seed<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<u64, D::Error> {
+pub(crate) fn seed<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<u64, D::Error> {
     struct Seed;
     impl serde::de::Visitor<'_> for Seed {
         type Value = u64;
@@ -407,7 +409,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
 }
 
 /// The percentile interval of `draws`, or nulls when it is undefined.
-fn interval(draws: &[f64], level: Level) -> (Option<f64>, Option<f64>) {
+pub(crate) fn interval(draws: &[f64], level: Level) -> (Option<f64>, Option<f64>) {
     if draws.len() < 3 {
         return (None, None);
     }
