@@ -46,6 +46,7 @@ __all__ = [
     "read_spec",
     "risk_difference",
     "risk_ratio",
+    "sequence_typology",
     "state_occupation",
     "weights_recomputed",
     "within_family",
@@ -1219,3 +1220,88 @@ def negative_control(
     if slice is not None:
         params["slice"] = slice
     return estimate("negative_control", frame, params)
+
+
+def sequence_typology(
+    frame: Any,
+    *,
+    k: int,
+    distance: str,
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    slice: str | None = None,
+    stability_replicates: int = 0,
+    stability_slice: str = "typology_stability",
+    stability_types: Sequence[int] = (),
+    restarts: int = 10,
+    max_iterations: int = 25,
+    places: int = 15,
+) -> ArrowFrame:
+    """A typology of sequences of states, with each arm's share of each type and its stability.
+
+    The people are collapsed to their distinct sequences with summed weights
+    and fitted into ``k`` types by k-medoids under ``distance``
+    (``hamming``, ``dhd`` or ``om``, with costs derived from the weights).
+    The share of an arm in a type is its weight in the type over its total
+    weight, in percent. The share bootstrap resamples families with the
+    typology fixed. The stability check gives the families random weights,
+    refits at each number of types and compares each refit with the fit
+    under the full weights. ``k`` is lowered to the number of distinct
+    sequences; ``stability_types`` defaults to ``k - 1`` (at least 2),
+    ``k`` and ``k + 1``.
+
+    The frame has one row per person: ``sequence`` (text, one character per
+    position), ``exposed``, ``family`` and, optionally, ``weight``.
+
+    The result has ``type`` rows, one per type, with the medoid, the
+    weights, the shares, ``difference`` with ``lower`` and ``upper``,
+    ``replicates`` and the fit's ``k``, ``silhouette``, ``iterations`` and
+    ``converged``; then ``stability`` rows, one per number of types checked,
+    with ``k``, ``replicates``, ``degenerate``, ``mean_adjusted_rand``,
+    ``min_adjusted_rand`` and ``mean_share_agreeing``. The column ``part``
+    tells them apart. No rows with fewer than two distinct sequences.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    k : int
+        The number of types.
+    distance : str
+        ``hamming``, ``dhd`` or ``om``.
+    replicates : int
+        Replicates of the share bootstrap, 0 for none.
+    seed : int
+        Root seed. The fit's restarts draw from it directly.
+    level : float, default 0.95
+        Coverage of the intervals.
+    slice : str, optional
+        Seed the share bootstrap with this slice of ``seed``.
+    stability_replicates : int, default 0
+        Replicates of the stability check.
+    stability_slice : str, default "typology_stability"
+        Stability replicate ``r`` takes the seed of this slice with number ``r``.
+    stability_types : sequence of int
+        The numbers of types whose stability is checked.
+    restarts, max_iterations : int
+        The restarts of each fit and the cap on their iterations.
+    places : int, default 15
+        Decimals of the fixed-point sums of weights.
+    """
+    params: dict[str, Any] = {
+        "k": k,
+        "distance": distance,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "stability_replicates": stability_replicates,
+        "stability_slice": stability_slice,
+        "stability_types": list(stability_types),
+        "restarts": restarts,
+        "max_iterations": max_iterations,
+        "places": places,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("sequence_typology", frame, params)

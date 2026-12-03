@@ -505,3 +505,23 @@ def test_the_negative_control_writes_levels_then_pools_then_contrasts():
     with pytest.raises(epistat.InputError, match="is not a pool"):
         epistat.negative_control(people, value="value", by="group", replicates=0, seed=1,
                                  contrasts={"x": ("ab", "standardised")})
+
+
+def test_the_sequence_typology_writes_types_then_stability():
+    courses = ["aaabbb", "aaaaab", "accccc", "abbbbb", "cccccc"]
+    people = pa.table(
+        {
+            "sequence": [courses[i % 5] for i in range(60)],
+            "exposed": [i % 3 == 0 for i in range(60)],
+            "family": pa.array([i // 2 for i in range(60)], pa.int32()),
+        }
+    )
+    result = pl.DataFrame(
+        epistat.sequence_typology(people, k=3, distance="hamming", replicates=20, seed=1,
+                                  stability_replicates=5)
+    )
+    assert result["part"].to_list() == ["type"] * 3 + ["stability"] * 3
+    assert result.filter(pl.col("part") == "stability")["k"].to_list() == [2, 3, 4]
+    assert result["medoid"].drop_nulls().n_unique() == 3
+    with pytest.raises(epistat.InputError, match="parameter distance"):
+        epistat.sequence_typology(people, k=3, distance="lcs", replicates=0, seed=1)

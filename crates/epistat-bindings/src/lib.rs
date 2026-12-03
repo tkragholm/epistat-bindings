@@ -11,7 +11,7 @@
 //!   [`state_occupation`], [`weights_recomputed`], [`rank_sets`],
 //!   [`concordance`], [`mean_difference`], [`heterogeneity`],
 //!   [`e_value`], [`markov_test`], [`kitagawa`], [`equity`],
-//!   [`within_family`] and [`negative_control`];
+//!   [`within_family`], [`negative_control`] and [`sequence_typology`];
 //! - [`plan`](mod@plan), the calls a specification implies, with their
 //!   parameters;
 //! - [`seed`], the seeds of a study's bootstraps, named by slices of one
@@ -39,6 +39,7 @@ pub mod rank_sets;
 pub mod risk_difference;
 pub mod risk_ratio;
 pub mod seed;
+pub mod sequence_typology;
 pub mod spec;
 pub mod state_occupation;
 pub mod weights_recomputed;

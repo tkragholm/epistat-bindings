@@ -1051,3 +1051,73 @@ negative_control <- function(frame, value, by, replicates, seed,
   if (!is.null(slice)) params$slice <- slice
   estimate("negative_control", frame, params)
 }
+
+#' A typology of sequences of states, with each arm's share of each type
+#'
+#' The people are collapsed to their distinct sequences with summed weights
+#' and fitted into `k` types by k-medoids under `distance` (`"hamming"`,
+#' `"dhd"` for dynamic Hamming or `"om"` for optimal matching, the costs
+#' derived from the weights). The share of an arm in a type is its weight in
+#' the type over its total weight, in percent. The share bootstrap resamples
+#' families with the typology fixed. The stability check gives the families
+#' random weights, refits at each number of types and compares each refit
+#' with the fit under the full weights. `k` is lowered to the number of
+#' distinct sequences, and `stability_types` defaults to `k - 1` (at least
+#' 2), `k` and `k + 1`.
+#'
+#' The frame has one row per person: `sequence` (text, one character per
+#' position), `exposed`, `family` and, optionally, `weight`.
+#'
+#' @inheritParams risk_difference
+#' @param k The number of types.
+#' @param distance `"hamming"`, `"dhd"` or `"om"`.
+#' @param replicates Replicates of the share bootstrap, 0 for none.
+#' @param seed Root seed. The fit's restarts draw from it directly.
+#' @param stability_replicates Replicates of the stability check.
+#' @param stability_slice Stability replicate `r` takes the seed of this
+#'   slice with number `r`.
+#' @param stability_types The numbers of types whose stability is checked.
+#' @param restarts,max_iterations The restarts of each fit and the cap on
+#'   their iterations.
+#' @param places Decimals of the fixed-point sums of weights.
+#' @return A data frame with rows of part `"type"`, one per type, with
+#'   `type`, `medoid`, `weight`, `exposed_weight`, `comparator_weight`,
+#'   `exposed_share`, `comparator_share`, `difference`, `lower`, `upper`,
+#'   `replicates` and the fit's `k`, `silhouette`, `iterations` and
+#'   `converged`; then rows of part `"stability"`, one per number of types
+#'   checked, with `k`, `replicates`, `degenerate`, `mean_adjusted_rand`,
+#'   `min_adjusted_rand` and `mean_share_agreeing`. No rows with fewer than
+#'   two distinct sequences.
+#' @examples
+#' courses <- c("aaabbb", "aaaaab", "accccc", "abbbbb", "cccccc")
+#' people <- data.frame(
+#'   sequence = courses[(0:59) %% 5 + 1],
+#'   exposed = (0:59) %% 3 == 0,
+#'   family = (0:59) %/% 2
+#' )
+#' sequence_typology(people, k = 3, distance = "hamming", replicates = 20,
+#'                   seed = 1, stability_replicates = 5)
+#' @export
+sequence_typology <- function(frame, k, distance, replicates, seed,
+                              level = 0.95, slice = NULL,
+                              stability_replicates = 0L,
+                              stability_slice = "typology_stability",
+                              stability_types = integer(),
+                              restarts = 10L, max_iterations = 25L,
+                              places = 15L) {
+  params <- list(
+    k = as.integer(k),
+    distance = distance,
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    stability_replicates = as.integer(stability_replicates),
+    stability_slice = stability_slice,
+    stability_types = as.list(as.integer(stability_types)),
+    restarts = as.integer(restarts),
+    max_iterations = as.integer(max_iterations),
+    places = as.integer(places)
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("sequence_typology", frame, params)
+}

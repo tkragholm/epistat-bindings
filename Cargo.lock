@@ -328,6 +328,7 @@ dependencies = [
  "epistat-glm",
  "epistat-inference",
  "epistat-rng",
+ "epistat-sequences",
  "epistat-stats",
  "epistat-survival",
  "serde",
@@ -399,6 +400,7 @@ source = "git+https://github.com/tkragholm/epistat?rev=07efbf4561969d36bad4715b1
 dependencies = [
  "epistat-core",
  "epistat-rng",
+ "rayon",
 ]
 
 [[package]]
@@ -416,6 +418,19 @@ version = "0.2.0"
 source = "git+https://github.com/tkragholm/epistat?rev=07efbf4561969d36bad4715b115c1843a83fff4c#07efbf4561969d36bad4715b115c1843a83fff4c"
 dependencies = [
  "epistat-core",
+]
+
+[[package]]
+name = "epistat-sequences"
+version = "0.3.0"
+source = "git+https://github.com/tkragholm/epistat?rev=07efbf4561969d36bad4715b115c1843a83fff4c#07efbf4561969d36bad4715b115c1843a83fff4c"
+dependencies = [
+ "epistat-core",
+ "epistat-optim",
+ "epistat-rng",
+ "epistat-stats",
+ "rayon",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

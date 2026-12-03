@@ -143,6 +143,17 @@ are tables: `shares` maps a level to its share, and `pools` and `contrasts`
 are arrays of tables so their rows keep the order given. The Python and R
 writers of parameters turn a mapping or a named list into an inline table.
 
+`sequence_typology` fits a typology of people's sequences of states and
+gives each arm's share of each type with a family bootstrap of the
+difference, and the stability of the typology under random family weights,
+by epistat's `typology_report`. A sequence is a text of one character per
+position, and the states are the characters that occur, in code point
+order, so a caller need not pass an alphabet. The fit's restarts draw from
+the root seed itself rather than from a slice, as the fit has no
+replicates, and each stability replicate takes its own slice seed. The
+result stacks two parts in one frame, marked by `part`, because both come
+from one fit and a second call would refit it.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame

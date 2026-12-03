@@ -413,3 +413,20 @@ test_that("the negative control writes levels, then pools, then contrasts", {
                                 contrasts = list(x = c("ab", "standardised"))),
                "is not a pool", class = "epistat_input_error")
 })
+
+test_that("the sequence typology writes types, then stability", {
+  courses <- c("aaabbb", "aaaaab", "accccc", "abbbbb", "cccccc")
+  people <- data.frame(
+    sequence = courses[(0:59) %% 5 + 1],
+    exposed = (0:59) %% 3 == 0,
+    family = (0:59) %/% 2
+  )
+  result <- sequence_typology(people, k = 3, distance = "hamming",
+                              replicates = 20, seed = 1,
+                              stability_replicates = 5)
+  expect_equal(result$part, c(rep("type", 3), rep("stability", 3)))
+  expect_equal(result$k[result$part == "stability"], c(2, 3, 4))
+  expect_error(sequence_typology(people, k = 3, distance = "lcs",
+                                 replicates = 0, seed = 1),
+               "parameter distance", class = "epistat_input_error")
+})

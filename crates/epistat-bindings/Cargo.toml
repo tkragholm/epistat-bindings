@@ -14,6 +14,7 @@ epistat-epi.workspace = true
 epistat-glm.workspace = true
 epistat-inference.workspace = true
 epistat-rng.workspace = true
+epistat-sequences.workspace = true
 epistat-stats.workspace = true
 epistat-survival.workspace = true
 arrow-array.workspace = true
