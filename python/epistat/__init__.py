@@ -32,6 +32,7 @@ __all__ = [
     "UnsupportedError",
     "concordance",
     "e_value",
+    "equity",
     "estimate",
     "heterogeneity",
     "kitagawa",
@@ -408,6 +409,100 @@ def mean_difference(
     if slice is not None:
         params["slice"] = slice
     return estimate("mean_difference", frame, params)
+
+
+def equity(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    replicates: int,
+    seed: int,
+    axis: str,
+    mix: str,
+    min_level_exposed: int,
+    min_group_exposed: int,
+    reference: str | None = None,
+    cause: int = 1,
+    level: float = 0.95,
+    stratum: Sequence[str] = (),
+    slice: str | None = None,
+) -> ArrowFrame:
+    """The effect at each level of an axis, at its own and at a reference level's mix of groups.
+
+    For each level of ``axis`` the comparators are weighted to the level's
+    exposed within each stratum, and the weighted Aalen-Johansen incidences
+    of ``cause`` give the risk difference and ratio at each age. Within the
+    groups of ``mix`` the same estimator gives the group differences, and
+    with the shares of the level's exposed in each group the effect at the
+    level's own mix and at the reference level's. The gap to the reference
+    splits into a case-mix part and a part within groups. A level with fewer
+    than ``min_level_exposed`` exposed or comparators has its own difference
+    and ratio only, and a group with fewer than ``min_group_exposed`` exposed
+    in a standardised level is pooled. Every estimate comes from one shared
+    draw of fractional random cluster weights over ``family``.
+
+    The share of people in a status at one age is the same call on a frame
+    with that age as ``time`` and ``event`` 1 where the status holds.
+
+    The frame has one row per person: ``time``, ``event`` (0 censored),
+    ``exposed``, ``family``, the ``axis`` and ``mix`` columns (a null is no
+    level or group) and the ``stratum`` columns.
+
+    The result has one row per level and age, the reference first: the
+    level, the reference, the age, the status of the standardisation, the
+    counts, the arm incidences ``exposed`` and ``comparator``,
+    ``mix_groups``, and each estimate with ``_lower`` and ``_upper``:
+    ``difference``, ``risk_ratio``, ``own_mix_difference``,
+    ``standardised_difference``, ``standardised_risk_ratio``, ``gap``,
+    ``case_mix``, ``within_group``, ``case_mix_share``,
+    ``ratio_to_reference`` and ``standardised_ratio_to_reference``; then
+    ``replicates``.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float
+        The ages the incidences are read at.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draw.
+    axis : str
+        The column of the levels.
+    mix : str
+        The column of the groups.
+    min_level_exposed, min_group_exposed : int
+        The thresholds of standardisation and pooling.
+    reference : str, optional
+        The reference level; the first level with an exposed person when
+        absent.
+    cause : int, default 1
+        The cause whose incidence is estimated.
+    level : float, default 0.95
+        Coverage of the intervals.
+    stratum : sequence of str
+        The columns of the strata the comparators are weighted within.
+    slice : str, optional
+        Seed the draw with this slice of ``seed``.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "axis": axis,
+        "mix": mix,
+        "min_level_exposed": min_level_exposed,
+        "min_group_exposed": min_group_exposed,
+        "stratum": list(stratum),
+    }
+    if reference is not None:
+        params["reference"] = reference
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("equity", frame, params)
 
 
 def heterogeneity(

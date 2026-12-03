@@ -50,6 +50,8 @@
 //! | `mean_difference` | one per measure of each outcome | `primary:<measure>:all` |
 //! | the same with `margins` | one more, on the first measure | `primary:<measure>:all:margins` |
 //! | `heterogeneity` | one per reporting set of its outcomes | `heterogeneity:<label>:<axis>` |
+//! | `equity` | one per reporting set of the estimand it refines and `by` axis | `equity:<label>:<axis>` |
+//! | the same over a state outcome | one per group of `states`, age and axis, on the status at that age | `equity:<group>:<axis>` |
 //! | `e_value` | one per reporting set of the estimand it refines, on the result of its `risk_ratio` call | none |
 //! | `school_absence` | `mean_difference` calls: one for the whole frame and one per `by` axis, then two per completion age and one per band of each | `absence:grades_<first>_<last>:<axis>`, `absence:<sample>:<age>:overall`, `absence:<sample>:<age>:<band>` |
 //!
@@ -77,8 +79,9 @@ use serde::Serialize;
 
 use crate::error::Result;
 use crate::spec::{
-    AlsoReport, Concordance, Estimand, Heterogeneity, MeanDifference, Of, Outcome, OutcomeKind,
-    RankSets, ReportingSets, RiskDifference, Scale, SchoolAbsence, Spec, WeightsRecomputed,
+    AlsoReport, Concordance, Equity, Estimand, Heterogeneity, MeanDifference, Of, Outcome,
+    OutcomeKind, RankSets, ReportingSets, RiskDifference, Scale, SchoolAbsence, Spec,
+    WeightsRecomputed,
 };
 
 /// One call of a plan.
@@ -152,17 +155,7 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
             Estimand::Heterogeneity(e) => heterogeneity(&spec, name, e, &mut calls),
             Estimand::EValue(e) => e_value(&spec, name, e, &mut calls),
             Estimand::SchoolAbsence(e) => school_absence(&spec, name, e, &mut calls),
-            Estimand::Equity(_) => calls.push(not_run(
-                name,
-                "equity".into(),
-                Some(
-                    "this version has no call of kind equity: it needs a case-mix \
-                     decomposition of a curve in epistat, the effect at each level at its own \
-                     and at a reference mix of groups with the gap split into a case-mix part \
-                     and a part within groups, under one shared draw"
-                        .into(),
-                ),
-            )),
+            Estimand::Equity(e) => equity(&spec, name, e, &mut calls),
             other => calls.push(not_run(name, kind_name(other), None)),
         }
     }
@@ -724,6 +717,92 @@ fn heterogeneity(spec: &Spec, name: &str, e: &Heterogeneity, calls: &mut Vec<Cal
             note: None,
             reads: None,
         });
+    }
+}
+
+fn equity(spec: &Spec, name: &str, e: &Equity, calls: &mut Vec<Call>) {
+    let params = |axis: &String, ages: &[f64], slice: String| {
+        let mut params = toml::Table::new();
+        params.insert("ages".into(), values(ages));
+        params.insert("cause".into(), toml::Value::Integer(1));
+        params.extend(inference(spec, e.replicates));
+        params.insert("slice".into(), toml::Value::String(slice));
+        params.insert("axis".into(), toml::Value::String(axis.clone()));
+        if let Some(reference) = e.reference.get(axis) {
+            params.insert("reference".into(), toml::Value::String(reference.clone()));
+        }
+        params.insert("mix".into(), toml::Value::String(e.mix.clone()));
+        params.insert(
+            "min_level_exposed".into(),
+            toml::Value::Integer(i64::from(e.min_level_exposed)),
+        );
+        params.insert(
+            "min_group_exposed".into(),
+            toml::Value::Integer(i64::from(e.min_group_exposed)),
+        );
+        params.insert("stratum".into(), values(&spec.comparison.keys));
+        params
+    };
+    let columns = |axis: &String| {
+        let mut columns: Vec<String> = ["time", "event", "exposed", "family"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain([axis.clone(), e.mix.clone()])
+            .collect();
+        columns.extend(
+            spec.comparison
+                .keys
+                .iter()
+                .filter(|key| *key != axis)
+                .cloned(),
+        );
+        columns
+    };
+    for set in sets_of(spec, &e.of, &[]) {
+        for axis in &e.by {
+            calls.push(Call {
+                estimand: name.to_owned(),
+                kind: "equity".into(),
+                outcome: Some(set.outcome.clone()),
+                label: Some(set.label.clone()),
+                reporting_age: set.reporting_age,
+                axis: Some(axis.clone()),
+                columns: columns(axis),
+                params: Some(params(
+                    axis,
+                    &set.ages,
+                    format!("equity:{}:{axis}", set.label),
+                )),
+                runs: true,
+                note: None,
+                reads: None,
+            });
+        }
+    }
+    for outcome in &e.outcomes {
+        for (group, states) in &e.states {
+            for &age in &e.ages {
+                for axis in &e.by {
+                    calls.push(Call {
+                        estimand: name.to_owned(),
+                        kind: "equity".into(),
+                        outcome: Some(outcome.clone()),
+                        label: Some(format!("{group}_at_{age}")),
+                        reporting_age: None,
+                        axis: Some(axis.clone()),
+                        columns: columns(axis),
+                        params: Some(params(axis, &[age], format!("equity:{group}:{axis}"))),
+                        runs: true,
+                        note: Some(format!(
+                            "one row per person observed at age {age}: time is {age}, event 1 \
+                             where the person is in one of {} and 0 otherwise",
+                            states.join(", ")
+                        )),
+                        reads: None,
+                    });
+                }
+            }
+        }
     }
 }
 

@@ -435,3 +435,30 @@ def test_the_kitagawa_parts_add_to_the_gap():
     assert result["unmatched_levels"].to_list() == [1, 1]
     with pytest.raises(epistat.InputError, match="cancellation"):
         epistat.kitagawa(people, value="value", by="school", replicates=0, seed=1, cancellation=-1)
+
+
+def equity_people() -> pa.Table:
+    n = 120
+    return pa.table(
+        {
+            "time": [1.0 + (i * 7 % 11) * 0.5 - (0.6 if i % 3 == 0 else 0.0) for i in range(n)],
+            "event": pa.array([int(i % 4 != 1) for i in range(n)], pa.int32()),
+            "exposed": [i % 3 == 0 for i in range(n)],
+            "family": pa.array([i // 2 for i in range(n)], pa.int32()),
+            "region": ["east" if i < n // 2 else "west" for i in range(n)],
+            "condition": [("heart", "lung")[i % 2] if i % 3 == 0 else None for i in range(n)],
+        }
+    )
+
+
+def test_the_equity_puts_the_reference_first():
+    result = pl.DataFrame(
+        epistat.equity(equity_people(), ages=[4.0], replicates=20, seed=1, axis="region",
+                       mix="condition", min_level_exposed=5, min_group_exposed=2, reference="west")
+    )
+    assert result["level"].to_list() == ["west", "east"]
+    assert result["status"].to_list() == ["reference", "standardised"]
+    assert result["gap"][0] is None
+    with pytest.raises(epistat.InputError, match="also the axis"):
+        epistat.equity(equity_people(), ages=[4.0], replicates=0, seed=1, axis="region",
+                       mix="region", min_level_exposed=5, min_group_exposed=2)

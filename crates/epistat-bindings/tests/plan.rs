@@ -132,10 +132,46 @@ fn a_kind_without_a_call_is_listed_with_a_note() {
     assert_eq!(markov.len(), 1);
     assert!(!markov[0].runs && markov[0].params.is_none());
     assert!(markov[0].note.as_deref().unwrap().contains("markov_test"));
+}
+
+#[test]
+fn an_equity_is_a_call_per_set_and_axis_and_per_status_age_and_axis() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let gradient = calls_of(&calls, "gradient");
-    assert_eq!(gradient.len(), 1);
-    assert!(!gradient[0].runs);
-    assert!(gradient[0].note.as_deref().unwrap().contains("case-mix"));
+    let slices: Vec<_> = gradient
+        .iter()
+        .map(|c| c.params.as_ref().unwrap()["slice"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        slices,
+        [
+            "equity:school_completion:region",
+            "equity:school_completion:income_band",
+            "equity:first_idle_year:region",
+            "equity:first_idle_year:income_band",
+            "equity:idle_any:region",
+            "equity:idle_any:income_band",
+        ]
+    );
+    let first = gradient[0].params.as_ref().unwrap();
+    assert_eq!(first["reference"].as_str(), Some("north"));
+    assert!(
+        gradient[1]
+            .params
+            .as_ref()
+            .unwrap()
+            .get("reference")
+            .is_none()
+    );
+    assert!(gradient[0].columns.contains(&"condition_marker".to_owned()));
+    let status = gradient[4].params.as_ref().unwrap();
+    assert_eq!(status["ages"].as_array().unwrap().len(), 1);
+    assert!(gradient[4].note.as_deref().unwrap().contains("idle"));
+    for call in gradient {
+        assert!(call.runs);
+        epistat_bindings::equity::Params::from_toml(&call.params_toml().unwrap())
+            .expect("the planned parameters are the call's");
+    }
 }
 
 #[test]

@@ -10,7 +10,7 @@
 //!   frame in and one frame out: [`risk_difference`], [`risk_ratio`],
 //!   [`state_occupation`], [`weights_recomputed`], [`rank_sets`],
 //!   [`concordance`], [`mean_difference`], [`heterogeneity`],
-//!   [`e_value`], [`markov_test`] and [`kitagawa`];
+//!   [`e_value`], [`markov_test`], [`kitagawa`] and [`equity`];
 //! - [`plan`](mod@plan), the calls a specification implies, with their
 //!   parameters;
 //! - [`seed`], the seeds of a study's bootstraps, named by slices of one
@@ -25,6 +25,7 @@ pub mod c_data;
 pub mod call;
 pub mod concordance;
 pub mod e_value;
+pub mod equity;
 pub mod error;
 pub mod frame;
 pub mod heterogeneity;

@@ -112,6 +112,17 @@ same draws. Only the families of rows that enter a total are drawn: a family
 whose outcomes are all missing adds nothing to a replicate except a smaller
 share for the others, which would widen the interval without information.
 
+`equity` gives the effect at each level of an axis at its own mix of
+groups and at a reference level's, with the gap to the reference split into
+a case-mix part and a part within groups, from epistat's
+`aalen_johansen::case_mix` under one shared draw. The comparators are
+weighted to each level's exposed within the strata of the comparison keys,
+so the frame's weight is not read. The share in a status at one age is the
+same call on a frame whose time is that age, which the plan describes in
+the call's note. A reference that is not a level of the frame gives no rows
+rather than an error, because a reporting set may lack a level that the
+whole cohort has.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame
@@ -216,10 +227,7 @@ as `e_value` reads the ratio bands, names that call's slice in `reads`. Loading 
 the outcome it reads, the reporting age to which its cohorts are observed
 in full, the subgroup axis of a call per axis, and the columns its frame
 must have, and the caller builds the frame. An estimand of a kind the core
-does not run yet is listed with `runs = false` and a note. `equity` is one:
-it needs a case-mix decomposition in epistat, the effect at each level at its
-own mix of groups and at a reference level's with the gap split into a
-case-mix part and a part within the groups, on one shared draw.
+does not run yet is listed with `runs = false` and a note.
 
 Every bootstrap draws from the one root seed through a slice, a short text
 naming the analysis, such as `primary:<outcome>` or

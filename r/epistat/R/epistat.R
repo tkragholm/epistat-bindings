@@ -187,6 +187,80 @@ mean_difference <- function(frame, values, ages = numeric(), replicates,
   estimate("mean_difference", frame, params)
 }
 
+#' The effect at each level of an axis, at its own and a reference mix
+#'
+#' For each level of `axis` the comparators are weighted to the level's
+#' exposed within each stratum, and the weighted Aalen-Johansen incidences
+#' of `cause` give the risk difference and ratio at each age. Within the
+#' groups of `mix` the same estimator gives the group differences, and with
+#' the shares of the level's exposed in each group the effect at the
+#' level's own mix and at the reference level's. The gap to the reference
+#' splits into a case-mix part and a part within groups. A level with fewer
+#' than `min_level_exposed` exposed or comparators has its own difference
+#' and ratio only, and a group with fewer than `min_group_exposed` exposed
+#' in a standardised level is pooled. Every estimate comes from one shared
+#' draw of fractional random cluster weights over `family`.
+#'
+#' The share of people in a status at one age is the same call on a frame
+#' with that age as `time` and `event` 1 where the status holds.
+#'
+#' The frame has one row per person: `time`, `event` (0 censored),
+#' `exposed`, `family`, the `axis` and `mix` columns (`NA` is no level or
+#' group) and the `stratum` columns.
+#'
+#' @inheritParams risk_difference
+#' @param axis The column of the levels.
+#' @param mix The column of the groups.
+#' @param min_level_exposed,min_group_exposed The thresholds of
+#'   standardisation and pooling.
+#' @param reference The reference level; the first level with an exposed
+#'   person when `NULL`.
+#' @param stratum The columns of the strata the comparators are weighted
+#'   within.
+#' @return A data frame with one row per level and age, the reference
+#'   first: `level`, `reference`, `age`, `status` (`"reference"`,
+#'   `"standardised"`, `"level_too_small"` or `"reference_too_small"`), the
+#'   counts, the arm incidences `exposed` and `comparator`, `mix_groups`,
+#'   and each estimate with `_lower` and `_upper`: `difference`,
+#'   `risk_ratio`, `own_mix_difference`, `standardised_difference`,
+#'   `standardised_risk_ratio`, `gap`, `case_mix`, `within_group`,
+#'   `case_mix_share`, `ratio_to_reference` and
+#'   `standardised_ratio_to_reference`; then `replicates`.
+#' @examples
+#' set.seed(1)
+#' n <- 120
+#' people <- data.frame(
+#'   time = runif(n, 1, 6),
+#'   event = rbinom(n, 1, 0.7),
+#'   exposed = rep(c(TRUE, FALSE, FALSE), n / 3),
+#'   family = seq_len(n) - 1L,
+#'   region = rep(c("east", "west"), each = n / 2),
+#'   condition = rep(c("heart", "lung"), n / 2)
+#' )
+#' equity(people, ages = 4, replicates = 20, seed = 1, axis = "region",
+#'        mix = "condition", min_level_exposed = 5, min_group_exposed = 2)
+#' @export
+equity <- function(frame, ages, replicates, seed, axis, mix,
+                   min_level_exposed, min_group_exposed, reference = NULL,
+                   cause = 1L, level = 0.95, stratum = character(),
+                   slice = NULL) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    cause = as.integer(cause),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    axis = axis,
+    mix = mix,
+    min_level_exposed = as.integer(min_level_exposed),
+    min_group_exposed = as.integer(min_group_exposed),
+    stratum = as.list(as.character(stratum))
+  )
+  if (!is.null(reference)) params$reference <- reference
+  if (!is.null(slice)) params$slice <- slice
+  estimate("equity", frame, params)
+}
+
 #' Whether the effect differs between two levels of an axis
 #'
 #' The difference of two levels' risk differences, low minus high, and the

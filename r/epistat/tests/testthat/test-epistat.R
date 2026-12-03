@@ -350,3 +350,25 @@ test_that("the Kitagawa parts add to the gap", {
                         replicates = 0, seed = 1, cancellation = -1),
                "cancellation", class = "epistat_input_error")
 })
+
+test_that("the equity puts the reference first", {
+  i <- 0:119
+  people <- data.frame(
+    time = 1 + (i * 7 %% 11) * 0.5 - ifelse(i %% 3 == 0, 0.6, 0),
+    event = as.integer(i %% 4 != 1),
+    exposed = i %% 3 == 0,
+    family = i %/% 2L,
+    region = ifelse(i < 60, "east", "west"),
+    condition = ifelse(i %% 3 == 0, c("heart", "lung")[i %% 2 + 1], NA)
+  )
+  result <- equity(people, ages = 4, replicates = 20, seed = 1,
+                   axis = "region", mix = "condition", min_level_exposed = 5,
+                   min_group_exposed = 2, reference = "west")
+  expect_equal(result$level, c("west", "east"))
+  expect_equal(result$status, c("reference", "standardised"))
+  expect_true(is.na(result$gap[1]))
+  expect_error(equity(people, ages = 4, replicates = 0, seed = 1,
+                      axis = "region", mix = "region", min_level_exposed = 5,
+                      min_group_exposed = 2),
+               "also the axis", class = "epistat_input_error")
+})
