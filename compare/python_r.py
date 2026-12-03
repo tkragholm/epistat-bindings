@@ -1,0 +1,95 @@
+"""Python and R on the same frames: every result column compared bit for bit.
+
+Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
+from Python and, through ``run_r.R``, from R, and compares every value of
+every column, nulls included. Inputs reach R and results come back as Arrow
+IPC streams, so no number passes through text.
+
+    python compare/python_r.py [OUT_DIR]
+
+R must find the installed ``epistat`` and ``nanoarrow`` packages, for
+example through ``R_LIBS``.
+"""
+
+from __future__ import annotations
+
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pyarrow as pa
+
+import epistat
+
+sys.path.insert(0, str(Path(__file__).parent))
+import data  # noqa: E402
+
+
+def bits(value: float | None) -> bytes | None:
+    return None if value is None else struct.pack("<d", value)
+
+
+def same(a: pa.Table, b: pa.Table) -> list[str]:
+    """The columns in which the two results differ."""
+    differ = []
+    if a.column_names != b.column_names or a.num_rows != b.num_rows:
+        return [f"shape {a.column_names} {a.num_rows} against {b.column_names} {b.num_rows}"]
+    for name in a.column_names:
+        x, y = a.column(name).to_pylist(), b.column(name).to_pylist()
+        if name in ("axis", "level"):
+            ok = x == y
+        elif name == "draws":
+            ok = all(
+                (u is None and v is None)
+                or (u is not None and v is not None and [bits(t) for t in u] == [bits(t) for t in v])
+                for u, v in zip(x, y, strict=True)
+            )
+        else:
+            ok = [bits(v) for v in x] == [bits(v) for v in y]
+        if not ok:
+            differ.append(name)
+    return differ
+
+
+def main(out: Path) -> int:
+    data.main(out)
+    names = list(data.DATASETS)
+    for name in names:
+        frame = data.read(out / f"{name}.arrows")
+        p = data.read(out / f"{name}.params.arrows").to_pylist()[0]
+        start = time.perf_counter()
+        result = epistat.risk_difference(
+            frame,
+            ages=p["ages"],
+            replicates=p["replicates"],
+            seed=int(p["seed"]),
+            cause=p["cause"],
+            level=p["level"],
+            by=p["by"],
+            draws=True,
+        )
+        print(f"{name}: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.python.arrows")
+    subprocess.run(["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names], check=True)
+    failed = 0
+    print(f"{'dataset':<15}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
+    for name in names:
+        py = data.read(out / f"{name}.python.arrows")
+        r = data.read(out / f"{name}.r.arrows")
+        # R returns the list column as list<double> under its own field name.
+        r = r.cast(py.schema) if r.schema != py.schema else r
+        differ = same(py, r)
+        failed += bool(differ)
+        rows_in = data.read(out / f"{name}.arrows").num_rows
+        defined = py.num_rows - py.column("estimate").null_count
+        verdict = "identical" if not differ else "differ in " + ", ".join(differ)
+        print(f"{name:<15}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+    return failed
+
+
+if __name__ == "__main__":
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp())
+    sys.exit(main(target))
