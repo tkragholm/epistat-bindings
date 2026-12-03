@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/epistat-bindings"]
+# The R package's crate is a workspace of its own, built by R CMD INSTALL.
+exclude = ["r"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+authors = ["Tobias Kragholm"]
+publish = false
+
+[workspace.dependencies]
+# epistat from its repository until the methods used here are published;
+# with a release the git source goes and the versions stay.
+epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", rev = "d540fe1e54f66bea62c12763285a43710253a528" }
+epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "d540fe1e54f66bea62c12763285a43710253a528", default-features = false }
+epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "d540fe1e54f66bea62c12763285a43710253a528", default-features = false }
+arrow-array = { version = "60", default-features = false, features = ["ffi"] }
+arrow-buffer = { version = "60", default-features = false }
+arrow-schema = { version = "60", default-features = false }
+arrow-select = { version = "60", default-features = false }
+serde = { version = "1.0.200", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1.20"
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_precision_loss = "allow"
+doc_markdown = "allow"
+too_many_lines = "allow"
+allow_attributes = "warn"

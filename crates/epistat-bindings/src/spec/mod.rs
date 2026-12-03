@@ -1,0 +1,571 @@
+//! The study specification: what a study declares, read from TOML into typed
+//! values and checked before anything runs.
+//!
+//! [`read`] parses a specification, checks every table and every reference
+//! between tables, and checks each arm by applying its changes and reading the
+//! result as a specification of its own. An error names the dotted path of the
+//! key it is about, such as `exposure.window.start_age`.
+//!
+//! # Versions
+//!
+//! `[spec] version` is `"MAJOR"` or `"MAJOR.MINOR"`. A minor version adds keys
+//! and a major version may remove or change them. This reader reads major
+//! version 0 up to minor version [`MINOR`], and refuses a file written for a
+//! later minor version rather than ignoring keys it does not know.
+
+mod estimands;
+mod outcomes;
+mod schema;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize, Serializer};
+
+pub use estimands::{
+    Absorbing, AlsoReport, Concordance, CumulativeIncidenceEstimator, Distance, Estimand, Margin,
+    MarkovTest, MeanDifference, NegativeControl, NegativeControlMeasure, Of, RankSets,
+    RiskDifference, Scale, SchoolAbsence, SequenceTypology, StateOccupation,
+    StateOccupationEstimator, WeightsRecomputed,
+};
+pub use outcomes::{
+    Allocation, Builder, BuilderOptions, EnrolmentReference, IncomeOptions, Outcome, OutcomeKind,
+    PreparatoryProgrammes, Residual, Role, Socio13Options, StudentCode,
+};
+pub use schema::{
+    AgeRange, AgeRule, Arm, ArmEstimands, Axis, Caliper, Cluster, ComparatorEligibility,
+    Comparison, ComparisonEstimand, Confirmation, ConfirmationRule, ContactTypes, Currency, Design,
+    DiagnosisPosition, Disclosure, Eligibility, EntryYears, ExitReason, Exposure, Host, Index,
+    Inference, InferenceMethod, IntervalRule, LastYear, Lookback, Marker, MarkerKind, Phenotype,
+    Population, ReportingSets, Source, StartAge, Study, Time, Units, Window, WindowGroup,
+    YearRange,
+};
+
+use crate::error::{Error, Result};
+use schema::RawArm;
+
+/// The major version this reader reads.
+pub const MAJOR: u32 = 0;
+/// The last minor version of [`MAJOR`] this reader knows.
+pub const MINOR: u32 = 0;
+
+/// The version a specification declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version {
+    pub major: u32,
+    pub minor: Option<u32>,
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.minor {
+            Some(minor) => write!(f, "{}.{minor}", self.major),
+            None => write!(f, "{}", self.major),
+        }
+    }
+}
+
+impl Serialize for Version {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// A study specification, checked.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Spec {
+    pub version: Version,
+    pub study: Study,
+    pub units: Units,
+    pub population: Population,
+    pub exposure: Exposure,
+    pub markers: BTreeMap<String, Marker>,
+    pub comparison: Comparison,
+    pub time: Time,
+    pub outcomes: BTreeMap<String, Outcome>,
+    pub estimands: BTreeMap<String, Estimand>,
+    pub inference: Inference,
+    pub disclosure: Disclosure,
+    pub arms: BTreeMap<String, Arm>,
+    /// The arm this specification is, after its changes were applied.
+    pub arm: Option<String>,
+    #[serde(skip)]
+    source: toml::Table,
+}
+
+/// The tables of a specification file, before the outcomes and estimands are
+/// read by their builder and kind.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    #[serde(rename = "spec")]
+    _spec: SpecTable,
+    study: Study,
+    units: Units,
+    population: Population,
+    exposure: Exposure,
+    #[serde(default)]
+    markers: BTreeMap<String, Marker>,
+    comparison: Comparison,
+    time: Time,
+    outcomes: BTreeMap<String, toml::Table>,
+    estimands: BTreeMap<String, toml::Table>,
+    inference: Inference,
+    disclosure: Disclosure,
+    #[serde(default)]
+    arms: BTreeMap<String, RawArm>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpecTable {
+    // Read and checked by `version` before the document.
+    #[serde(rename = "version")]
+    _version: String,
+}
+
+/// Reads and checks a specification from its TOML text.
+///
+/// # Errors
+///
+/// [`Kind::Spec`](crate::error::Kind::Spec) naming the key, for TOML that does
+/// not parse, a version this reader does not read, an unknown key, a value
+/// outside its vocabulary or domain, a reference to an outcome, estimand or
+/// marker that does not exist, and an arm whose changes do not give a valid
+/// specification. [`Kind::Unsupported`](crate::error::Kind::Unsupported) for
+/// an estimand kind that v0 names without specifying.
+pub fn read(text: &str) -> Result<Spec> {
+    let table: toml::Table = toml::from_str(text)
+        .map_err(|error| Error::spec("", format!("not valid TOML: {error}")))?;
+    from_table(table, true)
+}
+
+impl Spec {
+    /// The specification of arm `name`: this one with the arm's keys changed,
+    /// checked as a specification of its own. It has no arms.
+    ///
+    /// # Errors
+    ///
+    /// [`Kind::Spec`](crate::error::Kind::Spec) when there is no such arm.
+    pub fn arm(&self, name: &str) -> Result<Self> {
+        let Some(arm) = self.arms.get(name) else {
+            return Err(Error::spec(
+                "arms",
+                format!(
+                    "there is no arm \"{name}\"; the arms are {}",
+                    names(&self.arms)
+                ),
+            ));
+        };
+        let table = apply(&self.source, name, &arm.set)?;
+        let mut spec = from_table(table, false)?;
+        spec.arm = Some(name.to_owned());
+        Ok(spec)
+    }
+
+    /// The specification as JSON, for the Python and R layers.
+    #[must_use]
+    #[expect(clippy::missing_panics_doc, reason = "plain data always serialises")]
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("a specification is plain data")
+    }
+}
+
+fn names<T>(map: &BTreeMap<String, T>) -> String {
+    map.keys()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Reads a parsed specification. The arms are read and checked when
+/// `with_arms`, and dropped otherwise, which is how an arm's own
+/// specification is read.
+fn from_table(mut table: toml::Table, with_arms: bool) -> Result<Spec> {
+    let version = version(&table)?;
+    if !with_arms {
+        table.remove("arms");
+    }
+    let document: Document = typed(toml::Value::Table(table.clone()), "")?;
+    let outcomes = document
+        .outcomes
+        .into_iter()
+        .map(|(name, t)| {
+            let path = format!("outcomes.{name}");
+            outcomes::read(t, &path).map(|outcome| (name, outcome))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let estimands = document
+        .estimands
+        .into_iter()
+        .map(|(name, t)| {
+            let path = format!("estimands.{name}");
+            estimands::read(t, &path).map(|estimand| (name, estimand))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let arms = document
+        .arms
+        .into_iter()
+        .map(|(name, raw)| {
+            let arm = Arm {
+                purpose: raw.purpose,
+                set: raw.set.into_iter().collect(),
+                estimands: raw.estimands,
+            };
+            (name, arm)
+        })
+        .collect();
+    let spec = Spec {
+        version,
+        study: document.study,
+        units: document.units,
+        population: document.population,
+        exposure: document.exposure,
+        markers: document.markers,
+        comparison: document.comparison,
+        time: document.time,
+        outcomes,
+        estimands,
+        inference: document.inference,
+        disclosure: document.disclosure,
+        arms,
+        arm: None,
+        source: table,
+    };
+    check(&spec)?;
+    Ok(spec)
+}
+
+/// The version of `[spec]`, checked against what this reader reads.
+fn version(table: &toml::Table) -> Result<Version> {
+    let path = "spec.version";
+    let Some(value) = table.get("spec").and_then(|spec| spec.get("version")) else {
+        return Err(Error::spec(
+            path,
+            "missing; a specification declares its version",
+        ));
+    };
+    let Some(text) = value.as_str() else {
+        return Err(Error::spec(path, "expected a string such as \"0\""));
+    };
+    let malformed = || Error::spec(path, format!("\"{text}\" is not MAJOR or MAJOR.MINOR"));
+    let (major, minor) = match text.split_once('.') {
+        Some((major, minor)) => (major, Some(minor)),
+        None => (text, None),
+    };
+    let major: u32 = major.parse().map_err(|_| malformed())?;
+    let minor: Option<u32> = minor
+        .map(|minor| minor.parse().map_err(|_| malformed()))
+        .transpose()?;
+    let version = Version { major, minor };
+    if major != MAJOR || minor.unwrap_or(0) > MINOR {
+        return Err(Error::spec(
+            path,
+            format!(
+                "version {version} is not read by this reader, which reads major version \
+                 {MAJOR} up to minor version {MINOR}"
+            ),
+        ));
+    }
+    Ok(version)
+}
+
+/// `value` as a `T`, with an error naming the key under `path`.
+pub(crate) fn typed<T: DeserializeOwned>(value: toml::Value, path: &str) -> Result<T> {
+    serde_path_to_error::deserialize(value).map_err(|error| {
+        let inner = error.path().to_string();
+        let here = if inner == "." { String::new() } else { inner };
+        let full = match (path.is_empty(), here.is_empty()) {
+            (true, _) => here,
+            (false, true) => path.to_owned(),
+            (false, false) => format!("{path}.{here}"),
+        };
+        Error::spec(&full, error.into_inner().message())
+    })
+}
+
+/// The path of `key` under `path`.
+pub(crate) fn at(path: &str, key: &str) -> String {
+    if path.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{path}.{key}")
+    }
+}
+
+/// The checks that span keys or tables.
+fn check(spec: &Spec) -> Result<()> {
+    check_population(&spec.population)?;
+    check_exposure(&spec.exposure)?;
+    check_markers(&spec.markers)?;
+    check_comparison(&spec.comparison)?;
+    let time = &spec.time;
+    if time.start >= time.end {
+        return Err(Error::spec(
+            "time.end",
+            format!("{} is not after time.start, {}", time.end, time.start),
+        ));
+    }
+    if let Some(reason) = time.competing.iter().find(|r| time.censoring.contains(r)) {
+        return Err(Error::spec(
+            "time.censoring",
+            format!("{} is also a competing event", serde_json::json!(reason)),
+        ));
+    }
+    for (name, outcome) in &spec.outcomes {
+        outcomes::check(outcome, &format!("outcomes.{name}"), time.start, time.end)?;
+    }
+    estimands::check(&spec.estimands, &spec.outcomes)?;
+    let inference = &spec.inference;
+    epistat_core::Level::confidence(inference.level)
+        .map_err(|error| Error::spec("inference.level", error))?;
+    if inference.replicates == 0 {
+        return Err(Error::spec("inference.replicates", "must be 1 or more"));
+    }
+    if spec.disclosure.hosts.is_empty() {
+        return Err(Error::spec("disclosure.hosts", "names no host"));
+    }
+    if spec.disclosure.min_cell == 0 {
+        return Err(Error::spec("disclosure.min_cell", "must be 1 or more"));
+    }
+    for (name, arm) in &spec.arms {
+        check_arm(spec, name, arm)?;
+    }
+    Ok(())
+}
+
+fn check_population(population: &Population) -> Result<()> {
+    if let LastYear::Year(last) = population.entry_years.last
+        && last < population.entry_years.first
+    {
+        return Err(Error::spec(
+            "population.entry_years",
+            format!(
+                "last {last} is before first {}",
+                population.entry_years.first
+            ),
+        ));
+    }
+    if let Some(ages) = population.age_at_index {
+        estimands::check_ages("population.age_at_index", ages)?;
+    }
+    Ok(())
+}
+
+fn check_exposure(exposure: &Exposure) -> Result<()> {
+    if exposure.diagnosis_positions.is_empty() {
+        return Err(Error::spec(
+            "exposure.diagnosis_positions",
+            "names no position",
+        ));
+    }
+    if let Some(window) = &exposure.window
+        && let StartAge::Age(start) = window.start_age
+        && start >= window.end_age
+    {
+        return Err(Error::spec(
+            "exposure.window.start_age",
+            format!("{start} is not before end_age, {}", window.end_age),
+        ));
+    }
+    if let Some(confirmation) = &exposure.confirmation
+        && confirmation.min_dates == 0
+    {
+        return Err(Error::spec(
+            "exposure.confirmation.min_dates",
+            "must be 1 or more",
+        ));
+    }
+    Ok(())
+}
+
+fn check_markers(markers: &BTreeMap<String, Marker>) -> Result<()> {
+    for (name, marker) in markers {
+        let path = format!("markers.{name}");
+        for (key, codes) in [
+            ("atc_include", &marker.atc_include),
+            ("atc_exclude", &marker.atc_exclude),
+        ] {
+            for (i, code) in codes.iter().enumerate() {
+                if !is_atc_prefix(code) {
+                    return Err(Error::spec(
+                        &format!("{path}.{key}[{i}]"),
+                        format!("\"{code}\" is not an ATC code or the start of one"),
+                    ));
+                }
+            }
+        }
+        if let Some(ages) = marker.ages {
+            estimands::check_ages(&at(&path, "ages"), ages)?;
+        }
+        // Follow `extends` to a marker with its own list, refusing a cycle.
+        let mut seen = vec![name.as_str()];
+        let mut current = marker;
+        while let Some(parent) = &current.extends {
+            let Some(next) = markers.get(parent) else {
+                return Err(Error::spec(
+                    &at(&path, "extends"),
+                    format!("there is no marker \"{parent}\""),
+                ));
+            };
+            if seen.contains(&parent.as_str()) {
+                return Err(Error::spec(
+                    &at(&path, "extends"),
+                    format!("markers extend each other in a cycle through \"{parent}\""),
+                ));
+            }
+            seen.push(parent);
+            current = next;
+        }
+        if current.atc_include.is_empty() {
+            return Err(Error::spec(&at(&path, "atc_include"), "includes no code"));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `code` is an ATC code or a prefix of one: a letter, two digits, two
+/// letters and two digits, cut after any of them.
+fn is_atc_prefix(code: &str) -> bool {
+    const SHAPE: [fn(u8) -> bool; 7] = [
+        |c| c.is_ascii_uppercase(),
+        |c| c.is_ascii_digit(),
+        |c| c.is_ascii_digit(),
+        |c| c.is_ascii_uppercase(),
+        |c| c.is_ascii_uppercase(),
+        |c| c.is_ascii_digit(),
+        |c| c.is_ascii_digit(),
+    ];
+    !code.is_empty()
+        && code.len() <= SHAPE.len()
+        && code.bytes().zip(SHAPE).all(|(c, fits)| fits(c))
+}
+
+fn check_comparison(comparison: &Comparison) -> Result<()> {
+    if comparison.keys.is_empty() {
+        return Err(Error::spec("comparison.keys", "names no key"));
+    }
+    for (i, key) in comparison.keys.iter().enumerate() {
+        if comparison.keys[..i].contains(key) {
+            return Err(Error::spec(
+                &format!("comparison.keys[{i}]"),
+                format!("\"{key}\" is named twice"),
+            ));
+        }
+    }
+    if comparison.design.is_matched() {
+        let Some(ratio) = comparison.ratio else {
+            return Err(Error::spec(
+                "comparison.ratio",
+                "a matched design needs a ratio",
+            ));
+        };
+        if ratio == 0 {
+            return Err(Error::spec("comparison.ratio", "must be 1 or more"));
+        }
+        if comparison.seed.is_none() {
+            return Err(Error::spec(
+                "comparison.seed",
+                "a matched design needs a seed",
+            ));
+        }
+    }
+    if let (Some(ratio), Some(min)) = (comparison.ratio, comparison.min_ratio)
+        && min > ratio
+    {
+        return Err(Error::spec(
+            "comparison.min_ratio",
+            format!("{min} is above the ratio, {ratio}"),
+        ));
+    }
+    if let (Some(ratio), Some(fallbacks)) = (comparison.ratio, &comparison.fallbacks)
+        && !fallbacks
+            .iter()
+            .scan(ratio, |last, &f| {
+                let ok = f < *last && f > 0;
+                *last = f;
+                Some(ok)
+            })
+            .all(|ok| ok)
+    {
+        return Err(Error::spec(
+            "comparison.fallbacks",
+            "each fallback is a smaller ratio than the one before, and at least 1",
+        ));
+    }
+    Ok(())
+}
+
+/// Checks that an arm changes design keys only, names estimands that exist,
+/// and gives a valid specification.
+fn check_arm(spec: &Spec, name: &str, arm: &Arm) -> Result<()> {
+    let path = format!("arms.{name}");
+    if arm.purpose.trim().is_empty() {
+        return Err(Error::spec(&at(&path, "purpose"), "is empty"));
+    }
+    if arm.set.is_empty() {
+        return Err(Error::spec(&at(&path, "set"), "changes no key"));
+    }
+    if let Some(ArmEstimands::Named(names)) = &arm.estimands {
+        if names.is_empty() {
+            return Err(Error::spec(&at(&path, "estimands"), "names no estimand"));
+        }
+        for (i, estimand) in names.iter().enumerate() {
+            if !spec.estimands.contains_key(estimand) {
+                return Err(Error::spec(
+                    &format!("{path}.estimands[{i}]"),
+                    format!("there is no estimand \"{estimand}\""),
+                ));
+            }
+        }
+    }
+    let table = apply(&spec.source, name, &arm.set)?;
+    from_table(table, false).map(|_| ()).map_err(|error| Error {
+        message: format!(
+            "{path}: the arm's specification is not valid: {}",
+            error.message
+        ),
+        ..error
+    })
+}
+
+/// `source` with the keys of arm `name` changed.
+fn apply(
+    source: &toml::Table,
+    name: &str,
+    set: &BTreeMap<String, toml::Value>,
+) -> Result<toml::Table> {
+    let mut table = source.clone();
+    for (key, value) in set {
+        let path = format!("arms.{name}.set.\"{key}\"");
+        let segments: Vec<&str> = key.split('.').collect();
+        if segments.iter().any(|s| s.is_empty()) {
+            return Err(Error::spec(&path, "is not a dotted path"));
+        }
+        if matches!(segments[0], "spec" | "study" | "arms") {
+            return Err(Error::spec(
+                &path,
+                format!("an arm changes the design, not [{}]", segments[0]),
+            ));
+        }
+        let (last, parents) = segments.split_last().expect("a path has a segment");
+        let mut here = &mut table;
+        for (depth, segment) in parents.iter().enumerate() {
+            here = match here.get_mut(*segment) {
+                Some(toml::Value::Table(inner)) => inner,
+                _ => {
+                    return Err(Error::spec(
+                        &path,
+                        format!(
+                            "[{}] is not a table of the specification",
+                            segments[..=depth].join(".")
+                        ),
+                    ));
+                }
+            };
+        }
+        here.insert((*last).to_owned(), value.clone());
+    }
+    Ok(table)
+}
