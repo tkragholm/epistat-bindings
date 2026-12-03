@@ -33,6 +33,20 @@
 //!
 //! From version 0.2 a `rank_sets` must name the column it ranks in `by`;
 //! before, one without it is planned as a call that does not run.
+//!
+//! Version 0.3 adds the keys that let four kinds run:
+//!
+//! - `transitions` and `landmarks` on a `markov_test`;
+//! - `outcomes`, `states`, `measures`, `age`, `mediator`, `mediator_age` and
+//!   `replicates` on a `kitagawa`, which with them names its own values
+//!   rather than refining another estimand with `of`;
+//! - `outcomes`, `states`, `measures`, `ages`, `specifications` and
+//!   `replicates` on a `within_family`, likewise;
+//! - `by`, `values`, `pools`, `contrasts` and `replicates` on a
+//!   `negative_control`.
+//!
+//! An estimand of these kinds without its version 0.3 keys is planned as a
+//! call that does not run.
 
 mod estimands;
 mod outcomes;
@@ -46,9 +60,10 @@ use serde::{Deserialize, Serialize, Serializer};
 
 pub use estimands::{
     Absorbing, AlsoReport, Concordance, CumulativeIncidenceEstimator, Distance, Equity, Estimand,
-    Heterogeneity, Margin, MarkovTest, MeanDifference, NegativeControl, NegativeControlMeasure, Of,
-    RankSets, RiskDifference, Scale, SchoolAbsence, SequenceTypology, StateOccupation,
-    StateOccupationEstimator, Statistic, WeightsRecomputed,
+    Heterogeneity, Kitagawa, Margin, MarkovTest, MeanDifference, NegativeControl,
+    NegativeControlMeasure, Of, RankSets, RiskDifference, STANDARDISED_POOL, Scale, SchoolAbsence,
+    SequenceTypology, Specification, StateOccupation, StateOccupationEstimator, Statistic,
+    WeightsRecomputed, WithinFamily,
 };
 pub use outcomes::{
     Allocation, Builder, BuilderOptions, EnrolmentReference, IncomeOptions, Outcome, OutcomeKind,
@@ -69,7 +84,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 2;
+pub const MINOR: u32 = 3;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,19 +394,45 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         if estimand.contains_key("headline") {
             found.push((at(&path, "headline"), 1));
         }
-        let keys: &[&str] = match estimand.get("kind").and_then(toml::Value::as_str) {
+        let (keys, minor): (&[&str], u32) = match estimand.get("kind").and_then(toml::Value::as_str)
+        {
             Some("heterogeneity" | "equity") => {
                 found.push((at(&path, "kind"), 2));
-                &[]
+                (&[], 2)
             }
-            Some("mean_difference") => &["statistics", "profile_ages", "cumulative"],
-            Some("rank_sets") => &["states", "ages"],
-            Some("school_absence") => &["by", "replicates"],
-            _ => &[],
+            Some("mean_difference") => (&["statistics", "profile_ages", "cumulative"], 2),
+            Some("rank_sets") => (&["states", "ages"], 2),
+            Some("school_absence") => (&["by", "replicates"], 2),
+            Some("markov_test") => (&["transitions", "landmarks"], 3),
+            Some("kitagawa") => (
+                &[
+                    "outcomes",
+                    "states",
+                    "measures",
+                    "age",
+                    "mediator",
+                    "mediator_age",
+                    "replicates",
+                ],
+                3,
+            ),
+            Some("within_family") => (
+                &[
+                    "outcomes",
+                    "states",
+                    "measures",
+                    "ages",
+                    "specifications",
+                    "replicates",
+                ],
+                3,
+            ),
+            Some("negative_control") => (&["by", "values", "pools", "contrasts", "replicates"], 3),
+            _ => (&[], 2),
         };
         for key in keys {
             if estimand.contains_key(*key) {
-                found.push((at(&path, key), 2));
+                found.push((at(&path, key), minor));
             }
         }
     }

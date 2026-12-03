@@ -126,12 +126,89 @@ fn an_arm_plans_the_estimands_it_runs() {
 }
 
 #[test]
-fn a_kind_without_a_call_is_listed_with_a_note() {
+fn a_markov_test_is_a_call_per_outcome_with_its_transitions() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let markov = calls_of(&calls, "markov");
     assert_eq!(markov.len(), 1);
-    assert!(!markov[0].runs && markov[0].params.is_none());
-    assert!(markov[0].note.as_deref().unwrap().contains("markov_test"));
+    assert!(markov[0].runs);
+    assert_eq!(text(markov[0], "slice"), "markov_test|activity");
+    let params =
+        epistat_bindings::markov_test::Params::from_toml(&markov[0].params_toml().unwrap())
+            .unwrap();
+    assert_eq!(params.states, ["studying", "working", "idle"]);
+    assert_eq!(params.transitions[0], ["studying", "working"]);
+    assert_eq!(params.landmarks, [18.0, 20.0]);
+    assert_eq!((params.replicates, params.seed), (49, 99));
+}
+
+#[test]
+fn a_kitagawa_is_a_call_per_value_split_over_the_mediator() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let split = calls_of(&calls, "decomposition");
+    let labels: Vec<_> = split.iter().map(|c| c.label.as_deref().unwrap()).collect();
+    assert_eq!(labels, ["on_benefit", "wage_income"]);
+    assert_eq!(text(split[0], "slice"), "gap_decomposition|on_benefit");
+    assert_eq!(split[1].columns[..2], ["wage_income", "activity"]);
+    let params =
+        epistat_bindings::kitagawa::Params::from_toml(&split[1].params_toml().unwrap()).unwrap();
+    assert_eq!(
+        (params.value.as_str(), params.by.as_str()),
+        ("wage_income", "activity")
+    );
+    assert_eq!(params.replicates, 49);
+    assert!(split[0].note.as_deref().unwrap().contains("at 18"));
+}
+
+#[test]
+fn a_within_family_is_a_call_per_value_age_and_specification() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let fits = calls_of(&calls, "siblings");
+    // Two ages, three values and three specifications.
+    assert_eq!(fits.len(), 18);
+    let last = fits[17];
+    assert_eq!(
+        text(last, "slice"),
+        "sibling_lpm:adjusted_pooled:wage_income:22"
+    );
+    let params =
+        epistat_bindings::within_family::Params::from_toml(&last.params_toml().unwrap()).unwrap();
+    assert_eq!(params.terms, ["exposed", "birth_year"]);
+    assert!(params.pooled);
+    let first = epistat_bindings::within_family::Params::from_toml(&fits[0].params_toml().unwrap())
+        .unwrap();
+    assert_eq!(first.terms, ["exposed"]);
+    assert_eq!(first.value, "school_completion");
+}
+
+#[test]
+fn a_negative_control_is_a_call_per_value_whose_shares_the_caller_adds() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let placebo = calls_of(&calls, "placebo");
+    assert_eq!(placebo.len(), 2);
+    assert_eq!(text(placebo[1], "slice"), "negative_control:missing_mark");
+    let params =
+        epistat_bindings::negative_control::Params::from_toml(&placebo[0].params_toml().unwrap())
+            .unwrap();
+    assert_eq!(params.stratum, ["entry_cohort", "sex", "region"]);
+    let pools: Vec<_> = params.pools.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(pools, ["early", "late"]);
+    assert_eq!(params.contrasts[0].first, "late");
+    assert!(params.shares.is_empty());
+    assert!(placebo[0].note.as_deref().unwrap().contains("`shares`"));
+}
+
+#[test]
+fn a_sequence_typology_is_one_call_and_its_sensitivities_do_not_run() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let types = calls_of(&calls, "sequences");
+    assert_eq!(types.len(), 2);
+    assert!(types[0].runs && !types[1].runs);
+    let params =
+        epistat_bindings::sequence_typology::Params::from_toml(&types[0].params_toml().unwrap())
+            .unwrap();
+    assert_eq!((params.k, params.distance.as_str()), (4, "hamming"));
+    assert_eq!(params.slice.as_deref(), Some("trajectory_types"));
+    assert_eq!((params.replicates, params.stability_replicates), (199, 10));
 }
 
 #[test]

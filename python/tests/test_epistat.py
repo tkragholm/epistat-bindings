@@ -148,7 +148,8 @@ def test_the_plan_lists_each_call_with_its_parameters():
     assert e_value["reads"] == "bands:school_completion"
     assert (params["replicates"], params["seed"], params["level"]) == (199, 99, 0.9)
     assert params["slice"] == "primary:school_completion"
-    assert not [c for c in calls if c["estimand"] == "markov"][0]["runs"]
+    typology = [c for c in calls if c["estimand"] == "sequences"]
+    assert [c["runs"] for c in typology] == [True, False]
     arm = epistat.plan(EXAMPLE, arm="inpatient_only")
     assert {c["estimand"] for c in arm} == {"main_risk", "occupancy"}
     with pytest.raises(epistat.SpecError, match="no arm"):

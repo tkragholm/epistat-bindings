@@ -54,6 +54,11 @@
 //! | the same over a state outcome | one per group of `states`, age and axis, on the status at that age | `equity:<group>:<axis>` |
 //! | `e_value` | one per reporting set of the estimand it refines, on the result of its `risk_ratio` call | none |
 //! | `school_absence` | `mean_difference` calls: one for the whole frame and one per `by` axis, then two per completion age and one per band of each | `absence:grades_<first>_<last>:<axis>`, `absence:<sample>:<age>:overall`, `absence:<sample>:<age>:<band>` |
+//! | `markov_test` | one per outcome | `markov_test|<outcome>`, then `|<from>|<to>|<arm>` per transition and arm |
+//! | `kitagawa` | one per value | `gap_decomposition|<value>` |
+//! | `within_family` | one per value, age and specification | `sibling_lpm:<specification>:<value>:<age>` |
+//! | `negative_control` | one per value | `negative_control:<value>` |
+//! | `sequence_typology` | one | `trajectory_types`, and `typology_stability` with the replicate for the stability check |
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -64,7 +69,17 @@
 //! `rank_sets` call ranks the levels of its estimand's `by` column, with the
 //! same keys and the same frame under that design.
 //!
-//! An estimand of a kind this version does not run is listed with
+//! # Values
+//!
+//! A `kitagawa` and a `within_family` read values at an age, each a column
+//! named by its label: an event outcome by its name, 1 where the event
+//! happened by the age; a group of `states` of a state outcome by the
+//! group's name, 1 where the state at the age is in the group; and a measure
+//! of an amount outcome by the measure's name. An event is read in the
+//! reporting set of the age; a state or a measure on the people observed at
+//! the age.
+//!
+//! An estimand that this version cannot run as declared is listed with
 //! `runs = false` and a note. A call whose frame is the result of another
 //! call names that call's slice in `reads`.
 //!
@@ -78,10 +93,12 @@
 use serde::Serialize;
 
 use crate::error::Result;
+use std::collections::BTreeMap;
+
 use crate::spec::{
-    AlsoReport, Concordance, Equity, Estimand, Heterogeneity, MeanDifference, Of, Outcome,
-    OutcomeKind, RankSets, ReportingSets, RiskDifference, Scale, SchoolAbsence, Spec,
-    WeightsRecomputed,
+    AlsoReport, Concordance, Equity, Estimand, Heterogeneity, Kitagawa, MarkovTest, MeanDifference,
+    NegativeControl, Of, Outcome, OutcomeKind, RankSets, ReportingSets, RiskDifference, Scale,
+    SchoolAbsence, SequenceTypology, Spec, WeightsRecomputed, WithinFamily,
 };
 
 /// One call of a plan.
@@ -156,29 +173,20 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
             Estimand::EValue(e) => e_value(&spec, name, e, &mut calls),
             Estimand::SchoolAbsence(e) => school_absence(&spec, name, e, &mut calls),
             Estimand::Equity(e) => equity(&spec, name, e, &mut calls),
-            other => calls.push(not_run(name, kind_name(other), None)),
+            Estimand::MarkovTest(e) => markov_test(&spec, name, e, &mut calls),
+            Estimand::Kitagawa(e) => kitagawa(&spec, name, e, &mut calls),
+            Estimand::WithinFamily(e) => within_family(&spec, name, e, &mut calls),
+            Estimand::NegativeControl(e) => negative_control(&spec, name, e, &mut calls),
+            Estimand::SequenceTypology(e) => sequence_typology(&spec, name, e, &mut calls),
         }
     }
     Ok(calls)
 }
 
-/// The name of an estimand's kind, as the specification writes it.
-fn kind_name(estimand: &Estimand) -> String {
-    serde_json::to_value(estimand)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("kind")
-                .and_then(|k| k.as_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_default()
-}
-
-fn not_run(estimand: &str, kind: String, note: Option<String>) -> Call {
+fn not_run(estimand: &str, kind: String, note: String) -> Call {
     Call {
         estimand: estimand.to_owned(),
-        note: Some(note.unwrap_or_else(|| format!("this version has no call of kind {kind}"))),
+        note: Some(note),
         kind,
         outcome: None,
         label: None,
@@ -477,7 +485,7 @@ fn rank_sets(spec: &Spec, name: &str, e: &RankSets, calls: &mut Vec<Call>) {
                     ..not_run(
                         name,
                         "rank_sets".into(),
-                        Some("the estimand names no column to rank in `by`".into()),
+                        "the estimand names no column to rank in `by`".into(),
                     )
                 });
             }
@@ -656,7 +664,7 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
         calls.push(not_run(
             name,
             "mean_difference".into(),
-            Some("the plan has no subgroups of a mean difference yet: run its calls on each level's rows".into()),
+            "the plan has no subgroups of a mean difference yet: run its calls on each level's rows".into(),
         ));
     }
 }
@@ -803,6 +811,372 @@ fn equity(spec: &Spec, name: &str, e: &Equity, calls: &mut Vec<Call>) {
                 }
             }
         }
+    }
+}
+
+/// One value an estimand reads at one age: the column holding it, which is
+/// also its label in the slices, the outcome, the age its cohorts are
+/// observed to, and what the column holds.
+struct Value {
+    label: String,
+    outcome: String,
+    reporting_age: Option<f64>,
+    holds: String,
+}
+
+/// The values of `outcomes` at `age`: an event outcome by its name, each
+/// group of `groups` of a state outcome by the group's name, and each
+/// measure of an amount outcome by the measure's name, those of `measures`
+/// only when it names any.
+fn values_at(
+    spec: &Spec,
+    outcomes: &[String],
+    groups: &BTreeMap<String, Vec<String>>,
+    measures: &[String],
+    age: f64,
+) -> Vec<Value> {
+    let observed_in_full = matches!(
+        spec.time.reporting_sets,
+        Some(ReportingSets::ObservedInFull)
+    );
+    let mut read = Vec::new();
+    for name in outcomes {
+        let outcome = &spec.outcomes[name];
+        match outcome.kind {
+            OutcomeKind::Event => read.push(Value {
+                label: name.clone(),
+                outcome: name.clone(),
+                reporting_age: observed_in_full.then_some(age),
+                holds: format!("1 where the event of {name} happened by {age} and 0 otherwise"),
+            }),
+            OutcomeKind::State => {
+                for (group, states) in groups {
+                    read.push(Value {
+                        label: group.clone(),
+                        outcome: name.clone(),
+                        reporting_age: None,
+                        holds: format!(
+                            "for the people observed at {age}, 1 where the state of {name} \
+                             is one of {} and 0 otherwise",
+                            states.join(", ")
+                        ),
+                    });
+                }
+            }
+            OutcomeKind::Amount => {
+                let chosen: Vec<&String> = if measures.is_empty() {
+                    outcome.measures.iter().collect()
+                } else {
+                    measures
+                        .iter()
+                        .filter(|m| outcome.measures.contains(m))
+                        .collect()
+                };
+                for measure in chosen {
+                    read.push(Value {
+                        label: measure.clone(),
+                        outcome: name.clone(),
+                        reporting_age: None,
+                        holds: format!(
+                            "for the people observed at {age}, the {measure} of {name} at \
+                             {age}, null where it is not recorded"
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    read
+}
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|&s| s.to_owned()).collect()
+}
+
+fn markov_test(spec: &Spec, name: &str, e: &MarkovTest, calls: &mut Vec<Call>) {
+    if e.transitions.is_empty() {
+        calls.push(not_run(
+            name,
+            "markov_test".into(),
+            "the test needs the transitions and landmarks of specification version 0.3".into(),
+        ));
+        return;
+    }
+    for outcome in &e.outcomes {
+        let mut params = toml::Table::new();
+        params.insert("states".into(), values(&spec.outcomes[outcome].states));
+        params.insert(
+            "transitions".into(),
+            toml::Value::Array(
+                e.transitions[outcome]
+                    .iter()
+                    .map(|pair| values(pair))
+                    .collect(),
+            ),
+        );
+        params.insert("landmarks".into(), values(&e.landmarks));
+        params.insert(
+            "replicates".into(),
+            toml::Value::Integer(i64::from(e.replicates)),
+        );
+        params.insert("seed".into(), seed_value(spec.inference.root_seed));
+        params.insert(
+            "slice".into(),
+            toml::Value::String(format!("markov_test|{outcome}")),
+        );
+        calls.push(Call {
+            estimand: name.to_owned(),
+            kind: "markov_test".into(),
+            outcome: Some(outcome.clone()),
+            label: Some(outcome.clone()),
+            reporting_age: None,
+            axis: None,
+            columns: strings(&["id", "start", "stop", "from", "to", "exposed"]),
+            params: Some(params),
+            runs: true,
+            note: Some(format!(
+                "one row per stay of a person in a state of {outcome}: the ages (start, stop], \
+                 the state, and the state entered at stop"
+            )),
+            reads: None,
+        });
+    }
+}
+
+fn kitagawa(spec: &Spec, name: &str, e: &Kitagawa, calls: &mut Vec<Call>) {
+    let (Some(age), Some(mediator), Some(mediator_age)) = (e.age, &e.mediator, e.mediator_age)
+    else {
+        calls.push(not_run(
+            name,
+            "kitagawa".into(),
+            "the decomposition needs the outcomes, ages and mediator of specification \
+                 version 0.3"
+                .into(),
+        ));
+        return;
+    };
+    let reweighted = if spec.comparison.design.is_matched() {
+        "the matched-set weights are kept".to_owned()
+    } else {
+        format!(
+            "the comparator weights are rebuilt over these rows, n_E(s) / n_C(s) in each \
+             stratum of {}",
+            spec.comparison.keys.join(", ")
+        )
+    };
+    for value in values_at(spec, &e.outcomes, &e.states, &e.measures, age) {
+        let mut params = toml::Table::new();
+        params.insert("value".into(), toml::Value::String(value.label.clone()));
+        params.insert("by".into(), toml::Value::String(mediator.clone()));
+        params.extend(inference(spec, e.replicates));
+        params.insert(
+            "slice".into(),
+            toml::Value::String(format!("gap_decomposition|{}", value.label)),
+        );
+        calls.push(Call {
+            estimand: name.to_owned(),
+            kind: "kitagawa".into(),
+            outcome: Some(value.outcome),
+            label: Some(value.label.clone()),
+            reporting_age: value.reporting_age,
+            axis: None,
+            columns: vec![
+                value.label.clone(),
+                mediator.clone(),
+                "weight".into(),
+                "exposed".into(),
+                "family".into(),
+            ],
+            params: Some(params),
+            runs: true,
+            note: Some(format!(
+                "{} holds {}; {mediator} holds the state of {mediator} at {mediator_age}; the \
+                 rows are those with both, and {reweighted}",
+                value.label, value.holds
+            )),
+            reads: None,
+        });
+    }
+}
+
+fn within_family(spec: &Spec, name: &str, e: &WithinFamily, calls: &mut Vec<Call>) {
+    if e.outcomes.is_empty() {
+        calls.push(not_run(
+            name,
+            "within_family".into(),
+            "the model needs the outcomes, ages and specifications of specification \
+                 version 0.3"
+                .into(),
+        ));
+        return;
+    }
+    for &age in &e.ages {
+        for value in values_at(spec, &e.outcomes, &e.states, &e.measures, age) {
+            for model in &e.specifications {
+                let terms: Vec<String> = std::iter::once("exposed".to_owned())
+                    .chain(model.terms.iter().cloned())
+                    .collect();
+                let mut params = toml::Table::new();
+                params.insert("value".into(), toml::Value::String(value.label.clone()));
+                params.insert("terms".into(), values(&terms));
+                params.insert("pooled".into(), toml::Value::Boolean(model.pooled));
+                params.extend(inference(spec, e.replicates));
+                params.insert(
+                    "slice".into(),
+                    toml::Value::String(format!(
+                        "sibling_lpm:{}:{}:{age}",
+                        model.name, value.label
+                    )),
+                );
+                let mut columns = vec![value.label.clone()];
+                columns.extend(terms.iter().cloned());
+                columns.extend(strings(&["weight", "family"]));
+                calls.push(Call {
+                    estimand: name.to_owned(),
+                    kind: "within_family".into(),
+                    outcome: Some(value.outcome.clone()),
+                    label: Some(format!("{}:{}:{age}", model.name, value.label)),
+                    reporting_age: value.reporting_age,
+                    axis: None,
+                    columns,
+                    params: Some(params),
+                    runs: true,
+                    note: Some(format!(
+                        "{} holds {}; the rows in the order of the people",
+                        value.label, value.holds
+                    )),
+                    reads: None,
+                });
+            }
+        }
+    }
+}
+
+fn negative_control(spec: &Spec, name: &str, e: &NegativeControl, calls: &mut Vec<Call>) {
+    let Some(by) = &e.by else {
+        calls.push(not_run(
+            name,
+            "negative_control".into(),
+            "the comparison needs the values, levels and pools of specification version \
+                 0.3"
+            .into(),
+        ));
+        return;
+    };
+    let pools: Vec<toml::Value> = e
+        .pools
+        .iter()
+        .map(|(pool, levels)| {
+            let mut table = toml::Table::new();
+            table.insert("name".into(), toml::Value::String(pool.clone()));
+            table.insert("levels".into(), values(levels));
+            toml::Value::Table(table)
+        })
+        .collect();
+    let contrasts: Vec<toml::Value> = e
+        .contrasts
+        .iter()
+        .map(|(contrast, [first, second])| {
+            let mut table = toml::Table::new();
+            table.insert("name".into(), toml::Value::String(contrast.clone()));
+            table.insert("first".into(), toml::Value::String(first.clone()));
+            table.insert("second".into(), toml::Value::String(second.clone()));
+            toml::Value::Table(table)
+        })
+        .collect();
+    let to = e
+        .birth_years
+        .to
+        .map_or_else(String::new, |to| format!(" to {to}"));
+    for value in &e.values {
+        let mut params = toml::Table::new();
+        params.insert("value".into(), toml::Value::String(value.clone()));
+        params.insert("by".into(), toml::Value::String(by.clone()));
+        params.insert("stratum".into(), values(&spec.comparison.keys));
+        params.insert("pools".into(), toml::Value::Array(pools.clone()));
+        params.insert("contrasts".into(), toml::Value::Array(contrasts.clone()));
+        params.extend(inference(spec, e.replicates));
+        params.insert(
+            "slice".into(),
+            toml::Value::String(format!("negative_control:{value}")),
+        );
+        let mut columns = vec![value.clone(), by.clone(), "exposed".into(), "family".into()];
+        columns.extend(
+            spec.comparison
+                .keys
+                .iter()
+                .filter(|key| *key != by)
+                .cloned(),
+        );
+        calls.push(Call {
+            estimand: name.to_owned(),
+            kind: "negative_control".into(),
+            outcome: None,
+            label: Some(value.clone()),
+            reporting_age: None,
+            axis: Some(by.clone()),
+            columns,
+            params: Some(params),
+            runs: true,
+            note: Some(format!(
+                "the people born from {}{to}, exposed when first diagnosed at ages {} to {}; \
+                 {value} is derived from the measure; the caller adds `shares`, the share of \
+                 each level of {by} in the reference mix; the same call and slice serve every \
+                 frame of people the comparison is made on",
+                e.birth_years.from, e.exposure_ages.from, e.exposure_ages.to
+            )),
+            reads: None,
+        });
+    }
+}
+
+fn sequence_typology(spec: &Spec, name: &str, e: &SequenceTypology, calls: &mut Vec<Call>) {
+    let distance = serde_json::to_value(e.distance)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let mut params = toml::Table::new();
+    params.insert("k".into(), toml::Value::Integer(i64::from(e.k)));
+    params.insert("distance".into(), toml::Value::String(distance));
+    params.extend(inference(spec, None));
+    params.insert(
+        "slice".into(),
+        toml::Value::String("trajectory_types".into()),
+    );
+    params.insert(
+        "stability_replicates".into(),
+        toml::Value::Integer(i64::from(e.stability_replicates)),
+    );
+    calls.push(Call {
+        estimand: name.to_owned(),
+        kind: "sequence_typology".into(),
+        outcome: None,
+        label: Some(e.outcomes.join("+")),
+        reporting_age: None,
+        axis: None,
+        columns: strings(&["sequence", "weight", "exposed", "family"]),
+        params: Some(params),
+        runs: true,
+        note: Some(format!(
+            "one row per person observed at every age from {} to {}; sequence holds one \
+             character per age, a code of the joint state of {}",
+            e.ages.from,
+            e.ages.to,
+            e.outcomes.join(" and ")
+        )),
+        reads: None,
+    });
+    if e.null_replicates > 0
+        || e.sensitivity_distance.is_some()
+        || e.sensitivity_window_end.is_some()
+    {
+        calls.push(not_run(
+            name,
+            "sequence_typology".into(),
+            "the null-model silhouettes, the sensitivity distance and the shorter window \
+                 need calls this version does not have"
+                .into(),
+        ));
     }
 }
 
@@ -965,11 +1339,9 @@ fn school_absence(spec: &Spec, name: &str, e: &SchoolAbsence, calls: &mut Vec<Ca
     calls.push(not_run(
         name,
         "school_absence".into(),
-        Some(
-            "the decomposition of the completion gap over the absence and mark bands needs a \
+        "the decomposition of the completion gap over the absence and mark bands needs a \
              call of kind kitagawa"
-                .into(),
-        ),
+            .into(),
     ));
 }
 

@@ -1,9 +1,9 @@
-# An invented study that uses every part of specification v0.2. It describes
+# An invented study that uses every part of specification v0.3. It describes
 # no real study: its names, code lists, windows and seeds are made up to
 # exercise the reader.
 
 [spec]
-version = "0.2"
+version = "0.3"
 
 [study]
 name = "example_study"
@@ -192,7 +192,16 @@ ages = [26]
 
 [estimands.siblings]
 kind = "within_family"
-of = "main_risk"
+outcomes = ["school_completion", "activity", "earnings"]
+states = { idle_any = ["idle"] }
+measures = ["wage_income"]
+ages = [20, 22]
+specifications = [
+  { name = "within" },
+  { name = "adjusted", terms = ["birth_year"] },
+  { name = "adjusted_pooled", terms = ["birth_year"], pooled = true },
+]
+replicates = 49
 
 [estimands.ranks]
 kind = "rank_sets"
@@ -204,7 +213,12 @@ ages = [20, 22]
 
 [estimands.decomposition]
 kind = "kitagawa"
-of = "main_risk"
+outcomes = ["weekly_activity", "earnings"]
+states = { on_benefit = ["on_benefit"] }
+age = 24
+mediator = "activity"
+mediator_age = 18
+replicates = 49
 
 [estimands.robustness]
 kind = "e_value"
@@ -225,6 +239,8 @@ stability_replicates = 10
 kind = "markov_test"
 outcomes = ["activity"]
 replicates = 49
+transitions = { activity = [["studying", "working"], ["idle", "working"]] }
+landmarks = [18, 20]
 
 [estimands.agreement]
 kind = "concordance"
@@ -237,6 +253,11 @@ kind = "negative_control"
 exposure_ages = { from = 17, to = 20 }
 birth_years = { from = 1988, to = 1990 }
 measure = "ninth_grade_marks"
+by = "condition_group"
+values = ["mean_mark", "missing_mark"]
+pools = { early = ["asthma"], late = ["eczema", "neither"] }
+contrasts = { late_minus_early = ["late", "early"] }
+replicates = 49
 
 [estimands.attendance]
 kind = "school_absence"

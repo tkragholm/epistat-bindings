@@ -17,9 +17,9 @@ pub enum Estimand {
     RiskDifference(RiskDifference),
     StateOccupation(StateOccupation),
     MeanDifference(MeanDifference),
-    WithinFamily(Of),
+    WithinFamily(WithinFamily),
     RankSets(RankSets),
-    Kitagawa(Of),
+    Kitagawa(Kitagawa),
     EValue(Of),
     SequenceTypology(SequenceTypology),
     MarkovTest(MarkovTest),
@@ -208,11 +208,21 @@ pub enum Distance {
     Om,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+/// The Titman-Putter test of the Markov property for chosen transitions of
+/// state outcomes, in each arm.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkovTest {
     pub outcomes: Vec<String>,
     pub replicates: u32,
+    /// The transitions tested, from version 0.3: a table from each outcome to
+    /// its `[from, to]` pairs of states. Without them the plan does not run
+    /// the test.
+    #[serde(default)]
+    pub transitions: BTreeMap<String, Vec<[String; 2]>>,
+    /// The landmarks the trace is read at, from version 0.3.
+    #[serde(default)]
+    pub landmarks: Vec<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -224,12 +234,97 @@ pub struct Concordance {
     pub by: Option<String>,
 }
 
+/// A comparison of the arms in a measure taken before the exposure could act
+/// on it, per level of `by` and standardised to a reference mix of levels.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NegativeControl {
     pub exposure_ages: AgeRange,
     pub birth_years: YearRange,
     pub measure: NegativeControlMeasure,
+    /// The column of the levels, from version 0.3.
+    pub by: Option<String>,
+    /// The values compared, columns the caller derives from `measure`, from
+    /// version 0.3. Without them the plan does not run the comparison.
+    #[serde(default)]
+    pub values: Vec<String>,
+    /// Pools of levels besides the standardised one, from version 0.3: a
+    /// table from a pool's name to its levels.
+    #[serde(default)]
+    pub pools: BTreeMap<String, Vec<String>>,
+    /// Contrasts of two pools, from version 0.3: a table from a contrast's
+    /// name to `[first, second]`, the first pool minus the second.
+    #[serde(default)]
+    pub contrasts: BTreeMap<String, [String; 2]>,
+    /// Bootstrap replicates, from version 0.3; those of `[inference]` when
+    /// absent.
+    pub replicates: Option<u32>,
+}
+
+/// The name of the pool of every level, which a negative control always has.
+pub const STANDARDISED_POOL: &str = "standardised";
+
+/// The gap between the arms in a value, split over the levels of a mediator
+/// into a part from the arms' mix of levels and a part within levels. The
+/// keys besides `of` are from version 0.3; with `of` alone the plan does not
+/// run it.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Kitagawa {
+    pub of: Option<String>,
+    /// The outcomes whose values are split: an event outcome by `age`, a
+    /// group of `states` of a state outcome at `age`, or a measure of an
+    /// amount outcome at `age`.
+    #[serde(default)]
+    pub outcomes: Vec<String>,
+    #[serde(default)]
+    pub states: BTreeMap<String, Vec<String>>,
+    /// The measures of the amount outcomes split; all when absent.
+    #[serde(default)]
+    pub measures: Vec<String>,
+    /// The point the values are read at.
+    pub age: Option<f64>,
+    /// The state outcome whose state at `mediator_age` is the level.
+    pub mediator: Option<String>,
+    pub mediator_age: Option<f64>,
+    pub replicates: Option<u32>,
+}
+
+/// A linear model of a value on the exposure with an intercept per family,
+/// fitted under each of `specifications`. The keys besides `of` are from
+/// version 0.3; with `of` alone the plan does not run it.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithinFamily {
+    pub of: Option<String>,
+    /// The outcomes whose values are fitted, read as in a [`Kitagawa`].
+    #[serde(default)]
+    pub outcomes: Vec<String>,
+    #[serde(default)]
+    pub states: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub measures: Vec<String>,
+    /// The points the values are read at.
+    #[serde(default)]
+    pub ages: Vec<f64>,
+    #[serde(default)]
+    pub specifications: Vec<Specification>,
+    pub replicates: Option<u32>,
+}
+
+/// One model of a [`WithinFamily`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Specification {
+    /// The name, which the seeds carry.
+    pub name: String,
+    /// The columns fitted besides the exposure.
+    #[serde(default)]
+    pub terms: Vec<String>,
+    /// One intercept for all rather than one per family, on the people of
+    /// the fit per family.
+    #[serde(default)]
+    pub pooled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -347,7 +442,9 @@ impl Estimand {
     fn of(&self) -> Option<&str> {
         match self {
             Self::RiskDifference(e) => e.of.as_deref(),
-            Self::WithinFamily(e) | Self::Kitagawa(e) | Self::EValue(e) => Some(&e.of),
+            Self::WithinFamily(e) => e.of.as_deref(),
+            Self::Kitagawa(e) => e.of.as_deref(),
+            Self::EValue(e) => Some(&e.of),
             Self::Heterogeneity(e) => Some(&e.of),
             Self::Equity(e) => Some(&e.of),
             _ => None,
@@ -467,7 +564,11 @@ pub(super) fn check(
             Estimand::NegativeControl(e) => {
                 check_ages(&at(&path, "exposure_ages"), e.exposure_ages)?;
                 check_years(&at(&path, "birth_years"), e.birth_years)?;
+                check_negative_control(&path, e)?;
             }
+            Estimand::MarkovTest(e) => check_markov(&path, e, outcomes, time)?,
+            Estimand::Kitagawa(e) => check_kitagawa(&path, e, outcomes, time)?,
+            Estimand::WithinFamily(e) => check_within_family(&path, e, outcomes, time)?,
             Estimand::Concordance(e) => check_years(&at(&path, "birth_years"), e.birth_years)?,
             Estimand::MeanDifference(e) => check_mean_difference(&path, e, time)?,
             Estimand::RankSets(e) => {
@@ -732,6 +833,353 @@ fn check_equity(
         }
     }
     check_groups(path, &e.outcomes, &e.states, &e.ages, outcomes, time)
+}
+
+fn check_markov(
+    path: &str,
+    e: &MarkovTest,
+    outcomes: &BTreeMap<String, Outcome>,
+    time: &Time,
+) -> Result<()> {
+    if e.transitions.is_empty() {
+        if !e.landmarks.is_empty() {
+            return Err(Error::spec(
+                &at(path, "landmarks"),
+                "names landmarks, and no transition is tested",
+            ));
+        }
+        return Ok(());
+    }
+    for name in &e.outcomes {
+        if !e.transitions.contains_key(name) {
+            return Err(Error::spec(
+                &at(path, "transitions"),
+                format!("names no transition of outcome \"{name}\""),
+            ));
+        }
+    }
+    for (name, pairs) in &e.transitions {
+        let here = format!("{path}.transitions.{name}");
+        let Some(outcome) = outcomes.get(name).filter(|_| e.outcomes.contains(name)) else {
+            return Err(Error::spec(
+                &here,
+                format!("\"{name}\" is not an outcome of the test"),
+            ));
+        };
+        if pairs.is_empty() {
+            return Err(Error::spec(&here, "names no transition"));
+        }
+        check_distinct(&here, pairs)?;
+        for (i, [from, to]) in pairs.iter().enumerate() {
+            for state in [from, to] {
+                if !outcome.states.contains(state) {
+                    return Err(Error::spec(
+                        &format!("{here}[{i}]"),
+                        format!("\"{state}\" is not a state of outcome \"{name}\""),
+                    ));
+                }
+            }
+            if from == to {
+                return Err(Error::spec(
+                    &format!("{here}[{i}]"),
+                    "a transition leads to another state",
+                ));
+            }
+        }
+    }
+    check_points(&at(path, "landmarks"), &e.landmarks, time)
+}
+
+/// Checks that `points` are on the time axis, named once each, and that
+/// there is at least one.
+fn check_points(path: &str, points: &[f64], time: &Time) -> Result<()> {
+    if points.is_empty() {
+        return Err(Error::spec(path, "names no point"));
+    }
+    check_on_axis(path, points, time)?;
+    for (i, point) in points.iter().enumerate() {
+        if points[..i].contains(point) {
+            return Err(Error::spec(
+                &format!("{path}[{i}]"),
+                format!("{point} is named twice"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The keys of a value-reading estimand besides `of`, which are given
+/// together or not at all.
+struct Values<'a> {
+    of: Option<&'a String>,
+    outcomes: &'a [String],
+    states: &'a BTreeMap<String, Vec<String>>,
+    measures: &'a [String],
+    ages: &'a [f64],
+}
+
+/// Checks the outcomes, groups of states and measures an estimand reads,
+/// and that it names either them or `of`.
+fn check_values(
+    path: &str,
+    v: &Values<'_>,
+    outcomes: &BTreeMap<String, Outcome>,
+    time: &Time,
+) -> Result<bool> {
+    if v.outcomes.is_empty() {
+        if v.of.is_none() {
+            return Err(Error::spec(
+                &at(path, "outcomes"),
+                "names no outcome, and the estimand refines none (of)",
+            ));
+        }
+        for (key, given) in [
+            ("states", !v.states.is_empty()),
+            ("measures", !v.measures.is_empty()),
+            ("ages", !v.ages.is_empty()),
+        ] {
+            if given {
+                return Err(Error::spec(
+                    &at(path, key),
+                    "is read with outcomes, and the estimand names none",
+                ));
+            }
+        }
+        return Ok(false);
+    }
+    if v.of.is_some() {
+        return Err(Error::spec(
+            &at(path, "of"),
+            "the estimand names its outcomes, and refines no other",
+        ));
+    }
+    let key = at(path, "outcomes");
+    check_distinct(&key, v.outcomes)?;
+    let mut amounts = Vec::new();
+    for (i, name) in v.outcomes.iter().enumerate() {
+        let Some(outcome) = outcomes.get(name) else {
+            return Err(Error::spec(
+                &format!("{key}[{i}]"),
+                format!("there is no outcome \"{name}\""),
+            ));
+        };
+        if outcome.kind == OutcomeKind::Amount {
+            amounts.push(outcome);
+        }
+    }
+    let states: Vec<String> = v
+        .outcomes
+        .iter()
+        .filter(|name| outcomes[*name].kind == OutcomeKind::State)
+        .cloned()
+        .collect();
+    if !states.is_empty() || !v.states.is_empty() {
+        // The groups are checked as those of a rank set, at the first age.
+        check_groups(
+            path,
+            &states,
+            v.states,
+            &v.ages[..v.ages.len().min(1)],
+            outcomes,
+            time,
+        )?;
+    }
+    let key = at(path, "measures");
+    if !v.measures.is_empty() && amounts.is_empty() {
+        return Err(Error::spec(
+            &key,
+            "names measures, and the estimand reads no amount outcome",
+        ));
+    }
+    check_distinct(&key, v.measures)?;
+    for (i, measure) in v.measures.iter().enumerate() {
+        if !amounts.iter().any(|o| o.measures.contains(measure)) {
+            return Err(Error::spec(
+                &format!("{key}[{i}]"),
+                format!("\"{measure}\" is not a measure of an outcome read"),
+            ));
+        }
+    }
+    check_points(&at(path, "ages"), v.ages, time)?;
+    Ok(true)
+}
+
+fn check_kitagawa(
+    path: &str,
+    e: &Kitagawa,
+    outcomes: &BTreeMap<String, Outcome>,
+    time: &Time,
+) -> Result<()> {
+    let ages: Vec<f64> = e.age.into_iter().collect();
+    let values = Values {
+        of: e.of.as_ref(),
+        outcomes: &e.outcomes,
+        states: &e.states,
+        measures: &e.measures,
+        ages: &ages,
+    };
+    let given = e.age.is_some() || e.mediator.is_some() || e.mediator_age.is_some();
+    if e.outcomes.is_empty() && given {
+        let key = if e.age.is_some() { "age" } else { "mediator" };
+        return Err(Error::spec(
+            &at(path, key),
+            "is read with outcomes, and the estimand names none",
+        ));
+    }
+    if !check_values(path, &values, outcomes, time)? {
+        return Ok(());
+    }
+    let key = at(path, "mediator");
+    let Some(mediator) = &e.mediator else {
+        return Err(Error::spec(
+            &key,
+            "missing; it names the state outcome split over",
+        ));
+    };
+    match outcomes.get(mediator) {
+        Some(outcome) if outcome.kind == OutcomeKind::State => {}
+        Some(_) => {
+            return Err(Error::spec(
+                &key,
+                format!("\"{mediator}\" is not a state outcome"),
+            ));
+        }
+        None => {
+            return Err(Error::spec(
+                &key,
+                format!("there is no outcome \"{mediator}\""),
+            ));
+        }
+    }
+    let key = at(path, "mediator_age");
+    let Some(mediator_age) = e.mediator_age else {
+        return Err(Error::spec(
+            &key,
+            "missing; it is the point the mediator is read at",
+        ));
+    };
+    check_on_axis(&key, &[mediator_age], time)?;
+    if ages.iter().any(|&age| mediator_age > age) {
+        return Err(Error::spec(
+            &key,
+            format!("{mediator_age} is after the age the values are read at"),
+        ));
+    }
+    Ok(())
+}
+
+fn check_within_family(
+    path: &str,
+    e: &WithinFamily,
+    outcomes: &BTreeMap<String, Outcome>,
+    time: &Time,
+) -> Result<()> {
+    let values = Values {
+        of: e.of.as_ref(),
+        outcomes: &e.outcomes,
+        states: &e.states,
+        measures: &e.measures,
+        ages: &e.ages,
+    };
+    if e.outcomes.is_empty() && !e.specifications.is_empty() {
+        return Err(Error::spec(
+            &at(path, "specifications"),
+            "is read with outcomes, and the estimand names none",
+        ));
+    }
+    if !check_values(path, &values, outcomes, time)? {
+        return Ok(());
+    }
+    let key = at(path, "specifications");
+    if e.specifications.is_empty() {
+        return Err(Error::spec(&key, "names no model"));
+    }
+    for (i, specification) in e.specifications.iter().enumerate() {
+        let here = format!("{key}[{i}]");
+        if specification.name.trim().is_empty() {
+            return Err(Error::spec(&at(&here, "name"), "is empty"));
+        }
+        if e.specifications[..i]
+            .iter()
+            .any(|other| other.name == specification.name)
+        {
+            return Err(Error::spec(
+                &at(&here, "name"),
+                format!("\"{}\" is named twice", specification.name),
+            ));
+        }
+        let terms = at(&here, "terms");
+        check_distinct(&terms, &specification.terms)?;
+        for (j, term) in specification.terms.iter().enumerate() {
+            check_axis(&format!("{terms}[{j}]"), term)?;
+            if term == "exposed" {
+                return Err(Error::spec(
+                    &format!("{terms}[{j}]"),
+                    "the exposure is always fitted, and is not named",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_negative_control(path: &str, e: &NegativeControl) -> Result<()> {
+    if e.values.is_empty() {
+        for (key, given) in [
+            ("by", e.by.is_some()),
+            ("pools", !e.pools.is_empty()),
+            ("contrasts", !e.contrasts.is_empty()),
+        ] {
+            if given {
+                return Err(Error::spec(
+                    &at(path, key),
+                    "is read with values, and the estimand names none",
+                ));
+            }
+        }
+        return Ok(());
+    }
+    check_distinct(&at(path, "values"), &e.values)?;
+    for (i, value) in e.values.iter().enumerate() {
+        check_axis(&format!("{path}.values[{i}]"), value)?;
+    }
+    let Some(by) = &e.by else {
+        return Err(Error::spec(
+            &at(path, "by"),
+            "missing; it names the column of the levels",
+        ));
+    };
+    check_axis(&at(path, "by"), by)?;
+    for (name, levels) in &e.pools {
+        let here = format!("{path}.pools.{name}");
+        if name == STANDARDISED_POOL {
+            return Err(Error::spec(
+                &here,
+                format!(
+                    "\"{STANDARDISED_POOL}\" is the pool of every level, which is always there"
+                ),
+            ));
+        }
+        if levels.is_empty() {
+            return Err(Error::spec(&here, "names no level"));
+        }
+        check_distinct(&here, levels)?;
+    }
+    for (name, [first, second]) in &e.contrasts {
+        let here = format!("{path}.contrasts.{name}");
+        if e.pools.contains_key(name) || name == STANDARDISED_POOL {
+            return Err(Error::spec(&here, format!("\"{name}\" is also a pool")));
+        }
+        for pool in [first, second] {
+            if pool != STANDARDISED_POOL && !e.pools.contains_key(pool) {
+                return Err(Error::spec(&here, format!("\"{pool}\" is not a pool")));
+            }
+        }
+        if first == second {
+            return Err(Error::spec(&here, "contrasts a pool with itself"));
+        }
+    }
+    Ok(())
 }
 
 /// Checks that `axis` names a column.

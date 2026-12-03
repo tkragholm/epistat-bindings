@@ -9,6 +9,7 @@ use epistat_bindings::spec::{
 
 const EXAMPLE: &str = include_str!("data/example.toml");
 const EXAMPLE_V0_1: &str = include_str!("data/example_v0_1.toml");
+const EXAMPLE_V0_2: &str = include_str!("data/example_v0_2.toml");
 
 /// The example with `from` replaced by `to`, once.
 fn with(from: &str, to: &str) -> String {
@@ -41,7 +42,7 @@ fn socio13(options: &BuilderOptions) -> &Socio13Options {
 #[test]
 fn the_example_reads_with_its_values() {
     let s = spec::read(EXAMPLE).unwrap();
-    assert_eq!(s.version.to_string(), "0.2");
+    assert_eq!(s.version.to_string(), "0.3");
     assert_eq!(s.study.name, "example_study");
     assert_eq!(s.units.age_rule, AgeRule::Days365_25);
     assert_eq!(s.population.index, Index::Age { age: 16.0 });
@@ -243,7 +244,7 @@ fn version_0_1_reads_without_the_keys_of_0_2() {
 
 /// The example with its version set to 0.1.
 fn as_version_0_1() -> String {
-    with("version = \"0.2\"", "version = \"0.1\"")
+    with("version = \"0.3\"", "version = \"0.1\"")
 }
 
 #[test]
@@ -383,7 +384,11 @@ fn the_rules_of_version_0_2_are_checked() {
             "idle_any = [\"resting\"], active",
             "estimands.ranks.states.idle_any[0]",
         ),
-        ("ages = [20, 22]", "ages = [20, 40]", "estimands.ranks.ages"),
+        (
+            "\"working\"] }\nages = [20, 22]",
+            "\"working\"] }\nages = [20, 40]",
+            "estimands.ranks.ages",
+        ),
         (
             "outcomes = [\"school_completion\", \"activity\"]",
             "outcomes = [\"school_completion\"]",
@@ -410,7 +415,7 @@ fn the_rules_of_version_0_2_are_checked() {
 fn the_json_form_carries_the_values() {
     let s = spec::read(EXAMPLE).unwrap();
     let json: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-    assert_eq!(json["version"], "0.2");
+    assert_eq!(json["version"], "0.3");
     assert_eq!(json["population"]["entry_years"]["last"], 2010);
     assert_eq!(json["exposure"]["window"]["start_age"], 6.0);
     assert_eq!(json["estimands"]["main_risk"]["kind"], "risk_difference");
@@ -435,26 +440,26 @@ fn the_json_form_carries_the_values() {
 
 #[test]
 fn the_version_is_checked_first() {
-    let m = refused(&with("version = \"0.2\"", "version = \"1\""), Kind::Spec);
+    let m = refused(&with("version = \"0.3\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 2"),
+        m.contains("reads major version 0 up to minor version 3"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.2\"", "version = \"0.3\""), Kind::Spec),
+        &refused(&with("version = \"0.3\"", "version = \"0.4\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.2\"", "version = \"zero\""), Kind::Spec),
+        &refused(&with("version = \"0.3\"", "version = \"zero\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.2\"", "version = 0"), Kind::Spec),
+        &refused(&with("version = \"0.3\"", "version = 0"), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("[spec]\nversion = \"0.2\"\n", ""), Kind::Spec),
+        &refused(&with("[spec]\nversion = \"0.3\"\n", ""), Kind::Spec),
         "spec.version",
     );
 }
@@ -622,12 +627,12 @@ fn references_between_tables_are_checked() {
     assert!(m.contains("state outcome"), "{m}");
     let m = refused(
         &with(
-            "kind = \"kitagawa\"\nof = \"main_risk\"",
-            "kind = \"kitagawa\"\nof = \"occupancy\"",
+            "kind = \"e_value\"\nof = \"main_risk\"",
+            "kind = \"e_value\"\nof = \"occupancy\"",
         ),
         Kind::Spec,
     );
-    starts(&m, "estimands.decomposition.of");
+    starts(&m, "estimands.robustness.of");
     let m = refused(
         &with("extends = \"inhaler\"", "extends = \"inhaler_wide\""),
         Kind::Spec,
@@ -748,4 +753,170 @@ fn an_arm_changes_existing_design_keys_into_a_valid_specification() {
     );
     starts(&m, "arms.standardised");
     assert!(m.contains("outside the time axis"), "{m}");
+}
+
+#[test]
+fn version_0_2_reads_without_the_keys_of_0_3() {
+    let s = spec::read(EXAMPLE_V0_2).unwrap();
+    assert_eq!(s.version.to_string(), "0.2");
+    let Estimand::Kitagawa(decomposition) = &s.estimands["decomposition"] else {
+        panic!("decomposition is a kitagawa");
+    };
+    assert_eq!(decomposition.of.as_deref(), Some("main_risk"));
+    // Without the keys of 0.3 these four are planned as calls that do not run.
+    let calls = epistat_bindings::plan::plan(&s, None).unwrap();
+    for name in ["markov", "decomposition", "siblings", "placebo"] {
+        let of: Vec<_> = calls.iter().filter(|c| c.estimand == name).collect();
+        assert_eq!(of.len(), 1, "{name}");
+        assert!(!of[0].runs, "{name}");
+        assert!(
+            of[0].note.as_deref().unwrap().contains("version 0.3"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_key_of_version_0_3_is_refused_in_an_older_file() {
+    let as_0_2 = with("version = \"0.3\"", "version = \"0.2\"");
+    let m = refused(&as_0_2, Kind::Spec);
+    starts(&m, "estimands.decomposition.outcomes");
+    assert!(m.contains("needs specification version 0.3"), "{m}");
+    let only = |keep: &str| -> String {
+        // The 0.2 example with one key of 0.3 added.
+        EXAMPLE_V0_2.replacen("[inference]", &format!("{keep}\n\n[inference]"), 1)
+    };
+    for (added, path) in [
+        (
+            "[estimands.test]\nkind = \"markov_test\"\noutcomes = [\"activity\"]\n\
+             replicates = 9\nlandmarks = [18]",
+            "estimands.test.landmarks",
+        ),
+        (
+            "[estimands.split]\nkind = \"kitagawa\"\noutcomes = [\"earnings\"]",
+            "estimands.split.outcomes",
+        ),
+        (
+            "[estimands.fe]\nkind = \"within_family\"\nof = \"main_risk\"\nreplicates = 9",
+            "estimands.fe.replicates",
+        ),
+        (
+            "[estimands.nc]\nkind = \"negative_control\"\n\
+             exposure_ages = { from = 17, to = 20 }\nbirth_years = { from = 1988 }\n\
+             measure = \"ninth_grade_marks\"\nvalues = [\"mark\"]",
+            "estimands.nc.values",
+        ),
+    ] {
+        let m = refused(&only(added), Kind::Spec);
+        starts(&m, path);
+        assert!(m.contains("needs specification version 0.3"), "{m}");
+    }
+}
+
+#[test]
+fn the_keys_of_version_0_3_are_read() {
+    let s = spec::read(EXAMPLE).unwrap();
+    let Estimand::MarkovTest(markov) = &s.estimands["markov"] else {
+        panic!("markov is a markov_test");
+    };
+    assert_eq!(markov.transitions["activity"][1], ["idle", "working"]);
+    assert_eq!(markov.landmarks, [18.0, 20.0]);
+    let Estimand::Kitagawa(decomposition) = &s.estimands["decomposition"] else {
+        panic!("decomposition is a kitagawa");
+    };
+    assert_eq!(decomposition.mediator.as_deref(), Some("activity"));
+    assert_eq!(
+        (decomposition.age, decomposition.mediator_age),
+        (Some(24.0), Some(18.0))
+    );
+    let Estimand::WithinFamily(siblings) = &s.estimands["siblings"] else {
+        panic!("siblings is a within_family");
+    };
+    assert_eq!(siblings.specifications.len(), 3);
+    assert!(siblings.specifications[2].pooled);
+    assert_eq!(siblings.specifications[1].terms, ["birth_year"]);
+    let Estimand::NegativeControl(placebo) = &s.estimands["placebo"] else {
+        panic!("placebo is a negative_control");
+    };
+    assert_eq!(placebo.pools["late"], ["eczema", "neither"]);
+    assert_eq!(placebo.contrasts["late_minus_early"], ["late", "early"]);
+}
+
+#[test]
+fn the_rules_of_version_0_3_are_checked() {
+    let cases: [(&str, &str, &str); 14] = [
+        (
+            "[\"idle\", \"working\"]] }",
+            "[\"idle\", \"resting\"]] }",
+            "estimands.markov.transitions.activity[1]",
+        ),
+        (
+            "[\"idle\", \"working\"]] }",
+            "[\"idle\", \"idle\"]] }",
+            "estimands.markov.transitions.activity[1]",
+        ),
+        (
+            "transitions = { activity =",
+            "transitions = { weekly_activity =",
+            "estimands.markov.transitions",
+        ),
+        (
+            "landmarks = [18, 20]",
+            "landmarks = [18, 30]",
+            "estimands.markov.landmarks",
+        ),
+        (
+            "mediator = \"activity\"",
+            "mediator = \"earnings\"",
+            "estimands.decomposition.mediator",
+        ),
+        (
+            "mediator_age = 18",
+            "mediator_age = 25",
+            "estimands.decomposition.mediator_age",
+        ),
+        (
+            "states = { on_benefit = [\"on_benefit\"] }\n",
+            "states = { on_benefit = [\"on_benefit\"] }\nof = \"main_risk\"\n",
+            "estimands.decomposition.of",
+        ),
+        (
+            "measures = [\"wage_income\"]\nages",
+            "measures = [\"hospital\"]\nages",
+            "estimands.siblings.measures[0]",
+        ),
+        (
+            "{ name = \"adjusted_pooled\"",
+            "{ name = \"adjusted\"",
+            "estimands.siblings.specifications[2].name",
+        ),
+        (
+            "{ name = \"adjusted\", terms = [\"birth_year\"] }",
+            "{ name = \"adjusted\", terms = [\"exposed\"] }",
+            "estimands.siblings.specifications[1].terms[0]",
+        ),
+        (
+            "ages = [20, 22]\nspecifications",
+            "ages = []\nspecifications",
+            "estimands.siblings.ages",
+        ),
+        (
+            "late_minus_early = [\"late\", \"early\"]",
+            "late_minus_early = [\"late\", \"middle\"]",
+            "estimands.placebo.contrasts.late_minus_early",
+        ),
+        (
+            "pools = { early = [\"asthma\"],",
+            "pools = { standardised = [\"asthma\"],",
+            "estimands.placebo.pools.standardised",
+        ),
+        (
+            "by = \"condition_group\"\nvalues",
+            "values",
+            "estimands.placebo.by",
+        ),
+    ];
+    for (from, to, path) in cases {
+        starts(&refused(&with(from, to), Kind::Spec), path);
+    }
 }

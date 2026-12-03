@@ -246,6 +246,27 @@ Version 0.2 added:
 From 0.2 a `rank_sets` must name the column it ranks; an older file may
 leave it out, and the plan lists such a call as one that does not run.
 
+Version 0.3 added the keys that let four kinds run, each with the
+smallest set that covers a study's use of the kind:
+
+- `transitions`, a table from a state outcome to its `[from, to]` pairs,
+  and `landmarks` on a `markov_test`;
+- `outcomes`, `states`, `measures`, `age`, `mediator` and `mediator_age`
+  on a `kitagawa`, which then names its own values instead of refining an
+  estimand with `of`;
+- `outcomes`, `states`, `measures`, `ages` and `specifications` on a
+  `within_family`, each specification a `name`, the `terms` fitted
+  besides the exposure and a `pooled` flag;
+- `by`, `values`, `pools` and `contrasts` on a `negative_control`, the pools
+  and contrasts as tables by name;
+- `replicates` on the last three.
+
+A value of a `kitagawa` or a `within_family` is an event outcome by an age,
+a named group of a state outcome's states at an age, or a measure of an
+amount outcome at an age, and its column is named after it. These estimands
+without their 0.3 keys are planned as calls that do not run, so a 0.2 file
+still plans.
+
 ## The plan
 
 `plan(spec, arm)` turns a specification, or one of its arms, into the calls
@@ -257,8 +278,11 @@ replicates; `by` is the estimand's. A call that reads another call's result,
 as `e_value` reads the ratio bands, names that call's slice in `reads`. Loading data stays outside the packages. A call names
 the outcome it reads, the reporting age to which its cohorts are observed
 in full, the subgroup axis of a call per axis, and the columns its frame
-must have, and the caller builds the frame. An estimand of a kind the core
-does not run yet is listed with `runs = false` and a note.
+must have, and the caller builds the frame. Where the caller supplies
+something the specification cannot, such as the reference shares of a
+negative control, the note says so. An estimand the plan cannot run as
+declared is listed with `runs = false` and a note, as are a typology's
+null-model and sensitivity checks, which have no call yet.
 
 Every bootstrap draws from the one root seed through a slice, a short text
 naming the analysis, such as `primary:<outcome>` or
