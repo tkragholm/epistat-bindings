@@ -175,6 +175,45 @@ analysis, which would make the file long and every new subgroup level a
 new key; and seeds numbered in the order of the calls, which would move
 every seed after an analysis that is added.
 
+## Running a specification
+
+A study's tables come from three steps, and only the middle one is in the
+packages.
+
+1. The caller builds frames. A frame is one outcome, at one reporting age,
+   for one subgroup axis where the call has one: the call's `outcome`,
+   `reporting_age` and `axis` say which, and `columns` names what it must
+   hold. Building it means reading the registers, applying the outcome's
+   builder, keeping the cohorts observed in full to the reporting age,
+   coding the event, the arm, the design weight and the cluster codes from
+   0, and, under a standardised design, the per-axis reweighting the plan's
+   note describes. Columns a call compares, such as the classifications of
+   a concordance or the parts of a mean difference, are the caller's too,
+   and the note names them.
+2. The packages run the plan. `plan(spec, arm)` lists the calls, and
+   `estimate(call.kind, frame, call.params)` runs one. The parameters go
+   in unchanged: the seeds of every call are fixed by the specification's
+   root seed and the call's slice, so a caller that edits them leaves the
+   study's draws.
+3. The caller writes tables. Each result is tagged with the identity of
+   its call, `estimand`, `outcome`, `label`, `reporting_age` and `axis`,
+   as leading columns, and the results of one estimand are stacked into one
+   table named by the estimand's key in the specification. The disclosure
+   rules of the data owner are applied to that table before it leaves the
+   server.
+
+The loop of step 2 is short enough that each package could offer it as a
+`run(spec, frames)` that takes a function from a call to its frame and
+returns the tables. It is not offered yet: the frames of a large study do
+not fit in memory together, the order in which a caller builds them is
+where its run time goes, and a caller that holds the loop can cache a frame
+across the calls that share it.
+
+What stays outside on purpose: reading registers, building outcomes,
+disclosure control, and the layout of files. These differ between data
+owners and servers, and the packages' results do not depend on them once
+the frame is fixed.
+
 ## Python and R identical
 
 Both packages hand the same Arrow columns and the same parameter text to the
