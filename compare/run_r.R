@@ -1,6 +1,7 @@
-# The R side of python_r.py: runs risk_difference under each draw on each
-# dataset the Python side wrote and writes the result beside it, all as Arrow
-# IPC streams.
+# The R side of python_r.py: runs risk_difference under each draw and
+# weights_recomputed on each dataset the Python side wrote, and
+# state_occupation on each stay dataset, and writes the result beside it, all
+# as Arrow IPC streams.
 #
 #   Rscript compare/run_r.R DIR NAME...
 
@@ -36,4 +37,12 @@ for (name in args[-1]) {
     write_nanoarrow(result, file.path(dir, paste0(name, ".", draw, ".r.arrows")))
     cat(sprintf("%s %s: R %.2f s\n", name, draw, seconds))
   }
+  seconds <- system.time(result <- weights_recomputed(
+    frame,
+    ages = p$ages[[1]], stratum = c("entry_cohort", "sex"),
+    replicates = p$replicates, seed = p$seed, cause = p$cause,
+    level = p$level, slice = "compare:weights", draws = TRUE
+  ))[["elapsed"]]
+  write_nanoarrow(result, file.path(dir, paste0(name, ".weights.r.arrows")))
+  cat(sprintf("%s weights: R %.2f s\n", name, seconds))
 }

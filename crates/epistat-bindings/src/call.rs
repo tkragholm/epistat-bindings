@@ -9,10 +9,10 @@
 use arrow_array::RecordBatch;
 
 use crate::error::{Error, Result};
-use crate::{risk_difference, state_occupation};
+use crate::{risk_difference, state_occupation, weights_recomputed};
 
 /// The kinds [`call`] runs.
-pub const KINDS: [&str; 2] = ["risk_difference", "state_occupation"];
+pub const KINDS: [&str; 3] = ["risk_difference", "state_occupation", "weights_recomputed"];
 
 /// Runs the estimator `kind` on `frame` with the parameters in `params`, a
 /// TOML table.
@@ -31,6 +31,10 @@ pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch
         "state_occupation" => {
             let params = state_occupation::Params::from_toml(params)?;
             state_occupation::run(frame, &params)
+        }
+        "weights_recomputed" => {
+            let params = weights_recomputed::Params::from_toml(params)?;
+            weights_recomputed::run(frame, &params)
         }
         other => Err(Error::unsupported(format!(
             "no call of kind \"{other}\"; this version runs {}",

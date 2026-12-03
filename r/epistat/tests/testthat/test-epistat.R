@@ -116,3 +116,23 @@ test_that("the state occupation reads each arm at each age", {
                                 replicates = 0, seed = 1),
                "column from", class = "epistat_input_error")
 })
+
+test_that("the weights recomputed read both intervals from one draw", {
+  frame <- data.frame(
+    time = c(1, 2, 3, 4, 5, 6, 2.5, 3.5),
+    event = c(1L, 0L, 1L, 1L, 0L, 0L, 1L, 0L),
+    weight = c(1, 1, 1, 1, 2, 2, 0.5, 0.5),
+    exposed = rep(c(TRUE, FALSE), each = 4),
+    family = 0:7,
+    sex = rep(c("m", "f"), 4)
+  )
+  result <- weights_recomputed(frame, ages = c(2, 4), stratum = "sex",
+                               replicates = 50, seed = 1, draws = TRUE)
+  expect_equal(result$replicates, c(50, 50))
+  expect_equal(lengths(result$fixed_draws), c(50L, 50L))
+  difference <- risk_difference(frame, ages = c(2, 4), replicates = 0, seed = 1)
+  expect_identical(result$estimate, difference$estimate)
+  expect_error(weights_recomputed(frame, ages = 2, stratum = character(),
+                                  replicates = 5, seed = 1),
+               "stratum", class = "epistat_input_error")
+})

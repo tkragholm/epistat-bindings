@@ -326,6 +326,7 @@ dependencies = [
  "epistat-core",
  "epistat-inference",
  "epistat-rng",
+ "epistat-stats",
  "epistat-survival",
  "serde",
  "serde_json",

@@ -12,6 +12,7 @@ publish.workspace = true
 epistat-core.workspace = true
 epistat-inference.workspace = true
 epistat-rng.workspace = true
+epistat-stats.workspace = true
 epistat-survival.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

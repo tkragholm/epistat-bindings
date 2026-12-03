@@ -39,6 +39,10 @@
 //! | `risk_difference` refining another (`of`) | one per reporting set of that estimand and `by` axis | `subgroup:<axis>:<label>`, then `:<level>` per level |
 //! | the same with `interaction = true` | one per reporting set and axis, with the draws | `interaction:<label>:<axis>` |
 //! | `state_occupation` | one per outcome | `<outcome>`, then `:exposed` or `:comparator`, and for the time in state `:expectancy:` before the arm |
+//! | `weights_recomputed` | one per reporting set | `weights_recomputed:<label>` |
+//!
+//! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
+//! runs only under the standardised design, whose weights are stratum ratios.
 //!
 //! An estimand of a kind this version does not run is listed with
 //! `runs = false` and a note, and so is a part of a running estimand that
@@ -54,7 +58,9 @@
 use serde::Serialize;
 
 use crate::error::Result;
-use crate::spec::{AlsoReport, Estimand, Outcome, ReportingSets, RiskDifference, Spec};
+use crate::spec::{
+    AlsoReport, Estimand, Outcome, ReportingSets, RiskDifference, Spec, WeightsRecomputed,
+};
 
 /// One call of a plan.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -117,6 +123,7 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
                     ));
                 }
             }
+            Estimand::WeightsRecomputed(e) => weights_recomputed(&spec, name, e, &mut calls),
             other => calls.push(not_run(name, kind_name(other), None)),
         }
     }
@@ -359,6 +366,39 @@ fn state_occupation(
         runs: crate::KINDS.contains(&"state_occupation"),
         note: (!crate::KINDS.contains(&"state_occupation"))
             .then(|| "this version has no call of kind state_occupation".to_owned()),
+    }
+}
+
+fn weights_recomputed(spec: &Spec, name: &str, e: &WeightsRecomputed, calls: &mut Vec<Call>) {
+    let standardised = !spec.comparison.design.is_matched();
+    for outcome in &e.outcomes {
+        for set in sets(spec, outcome, &spec.outcomes[outcome]) {
+            let mut params = toml::Table::new();
+            params.insert("ages".into(), values(&set.ages));
+            params.insert("cause".into(), toml::Value::Integer(1));
+            params.extend(inference(spec, Some(e.replicates)));
+            params.insert(
+                "slice".into(),
+                toml::Value::String(format!("weights_recomputed:{}", set.label)),
+            );
+            params.insert("stratum".into(), values(&spec.comparison.keys));
+            calls.push(Call {
+                estimand: name.to_owned(),
+                kind: "weights_recomputed".into(),
+                outcome: Some(set.outcome.clone()),
+                label: Some(set.label.clone()),
+                reporting_age: set.reporting_age,
+                axis: None,
+                columns: time_to_event_columns(&spec.comparison.keys),
+                params: Some(params),
+                runs: standardised,
+                note: (!standardised).then(|| {
+                    "a matched design's weights are not stratum ratios, so there is \
+                     nothing to recompute"
+                        .to_owned()
+                }),
+            });
+        }
     }
 }
 

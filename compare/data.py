@@ -196,6 +196,9 @@ def stays(people: int, seed: int, *, daily: bool = False) -> pa.Table:
     )
 
 
+#: The strata of the weights_recomputed call on the risk difference datasets.
+STRATUM = ["entry_cohort", "sex"]
+
 #: The state occupation datasets, with the ages they are read at.
 STAY_DATASETS = {
     "stays_yearly": (lambda: stays(30_000, 21), [20.0, 25.0, 30.0]),

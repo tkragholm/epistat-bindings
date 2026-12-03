@@ -141,3 +141,31 @@ fn the_state_occupation_reads_the_states_and_the_absorbing_state() {
     epistat_bindings::state_occupation::Params::from_toml(&occupancy[0].params_toml().unwrap())
         .expect("the planned parameters are the call's");
 }
+
+#[test]
+fn the_weights_are_recomputed_only_under_standardisation() {
+    let matched = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let reweighted = calls_of(&matched, "reweighted");
+    assert!(reweighted.iter().all(|c| !c.runs && c.note.is_some()));
+    let text = EXAMPLE.replace("design = \"exact_matched\"", "design = \"standardised\"");
+    let standardised = plan(&spec::read(&text).unwrap(), None).unwrap();
+    let reweighted = calls_of(&standardised, "reweighted");
+    assert_eq!(reweighted.len(), 1, "one reporting set under all_cohorts");
+    assert!(reweighted.iter().all(|c| c.runs));
+    let params = reweighted[0].params.as_ref().unwrap();
+    assert_eq!(
+        params["slice"].as_str(),
+        Some("weights_recomputed:school_completion")
+    );
+    assert_eq!(params["replicates"].as_integer(), Some(49));
+    let keys: Vec<_> = params["stratum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["entry_cohort", "sex", "region"]);
+    assert!(reweighted[0].columns.iter().any(|c| c == "region"));
+    epistat_bindings::weights_recomputed::Params::from_toml(&reweighted[0].params_toml().unwrap())
+        .expect("the planned parameters are the call's");
+}

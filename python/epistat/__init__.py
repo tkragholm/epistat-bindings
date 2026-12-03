@@ -35,6 +35,7 @@ __all__ = [
     "read_spec",
     "risk_difference",
     "state_occupation",
+    "weights_recomputed",
 ]
 
 
@@ -271,6 +272,72 @@ def state_occupation(
     if origin is not None:
         params["origin"] = float(origin)
     return estimate("state_occupation", frame, params)
+
+
+def weights_recomputed(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    stratum: Sequence[str],
+    replicates: int,
+    seed: int,
+    cause: int = 1,
+    level: float = 0.95,
+    slice: str | None = None,
+    places: int = 15,
+    draws: bool = False,
+) -> ArrowFrame:
+    """The risk difference's interval with the standardisation weights fixed and recomputed.
+
+    Each replicate of a clustered bootstrap reads the difference twice: with
+    each row's weight as given, and with a comparator's weight recomputed as
+    the ratio of exposed to comparator in its stratum from the replicate's
+    cluster weights. The frame is that of :func:`risk_difference` with the
+    ``stratum`` columns the weights were built on.
+
+    The result has one row per age: ``estimate`` and ``horizon`` as in
+    :func:`risk_difference`, ``fixed_lower``, ``fixed_upper`` and
+    ``fixed_se``, ``recomputed_lower``, ``recomputed_upper`` and
+    ``recomputed_se``, and ``replicates``, the replicates in which both
+    differences are defined.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float
+        Ages at which the difference is read.
+    stratum : sequence of str
+        The columns of the strata.
+    replicates : int
+        Bootstrap replicates.
+    seed : int
+        Seed of the draw.
+    cause : int, default 1
+        The cause whose incidence is compared.
+    level : float, default 0.95
+        Coverage of the intervals.
+    slice : str, optional
+        Seed the draw with this slice of ``seed``.
+    places : int, default 15
+        Decimals each term of the stratum counts is rounded to before the
+        terms are added exactly.
+    draws : bool, default False
+        Also return the replicates in ``fixed_draws`` and ``recomputed_draws``.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "stratum": list(stratum),
+        "places": places,
+        "draws": draws,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("weights_recomputed", frame, params)
 
 
 def _toml(params: Mapping[str, Any]) -> str:

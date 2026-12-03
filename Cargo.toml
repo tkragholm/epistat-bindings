@@ -18,6 +18,7 @@ publish = false
 epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d" }
 epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d", default-features = false }
 epistat-rng = { version = "0.2.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d" }
+epistat-stats = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d", default-features = false }
 epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d", default-features = false }
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "60", default-features = false }

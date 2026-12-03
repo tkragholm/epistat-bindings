@@ -1,9 +1,10 @@
 """Python and R on the same frames: every result column compared bit for bit.
 
 Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
-under each draw of ``data.DRAWS``, and ``state_occupation`` with the draws
-on the stay datasets, from Python and, through ``run_r.R``, from R, and compares every value of
-every column, nulls included. Inputs reach R and results come back as Arrow
+under each draw of ``data.DRAWS`` and ``weights_recomputed`` with the draws
+on the same frames, and ``state_occupation`` with the draws on the stay
+datasets, from Python and, through ``run_r.R``, from R, and compares every
+value of every column, nulls included. Inputs reach R and results come back as Arrow
 IPC streams, so no number passes through text.
 
     python compare/python_r.py [OUT_DIR]
@@ -42,7 +43,7 @@ def same(a: pa.Table, b: pa.Table) -> list[str]:
         x, y = a.column(name).to_pylist(), b.column(name).to_pylist()
         if pa.types.is_string(a.schema.field(name).type):
             ok = x == y
-        elif name == "draws":
+        elif pa.types.is_list(a.schema.field(name).type):
             ok = all(
                 (u is None and v is None)
                 or (u is not None and v is not None and [bits(t) for t in u] == [bits(t) for t in v])
@@ -76,6 +77,20 @@ def main(out: Path) -> int:
             )
             print(f"{name} {draw}: Python {time.perf_counter() - start:.2f} s")
             data.write(pa.table(result), out / f"{name}.{draw}.python.arrows")
+        start = time.perf_counter()
+        result = epistat.weights_recomputed(
+            frame,
+            ages=p["ages"],
+            stratum=data.STRATUM,
+            replicates=p["replicates"],
+            seed=int(p["seed"]),
+            cause=p["cause"],
+            level=p["level"],
+            slice="compare:weights",
+            draws=True,
+        )
+        print(f"{name} weights: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.weights.python.arrows")
     for name, (_, ages) in data.STAY_DATASETS.items():
         frame = data.read(out / f"{name}.arrows")
         start = time.perf_counter()
@@ -101,7 +116,7 @@ def main(out: Path) -> int:
     failed = 0
     print(f"{'dataset':<15}{'draw':<10}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
     for name in names:
-        for draw in data.DRAWS:
+        for draw in [*data.DRAWS, "weights"]:
             py = data.read(out / f"{name}.{draw}.python.arrows")
             r = data.read(out / f"{name}.{draw}.r.arrows")
             # R returns the list column as list<double> under its own field name.

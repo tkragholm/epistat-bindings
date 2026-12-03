@@ -189,3 +189,25 @@ def test_the_state_occupation_reads_each_arm_at_each_age():
     with pytest.raises(epistat.InputError, match="origin"):
         epistat.state_occupation(stays(), ages=[1], states=["a", "b"], replicates=0, seed=1,
                                  time_in_state=True)
+
+
+def test_the_weights_recomputed_read_both_intervals_from_one_draw():
+    frame = pa.table(
+        {
+            "time": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 2.5, 3.5],
+            "event": pa.array([1, 0, 1, 1, 0, 0, 1, 0], pa.int32()),
+            "weight": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 0.5, 0.5],
+            "exposed": [True] * 4 + [False] * 4,
+            "family": pa.array(range(8), pa.int32()),
+            "sex": ["m", "f"] * 4,
+        }
+    )
+    result = pl.DataFrame(
+        epistat.weights_recomputed(frame, ages=[2, 4], stratum=["sex"], replicates=50, seed=1, draws=True)
+    )
+    assert result["replicates"].to_list() == [50, 50]
+    assert result["fixed_draws"].list.len().to_list() == [50, 50]
+    difference = pl.DataFrame(epistat.risk_difference(frame, ages=[2, 4], replicates=0, seed=1))
+    assert result["estimate"].to_list() == difference["estimate"].to_list()
+    with pytest.raises(epistat.InputError, match="stratum"):
+        epistat.weights_recomputed(frame, ages=[2], stratum=[], replicates=5, seed=1)
