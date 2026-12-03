@@ -1,5 +1,5 @@
 # The R side of python_r.py: runs risk_difference under each draw and
-# weights_recomputed and rank_sets on each dataset the Python side wrote, and
+# weights_recomputed, rank_sets and risk_ratio on each dataset the Python side wrote, and
 # state_occupation on each stay dataset, and writes the result beside it, all
 # as Arrow IPC streams.
 #
@@ -7,6 +7,17 @@
 
 library(epistat)
 library(nanoarrow)
+
+# The package returns a list column as a plain list, and nanoarrow infers its
+# Arrow type only from a vctrs list_of.
+write_result <- function(result, path) {
+  for (name in names(result)) {
+    if (is.list(result[[name]])) {
+      result[[name]] <- vctrs::as_list_of(result[[name]], .ptype = double())
+    }
+  }
+  write_nanoarrow(result, path)
+}
 
 args <- commandArgs(trailingOnly = TRUE)
 dir <- args[[1]]
@@ -19,7 +30,7 @@ for (name in args[-1]) {
       replicates = p$replicates, seed = p$seed, level = p$level,
       slice = p$slice, time_in_state = TRUE, origin = p$origin, draws = TRUE
     )))[["elapsed"]]
-    write_nanoarrow(result, file.path(dir, paste0(name, ".r.arrows")))
+    write_result(result, file.path(dir, paste0(name, ".r.arrows")))
     cat(sprintf("%s: R %.2f s\n", name, seconds))
     next
   }
@@ -36,7 +47,7 @@ for (name in args[-1]) {
       ages = p$ages[[1]], replicates = p$replicates, seed = p$seed,
       cause = p$cause, level = p$level, by = p$by[[1]], draws = TRUE
     ), draws[[draw]])))[["elapsed"]]
-    write_nanoarrow(result, file.path(dir, paste0(name, ".", draw, ".r.arrows")))
+    write_result(result, file.path(dir, paste0(name, ".", draw, ".r.arrows")))
     cat(sprintf("%s %s: R %.2f s\n", name, draw, seconds))
   }
   seconds <- system.time(result <- weights_recomputed(
@@ -45,7 +56,7 @@ for (name in args[-1]) {
     replicates = p$replicates, seed = p$seed, cause = p$cause,
     level = p$level, slice = "compare:weights", draws = TRUE
   ))[["elapsed"]]
-  write_nanoarrow(result, file.path(dir, paste0(name, ".weights.r.arrows")))
+  write_result(result, file.path(dir, paste0(name, ".weights.r.arrows")))
   cat(sprintf("%s weights: R %.2f s\n", name, seconds))
   seconds <- system.time(result <- rank_sets(
     frame,
@@ -54,6 +65,14 @@ for (name in args[-1]) {
     level = p$level, slice = "compare:ranks",
     stratum = c("entry_cohort", "sex")
   ))[["elapsed"]]
-  write_nanoarrow(result, file.path(dir, paste0(name, ".ranks.r.arrows")))
+  write_result(result, file.path(dir, paste0(name, ".ranks.r.arrows")))
   cat(sprintf("%s ranks: R %.2f s\n", name, seconds))
+  seconds <- system.time(result <- risk_ratio(
+    frame,
+    ages = p$ages[[1]], replicates = p$replicates, seed = p$seed,
+    cause = p$cause, level = p$level, by = p$by[[1]],
+    slice = "compare:ratio", draws = TRUE
+  ))[["elapsed"]]
+  write_result(result, file.path(dir, paste0(name, ".ratio.r.arrows")))
+  cat(sprintf("%s ratio: R %.2f s\n", name, seconds))
 }

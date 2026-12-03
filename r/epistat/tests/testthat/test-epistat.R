@@ -175,3 +175,19 @@ test_that("the rank sets rank each level at each age", {
   expect_equal(sort(result$rank[result$age == 3]), c(1, 2, 3))
   expect_true(all(result$rank_low <= result$rank & result$rank <= result$rank_high))
 })
+
+test_that("the ratio scale holds both arms and their ratio", {
+  result <- risk_ratio(frame, ages = c(2, 4), replicates = 40, seed = 3)
+  difference <- risk_difference(frame, ages = c(2, 4), replicates = 40, seed = 3)
+  expect_identical(result$exposed - result$comparator, difference$estimate)
+  positive <- result$comparator > 0
+  expect_identical(result$ratio[positive], (result$exposed / result$comparator)[positive])
+  expect_true(all(is.na(result$ratio[!positive])))
+  expect_identical(result$horizon, difference$horizon)
+})
+
+test_that("an empty list in a list column stays empty", {
+  early <- risk_ratio(frame, ages = 0.5, replicates = 5, seed = 1, draws = TRUE)
+  expect_identical(early$ratio_draws[[1]], numeric(0))
+  expect_length(early$exposed_draws[[1]], 5)
+})

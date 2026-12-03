@@ -347,7 +347,7 @@ struct Columns<'a> {
 
 /// The slice of cell `c`: `slice` with `{axis}` replaced by the cell's axis,
 /// then `:` and its level, the whole frame being `all` in both.
-fn cell_slice(slice: &str, cells: &Cells, c: usize) -> String {
+pub(crate) fn cell_slice(slice: &str, cells: &Cells, c: usize) -> String {
     let (axis, level) = if cells.axis[c] == OVERALL {
         (ALL, ALL)
     } else {

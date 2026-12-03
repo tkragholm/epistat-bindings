@@ -50,6 +50,12 @@ with. Stays of no length, stays that overlap and a return after a gap in
 another state are refused rather than repaired: joining or dropping such
 stays is a choice about the data, which belongs where the frame is built.
 
+`risk_ratio` is the ratio scale of `risk_difference`, with the same cells,
+draws and seeds. It returns each arm's incidence and their ratio, and forms
+the ratio of a replicate from the two arms of that replicate, so the
+interval is that of the ratio. A ratio is undefined where the comparator's
+incidence is not positive, in the estimate and in a replicate.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame

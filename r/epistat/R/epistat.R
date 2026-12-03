@@ -139,6 +139,51 @@ risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
   estimate("risk_difference", frame, params)
 }
 
+#' Each arm's Aalen-Johansen cumulative incidence and their ratio
+#'
+#' The ratio scale of [risk_difference()], with its frame, cells, draws,
+#' seeds and parameters. A replicate's ratio is formed from the two arms of
+#' that replicate, so the interval is that of the ratio.
+#'
+#' @inheritParams risk_difference
+#' @param draws Also return the replicates in `exposed_draws`,
+#'   `comparator_draws` and `ratio_draws`, the last holding only the
+#'   replicates whose ratio is defined.
+#' @return A data frame with one row per cell and age: `axis`, `level`,
+#'   `age`, `exposed` and `comparator` (each arm's incidence) and `ratio`
+#'   (exposed over comparator), each with its percentile interval in
+#'   `_lower` and `_upper` columns, and `horizon`. The arms are `NA` past the
+#'   horizon, and the ratio also where the comparator's incidence is not
+#'   positive.
+#' @examples
+#' frame <- data.frame(
+#'   time = c(1, 2, 3, 4, 5, 6, 2.5, 3.5),
+#'   event = c(1L, 0L, 2L, 1L, 0L, 1L, 1L, 0L),
+#'   exposed = rep(c(TRUE, FALSE), each = 4),
+#'   family = c(0L, 1L, 2L, 3L, 4L, 5L, 6L, 6L)
+#' )
+#' risk_ratio(frame, ages = c(2, 4), replicates = 50, seed = 1)
+#' @export
+risk_ratio <- function(frame, ages, replicates, seed, cause = 1L,
+                       level = 0.95, by = character(), draws = FALSE,
+                       draw = "shared", slice = NULL, overall = TRUE,
+                       stratum = character()) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    cause = as.integer(cause),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    by = as.list(as.character(by)),
+    draws = draws,
+    draw = draw,
+    overall = overall,
+    stratum = as.list(as.character(stratum))
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("risk_ratio", frame, params)
+}
+
 #' Joint confidence sets for the ranks of the levels of an axis
 #'
 #' The levels are the cells of [risk_difference()] with `by = axis` and
@@ -350,7 +395,8 @@ convert_list <- function(array) {
   }
   lapply(seq_len(length), function(i) {
     if (!present[[i]]) return(NULL)
-    values[(offsets[[start + i]] + 1L):offsets[[start + i + 1L]]]
+    values[seq.int(offsets[[start + i]] + 1L, length.out =
+      offsets[[start + i + 1L]] - offsets[[start + i]])]
   })
 }
 

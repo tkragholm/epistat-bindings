@@ -35,6 +35,7 @@ __all__ = [
     "rank_sets",
     "read_spec",
     "risk_difference",
+    "risk_ratio",
     "state_occupation",
     "weights_recomputed",
 ]
@@ -209,6 +210,54 @@ def risk_difference(
     if slice is not None:
         params["slice"] = slice
     return estimate("risk_difference", frame, params)
+
+
+def risk_ratio(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    replicates: int,
+    seed: int,
+    cause: int = 1,
+    level: float = 0.95,
+    by: Sequence[str] = (),
+    draws: bool = False,
+    draw: str = "shared",
+    slice: str | None = None,
+    overall: bool = True,
+    stratum: Sequence[str] = (),
+) -> ArrowFrame:
+    """Each arm's Aalen-Johansen cumulative incidence and their ratio, with a clustered bootstrap.
+
+    The ratio scale of :func:`risk_difference`, with its frame, cells, draws,
+    seeds and parameters. A replicate's ratio is formed from the two arms of
+    that replicate, so the interval is that of the ratio.
+
+    The result has one row per cell and age: ``exposed`` and ``comparator``
+    (each arm's incidence) and ``ratio`` (exposed over comparator), each with
+    its percentile interval in ``_lower`` and ``_upper`` columns, and
+    ``horizon``. The arms are null past the horizon, and the ratio also where
+    the comparator's incidence is not positive. With ``draws`` the replicates
+    follow in ``exposed_draws``, ``comparator_draws`` and ``ratio_draws``, the
+    last holding only the replicates whose ratio is defined.
+
+    Parameters are those of :func:`risk_difference`.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "by": list(by),
+        "draws": draws,
+        "draw": draw,
+        "overall": overall,
+        "stratum": list(stratum),
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("risk_ratio", frame, params)
 
 
 def rank_sets(

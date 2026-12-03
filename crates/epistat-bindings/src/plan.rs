@@ -36,6 +36,7 @@
 //! | estimand | call | slice |
 //! | --- | --- | --- |
 //! | `risk_difference` over outcomes | one per reporting set | `primary:<label>`, then `:all` for the whole frame |
+//! | the same with the `ratio` scale | a `risk_ratio` call per reporting set, the whole frame under the shared draw | `bands:<label>` |
 //! | `risk_difference` refining another (`of`) | one per reporting set of that estimand and `by` axis | `subgroup:<axis>:<label>`, then `:<level>` per level |
 //! | the same with `interaction = true` | one per reporting set and axis, with the draws | `interaction:<label>:<axis>` |
 //! | `state_occupation` | one per outcome | `<outcome>`, then `:exposed` or `:comparator`, and for the time in state `:expectancy:` before the arm |
@@ -52,8 +53,7 @@
 //! same keys and the same frame under that design.
 //!
 //! An estimand of a kind this version does not run is listed with
-//! `runs = false` and a note, and so is a part of a running estimand that
-//! has no call yet, such as the ratio scale of a risk difference.
+//! `runs = false` and a note.
 //!
 //! # The frame
 //!
@@ -290,23 +290,13 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                         format!("primary:{{axis}}:{}", set.label)
                     };
                     calls.push(call(&e.by, slice, true, false));
-                    for scale in &e.scales {
-                        if *scale == crate::spec::Scale::Ratio {
-                            calls.push(Call {
-                                outcome: Some(set.outcome.clone()),
-                                label: Some(set.label.clone()),
-                                reporting_age: set.reporting_age,
-                                ..not_run(
-                                    name,
-                                    "risk_difference".into(),
-                                    Some(
-                                        "the ratio scale, each arm's incidence and their ratio \
-                                         from the same draws, has no call yet"
-                                            .into(),
-                                    ),
-                                )
-                            });
+                    if e.scales.contains(&crate::spec::Scale::Ratio) {
+                        let mut ratio = call(&[], format!("bands:{}", set.label), true, true);
+                        ratio.kind = "risk_ratio".into();
+                        if let Some(params) = &mut ratio.params {
+                            params.remove("draws");
                         }
+                        calls.push(ratio);
                     }
                 }
                 Some(axes) => {

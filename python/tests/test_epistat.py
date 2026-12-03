@@ -249,3 +249,16 @@ def test_the_rank_sets_rank_each_level_at_each_age():
     assert result.height == 6
     assert sorted(result.filter(pl.col("age") == 3.0)["rank"].to_list()) == [1, 2, 3]
     assert (result["rank_low"] <= result["rank"]).all() and (result["rank"] <= result["rank_high"]).all()
+
+
+def test_the_ratio_scale_holds_both_arms_and_their_ratio():
+    result = pl.DataFrame(epistat.risk_ratio(frame(), ages=[2, 4], replicates=40, seed=3, draws=True))
+    difference = pl.DataFrame(epistat.risk_difference(frame(), ages=[2, 4], replicates=40, seed=3))
+    assert result.columns[:4] == ["axis", "level", "age", "exposed"]
+    for row, other in zip(result.iter_rows(named=True), difference.iter_rows(named=True), strict=True):
+        assert row["exposed"] - row["comparator"] == other["estimate"]
+        if row["comparator"] > 0:
+            assert row["ratio"] == row["exposed"] / row["comparator"]
+        else:
+            assert row["ratio"] is None
+        assert len(row["exposed_draws"]) == 40

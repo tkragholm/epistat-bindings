@@ -2,7 +2,8 @@
 
 Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
 under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws and
-``rank_sets`` of the diagnosis groups on the same frames, and ``state_occupation`` with the draws on the stay
+``rank_sets`` of the diagnosis groups and ``risk_ratio`` with the draws on
+the same frames, and ``state_occupation`` with the draws on the stay
 datasets, from Python and, through ``run_r.R``, from R, and compares every
 value of every column, nulls included. Inputs reach R and results come back as Arrow
 IPC streams, so no number passes through text.
@@ -105,6 +106,20 @@ def main(out: Path) -> int:
         )
         print(f"{name} ranks: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.ranks.python.arrows")
+        start = time.perf_counter()
+        result = epistat.risk_ratio(
+            frame,
+            ages=p["ages"],
+            replicates=p["replicates"],
+            seed=int(p["seed"]),
+            cause=p["cause"],
+            level=p["level"],
+            by=p["by"],
+            slice="compare:ratio",
+            draws=True,
+        )
+        print(f"{name} ratio: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.ratio.python.arrows")
     for name, (_, ages) in data.STAY_DATASETS.items():
         frame = data.read(out / f"{name}.arrows")
         start = time.perf_counter()
@@ -130,7 +145,7 @@ def main(out: Path) -> int:
     failed = 0
     print(f"{'dataset':<15}{'draw':<10}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
     for name in names:
-        for draw in [*data.DRAWS, "weights", "ranks"]:
+        for draw in [*data.DRAWS, "weights", "ranks", "ratio"]:
             py = data.read(out / f"{name}.{draw}.python.arrows")
             r = data.read(out / f"{name}.{draw}.r.arrows")
             # R returns the list column as list<double> under its own field name.
@@ -138,7 +153,7 @@ def main(out: Path) -> int:
             differ = same(py, r)
             failed += bool(differ)
             rows_in = data.read(out / f"{name}.arrows").num_rows
-            defined = py.num_rows - py.column("estimate").null_count
+            defined = py.num_rows - py.column("ratio" if draw == "ratio" else "estimate").null_count
             verdict = "identical" if not differ else "differ in " + ", ".join(differ)
             print(f"{name:<15}{draw:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
     for name in data.STAY_DATASETS:

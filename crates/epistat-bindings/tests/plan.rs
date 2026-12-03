@@ -215,3 +215,22 @@ fn the_rank_sets_rank_the_levels_of_their_column() {
     let calls = plan(&spec::read(&unnamed).unwrap(), None).unwrap();
     assert!(calls_of(&calls, "ranks").iter().all(|c| !c.runs));
 }
+
+#[test]
+fn the_ratio_scale_is_a_risk_ratio_call_on_the_whole_frame() {
+    let both = EXAMPLE.replace(
+        "scales = [\"difference\"]",
+        "scales = [\"difference\", \"ratio\"]",
+    );
+    let calls = plan(&spec::read(&both).unwrap(), None).unwrap();
+    let ratios: Vec<_> = calls_of(&calls, "main_risk")
+        .into_iter()
+        .filter(|c| c.kind == "risk_ratio")
+        .collect();
+    assert_eq!(ratios.len(), 2, "one per outcome");
+    assert!(ratios.iter().all(|c| c.runs));
+    let params = Params::from_toml(&ratios[0].params_toml().unwrap()).unwrap();
+    assert_eq!(params.slice.as_deref(), Some("bands:school_completion"));
+    assert!(params.overall && params.by.is_empty() && !params.draws);
+    assert_eq!(text(ratios[0], "draw"), "shared");
+}
