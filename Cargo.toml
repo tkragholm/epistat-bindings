@@ -15,9 +15,9 @@ publish = false
 [workspace.dependencies]
 # epistat from its repository until the methods used here are published;
 # with a release the git source goes and the versions stay.
-epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", rev = "d540fe1e54f66bea62c12763285a43710253a528" }
-epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "d540fe1e54f66bea62c12763285a43710253a528", default-features = false }
-epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "d540fe1e54f66bea62c12763285a43710253a528", default-features = false }
+epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d" }
+epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d", default-features = false }
+epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d", default-features = false }
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
