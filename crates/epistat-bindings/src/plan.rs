@@ -761,11 +761,6 @@ fn e_value(spec: &Spec, name: &str, e: &Of, calls: &mut Vec<Call>) {
     }
 }
 
-/// The samples of the completion contrasts of a school absence estimand:
-/// every person of the cohorts, and those with absence recorded in the last
-/// grade.
-const ABSENCE_SAMPLES: [&str; 2] = ["eligible_cohorts", "with_grade_9_absence"];
-
 fn school_absence(spec: &Spec, name: &str, e: &SchoolAbsence, calls: &mut Vec<Call>) {
     let standardised = !spec.comparison.design.is_matched();
     let (first, last) = (
@@ -852,8 +847,14 @@ fn school_absence(spec: &Spec, name: &str, e: &SchoolAbsence, calls: &mut Vec<Ca
     let completed = vec!["completed".to_owned()];
     let mut ages = e.completion_ages.clone();
     ages.sort_by(f64::total_cmp);
+    // The samples of the completion contrasts: every person of the cohorts,
+    // and those with absence recorded in the last grade, whose absence and
+    // mark bands are compared.
+    let recorded = format!("with_grade_{last}_absence");
+    let samples = ["eligible_cohorts", recorded.as_str()];
+    let bands = [format!("absence_band_{last}"), format!("mark_band_{last}")];
     for age in ages {
-        for sample in ABSENCE_SAMPLES {
+        for sample in samples {
             calls.push(call(
                 &completed,
                 None,
@@ -867,8 +868,8 @@ fn school_absence(spec: &Spec, name: &str, e: &SchoolAbsence, calls: &mut Vec<Ca
                 ),
             ));
         }
-        let sample = ABSENCE_SAMPLES[1];
-        for band in ["absence_band_9", "mark_band_9"] {
+        let sample = &recorded;
+        for band in &bands {
             calls.push(call(
                 &completed,
                 Some(band),

@@ -356,9 +356,9 @@ fn the_school_absence_contrasts_are_mean_differences_by_cell() {
             "absence:grades_6_7:overall",
             "absence:grades_6_7:condition_marker",
             "absence:eligible_cohorts:19:overall",
-            "absence:with_grade_9_absence:19:overall",
-            "absence:with_grade_9_absence:19:absence_band_9",
-            "absence:with_grade_9_absence:19:mark_band_9",
+            "absence:with_grade_7_absence:19:overall",
+            "absence:with_grade_7_absence:19:absence_band_7",
+            "absence:with_grade_7_absence:19:mark_band_7",
         ]
     );
     let read = |call: &Call| {
