@@ -98,6 +98,7 @@ DATASETS = {
 DRAWS = {
     "shared": {},
     "per_cell": {"draw": "per_cell", "slice": "compare:{axis}:outcome"},
+    "strata": {"draw": "per_cell", "slice": "compare:{axis}:outcome", "stratum": ["entry_cohort", "sex"]},
 }
 
 #: The call's other parameters, the same for every dataset.

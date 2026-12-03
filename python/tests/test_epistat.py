@@ -211,3 +211,24 @@ def test_the_weights_recomputed_read_both_intervals_from_one_draw():
     assert result["estimate"].to_list() == difference["estimate"].to_list()
     with pytest.raises(epistat.InputError, match="stratum"):
         epistat.weights_recomputed(frame, ages=[2], stratum=[], replicates=5, seed=1)
+
+
+def test_a_standardised_level_takes_the_comparators_of_its_strata():
+    frame = pa.table(
+        {
+            "time": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "event": pa.array([1, 0, 1, 1, 0, 1], pa.int32()),
+            "exposed": [True, True, False, False, False, False],
+            "family": pa.array(range(6), pa.int32()),
+            "key": ["a", "b", "a", "b", "b", "c"],
+            "group": ["x", "y", None, None, None, None],
+        }
+    )
+    result = pl.DataFrame(
+        epistat.risk_difference(
+            frame, ages=[3], replicates=0, seed=1, by=["group"], overall=False, stratum=["key"]
+        )
+    )
+    alone = pl.DataFrame(epistat.risk_difference(frame.take([0, 2]), ages=[3], replicates=0, seed=1))
+    assert result["level"].to_list() == ["x", "y"]
+    assert result["estimate"][0] == alone["estimate"][0]

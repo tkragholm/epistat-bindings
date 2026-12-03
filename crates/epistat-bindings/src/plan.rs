@@ -43,6 +43,10 @@
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
+//! Under that design a subgroup call takes the same keys as `stratum`, so the
+//! cell of a level holds the comparators of the strata its exposed occupy,
+//! and its frame holds the exposed reweighted to the stratum distribution of
+//! all exposed: in stratum `s` at level `L`, `n_E(s) / n_E,L(s)`.
 //!
 //! An estimand of a kind this version does not run is listed with
 //! `runs = false` and a note, and so is a part of a running estimand that
@@ -250,6 +254,17 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                 if draws {
                     params.insert("draws".into(), toml::Value::Boolean(true));
                 }
+                let mut columns = time_to_event_columns(by);
+                if axes.is_some() && !spec.comparison.design.is_matched() {
+                    params.insert("stratum".into(), values(&spec.comparison.keys));
+                    columns.extend(
+                        spec.comparison
+                            .keys
+                            .iter()
+                            .filter(|key| !by.contains(key))
+                            .cloned(),
+                    );
+                }
                 Call {
                     estimand: name.to_owned(),
                     kind: "risk_difference".into(),
@@ -257,7 +272,7 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                     label: Some(set.label.clone()),
                     reporting_age: set.reporting_age,
                     axis: None,
-                    columns: time_to_event_columns(by),
+                    columns,
                     params: Some(params),
                     runs: true,
                     note: None,

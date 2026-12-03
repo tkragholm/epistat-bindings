@@ -426,6 +426,47 @@ fn texts<'a>(array: &'a dyn Array, name: &str) -> Result<Vec<&'a str>> {
     }
 }
 
+/// A dense code of each row's stratum, the combination of its levels of
+/// `columns`, from 0.
+///
+/// # Errors
+///
+/// As [`levels`] for each column.
+pub fn strata(batch: &RecordBatch, columns: &[String]) -> Result<Vec<u32>> {
+    let levels = columns
+        .iter()
+        .map(|name| levels(batch, name))
+        .collect::<Result<Vec<_>>>()?;
+    let keys: Vec<Vec<u32>> = (0..batch.num_rows())
+        .map(|row| levels.iter().map(|l| l.codes[row]).collect())
+        .collect();
+    let mut codes = std::collections::BTreeMap::new();
+    for key in &keys {
+        codes.entry(key.clone()).or_insert(0u32);
+    }
+    for (i, value) in codes.values_mut().enumerate() {
+        *value = code(i);
+    }
+    Ok(keys.iter().map(|key| codes[key]).collect())
+}
+
+/// The levels of the grouping column `name` on the rows where `keep` holds,
+/// with the codes of those rows only, in their order. The other rows are not
+/// read and may be null.
+///
+/// # Errors
+///
+/// As [`levels`] for the rows kept.
+pub fn levels_of(batch: &RecordBatch, name: &str, keep: &[bool]) -> Result<Levels> {
+    let array = column(batch, name)?;
+    let mask = arrow_array::BooleanArray::from(keep.to_vec());
+    let kept = arrow_select::filter::filter(array.as_ref(), &mask)
+        .map_err(|error| Error::input(format!("column {name}: {error}")))?;
+    let sub = RecordBatch::try_from_iter([(name, kept)])
+        .map_err(|error| Error::input(format!("column {name}: {error}")))?;
+    levels(&sub, name)
+}
+
 /// A float column with nulls, for results.
 pub(crate) fn optional_f64s(values: Vec<Option<f64>>) -> ArrayRef {
     std::sync::Arc::new(PrimitiveArray::<Float64Type>::from(values))

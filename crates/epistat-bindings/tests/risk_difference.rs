@@ -525,3 +525,66 @@ fn a_frame_crosses_the_c_data_interface_unchanged() {
     // The import left the stream released, so dropping it is safe.
     drop(stream);
 }
+
+/// The base frame with a stratum key and an axis read on the exposed only.
+fn standardised() -> RecordBatch {
+    let mut columns = base();
+    columns.push((
+        "key",
+        Arc::new(StringArray::from(vec![
+            "a", "a", "b", "b", "a", "b", "a", "c",
+        ])),
+    ));
+    columns.push((
+        "group",
+        Arc::new(StringArray::from(vec![
+            Some("x"),
+            Some("y"),
+            Some("x"),
+            Some("x"),
+            None,
+            None,
+            None,
+            None,
+        ])),
+    ));
+    frame(columns)
+}
+
+fn rows(batch: &RecordBatch, keep: &[usize]) -> RecordBatch {
+    let mask = BooleanArray::from(
+        (0..batch.num_rows())
+            .map(|r| Some(keep.contains(&r)))
+            .collect::<Vec<_>>(),
+    );
+    arrow_select::filter::filter_record_batch(batch, &mask).unwrap()
+}
+
+#[test]
+fn a_standardised_level_holds_the_comparators_of_its_exposeds_strata() {
+    let batch = standardised();
+    let params = format!(
+        "{PARAMS}by = [\"group\"]\noverall = false\nstratum = [\"key\"]\ndraw = \"per_cell\"\n\
+         draws = true\n"
+    );
+    let result = call("risk_difference", &batch, &params).unwrap();
+    assert_eq!(texts(&result, "level"), ["x", "x", "x", "y", "y", "y"]);
+    // Level x: exposed rows 0, 2 and 3 occupy strata a and b, so comparators
+    // 4, 5 and 6 join; level y: exposed row 1 in a, with comparators 4 and 6.
+    for (level, keep, at) in [("x", vec![0, 2, 3, 4, 5, 6], 0), ("y", vec![1, 4, 6], 3)] {
+        let alone = call(
+            "risk_difference",
+            &rows(&batch, &keep),
+            &format!("{PARAMS}draw = \"per_cell\"\ndraws = true\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            floats(&result, "estimate")[at..at + 3],
+            floats(&alone, "estimate")[..],
+            "{level}"
+        );
+        if level == "x" {
+            assert_eq!(draws(&result)[..3], draws(&alone)[..], "{level}");
+        }
+    }
+}

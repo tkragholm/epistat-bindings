@@ -101,6 +101,10 @@ estimate <- function(kind, frame, params) {
 #'   axis, then `:` and its level; the whole frame is `all`. [plan()] writes
 #'   the slices a specification implies.
 #' @param overall Whether the whole frame is a cell of the result.
+#' @param stratum The stratum keys of a standardised comparison. The cell of
+#'   a level of a `by` column then holds the exposed at that level and every
+#'   comparator in the strata they occupy, and the column is not read on
+#'   comparator rows.
 #' @return A data frame with one row per cell and age: `axis` and `level`
 #'   (`"overall"` for the whole frame), `age`, `estimate`, `lower` and
 #'   `upper` (the percentile interval at `level`) and `horizon` (the last time
@@ -117,7 +121,8 @@ estimate <- function(kind, frame, params) {
 #' @export
 risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
                             level = 0.95, by = character(), draws = FALSE,
-                            draw = "shared", slice = NULL, overall = TRUE) {
+                            draw = "shared", slice = NULL, overall = TRUE,
+                            stratum = character()) {
   params <- list(
     ages = as.list(as.double(ages)),
     cause = cause,
@@ -127,7 +132,8 @@ risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
     by = as.list(as.character(by)),
     draws = draws,
     draw = draw,
-    overall = overall
+    overall = overall,
+    stratum = as.list(as.character(stratum))
   )
   if (!is.null(slice)) params$slice <- slice
   estimate("risk_difference", frame, params)

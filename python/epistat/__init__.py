@@ -139,6 +139,7 @@ def risk_difference(
     draw: str = "shared",
     slice: str | None = None,
     overall: bool = True,
+    stratum: Sequence[str] = (),
 ) -> ArrowFrame:
     """Aalen-Johansen risk difference, exposed minus comparator, with a clustered bootstrap.
 
@@ -186,6 +187,11 @@ def risk_difference(
         ``all``. :func:`plan` writes the slices a specification implies.
     overall : bool, default True
         Whether the whole frame is a cell of the result.
+    stratum : sequence of str, optional
+        The stratum keys of a standardised comparison. The cell of a level of
+        a ``by`` column then holds the exposed at that level and every
+        comparator in the strata they occupy, and the column is not read on
+        comparator rows.
     """
     params: dict[str, Any] = {
         "ages": [float(age) for age in ages],
@@ -197,6 +203,7 @@ def risk_difference(
         "draws": draws,
         "draw": draw,
         "overall": overall,
+        "stratum": list(stratum),
     }
     if slice is not None:
         params["slice"] = slice

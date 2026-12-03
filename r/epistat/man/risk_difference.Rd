@@ -15,7 +15,8 @@ risk_difference(
   draws = FALSE,
   draw = "shared",
   slice = NULL,
-  overall = TRUE
+  overall = TRUE,
+  stratum = character()
 )
 }
 \arguments{
@@ -49,6 +50,11 @@ axis, then `:` and its level; the whole frame is `all`. [plan()] writes
 the slices a specification implies.}
 
 \item{overall}{Whether the whole frame is a cell of the result.}
+
+\item{stratum}{The stratum keys of a standardised comparison. The cell of
+a level of a `by` column then holds the exposed at that level and every
+comparator in the strata they occupy, and the column is not read on
+comparator rows.}
 }
 \value{
 A data frame with one row per cell and age: `axis` and `level`

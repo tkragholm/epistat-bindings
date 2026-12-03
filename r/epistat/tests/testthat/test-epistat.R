@@ -136,3 +136,19 @@ test_that("the weights recomputed read both intervals from one draw", {
                                   replicates = 5, seed = 1),
                "stratum", class = "epistat_input_error")
 })
+
+test_that("a standardised level takes the comparators of its strata", {
+  frame <- data.frame(
+    time = c(1, 2, 3, 4, 5, 6),
+    event = c(1L, 0L, 1L, 1L, 0L, 1L),
+    exposed = c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+    family = 0:5,
+    key = c("a", "b", "a", "b", "b", "c"),
+    group = c("x", "y", NA, NA, NA, NA)
+  )
+  result <- risk_difference(frame, ages = 3, replicates = 0, seed = 1,
+                            by = "group", overall = FALSE, stratum = "key")
+  alone <- risk_difference(frame[c(1, 3), ], ages = 3, replicates = 0, seed = 1)
+  expect_equal(result$level, c("x", "y"))
+  expect_identical(result$estimate[1], alone$estimate[1])
+})

@@ -45,7 +45,6 @@
 //!   Both are null where the estimate is, and the bounds with fewer than
 //!   three replicates.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
@@ -130,26 +129,6 @@ impl Params {
     }
 }
 
-/// A dense code of each row's stratum, the combination of its levels of the
-/// stratum columns.
-fn strata(batch: &RecordBatch, columns: &[String]) -> Result<Vec<u32>> {
-    let levels = columns
-        .iter()
-        .map(|name| frame::levels(batch, name))
-        .collect::<Result<Vec<_>>>()?;
-    let keys: Vec<Vec<u32>> = (0..batch.num_rows())
-        .map(|row| levels.iter().map(|l| l.codes[row]).collect())
-        .collect();
-    let mut codes = BTreeMap::new();
-    for key in &keys {
-        codes.entry(key.clone()).or_insert(0u32);
-    }
-    for (code, value) in codes.values_mut().enumerate() {
-        *value = u32::try_from(code).expect("fewer strata than rows");
-    }
-    Ok(keys.iter().map(|key| codes[key]).collect())
-}
-
 /// The risk difference of the whole frame at each age, with its horizon.
 fn point(data: &SurvData<'_>, exposed: &[bool], params: &Params) -> Result<CellRiskDifference> {
     let n = u32::try_from(data.n_rows())
@@ -184,7 +163,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     };
     let exposed = frame::bools(batch, "exposed")?;
     let family = frame::u32s(batch, "family")?;
-    let stratum = strata(batch, &params.stratum)?;
+    let stratum = frame::strata(batch, &params.stratum)?;
     let n_codes = event
         .iter()
         .filter_map(|&code| u32::try_from(code).ok())

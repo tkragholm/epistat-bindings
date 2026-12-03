@@ -26,7 +26,9 @@ for (name in args[-1]) {
   p <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".params.arrows"))))
   draws <- list(
     shared = list(),
-    per_cell = list(draw = "per_cell", slice = "compare:{axis}:outcome")
+    per_cell = list(draw = "per_cell", slice = "compare:{axis}:outcome"),
+    strata = list(draw = "per_cell", slice = "compare:{axis}:outcome",
+                  stratum = c("entry_cohort", "sex"))
   )
   for (draw in names(draws)) {
     seconds <- system.time(result <- do.call(risk_difference, c(list(

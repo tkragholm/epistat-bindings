@@ -169,3 +169,29 @@ fn the_weights_are_recomputed_only_under_standardisation() {
     epistat_bindings::weights_recomputed::Params::from_toml(&reweighted[0].params_toml().unwrap())
         .expect("the planned parameters are the call's");
 }
+
+#[test]
+fn a_standardised_subgroup_takes_the_comparisons_strata() {
+    let matched = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    assert!(
+        calls_of(&matched, "by_group").iter().all(|c| !c
+            .params
+            .as_ref()
+            .unwrap()
+            .contains_key("stratum"))
+    );
+    let text = EXAMPLE.replace("design = \"exact_matched\"", "design = \"standardised\"");
+    let standardised = plan(&spec::read(&text).unwrap(), None).unwrap();
+    for c in calls_of(&standardised, "by_group") {
+        let params = c.params.as_ref().unwrap();
+        assert_eq!(params["stratum"].as_array().unwrap().len(), 3);
+        assert!(c.columns.iter().any(|column| column == "region"));
+        Params::from_toml(&c.params_toml().unwrap()).unwrap();
+    }
+    assert!(
+        calls_of(&standardised, "main_risk")
+            .iter()
+            .filter(|c| c.runs)
+            .all(|c| !c.params.as_ref().unwrap().contains_key("stratum"))
+    );
+}

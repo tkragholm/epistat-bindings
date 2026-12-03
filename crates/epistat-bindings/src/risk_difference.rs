@@ -38,9 +38,21 @@
 //! | `exposed` | Boolean | the arm |
 //! | `family` | integer | the cluster of the bootstrap, a code from 0 |
 //! | each `by` column | integer, Boolean, text or factor | a subgroup axis |
+//! | each `stratum` column | integer, Boolean, text or factor | a stratum key of a standardised comparison, with `stratum` only |
 //!
 //! The cluster codes are used as given: the bootstrap draws one weight per
 //! code, so relabelling the clusters changes the draws.
+//!
+//! # Cells of a standardised comparison
+//!
+//! Without `stratum` the cells of a `by` column are its levels over all rows.
+//! With `stratum`, the stratum keys of a standardised comparison, the cell of
+//! a level holds the exposed at that level and every comparator in the
+//! strata those exposed occupy, so a comparator serves every level present
+//! in its stratum and cells overlap. The levels are then those of the
+//! exposed, and the column is not read on comparator rows, which may be
+//! null. The weights are the caller's: under this rule a comparator keeps
+//! one weight in every cell.
 //!
 //! # The result
 //!
@@ -125,6 +137,10 @@ pub struct Params {
     /// Whether the whole frame is a cell of the result.
     #[serde(default = "yes")]
     pub overall: bool,
+    /// The strata of a standardised comparison. When given, the cell of a
+    /// level holds its exposed and the comparators in the strata they occupy.
+    #[serde(default)]
+    pub stratum: Vec<String>,
 }
 
 const fn yes() -> bool {
@@ -224,14 +240,19 @@ pub(crate) fn seed<'de, D: serde::Deserializer<'de>>(
 }
 
 /// The cells of the call: their labels and their rows as windows.
-struct Cells {
-    axis: Vec<String>,
-    level: Vec<String>,
-    rows: Vec<u32>,
-    offsets: Vec<u32>,
+pub(crate) struct Cells {
+    pub(crate) axis: Vec<String>,
+    pub(crate) level: Vec<String>,
+    pub(crate) rows: Vec<u32>,
+    pub(crate) offsets: Vec<u32>,
 }
 
-fn cells(batch: &RecordBatch, by: &[String], overall: bool) -> Result<Cells> {
+pub(crate) fn cells(
+    batch: &RecordBatch,
+    by: &[String],
+    overall: bool,
+    stratum: &[String],
+) -> Result<Cells> {
     let n = u32::try_from(batch.num_rows())
         .map_err(|_| Error::input("the frame has more rows than 2^32 - 1"))?;
     let mut out = Cells {
@@ -246,13 +267,27 @@ fn cells(batch: &RecordBatch, by: &[String], overall: bool) -> Result<Cells> {
         out.rows.extend(0..n);
         out.offsets.push(n);
     }
+    let standardised = if stratum.is_empty() {
+        None
+    } else {
+        Some((
+            frame::bools(batch, "exposed")?,
+            frame::strata(batch, stratum)?,
+        ))
+    };
     for axis in by {
-        let levels = frame::levels(batch, axis)?;
-        let mut members: Vec<Vec<u32>> = vec![Vec::new(); levels.labels.len()];
-        for (row, &code) in (0..n).zip(&levels.codes) {
-            members[code as usize].push(row);
-        }
-        for (label, rows) in levels.labels.into_iter().zip(members) {
+        let (labels, members) = match &standardised {
+            None => {
+                let levels = frame::levels(batch, axis)?;
+                let mut members: Vec<Vec<u32>> = vec![Vec::new(); levels.labels.len()];
+                for (row, &code) in (0..n).zip(&levels.codes) {
+                    members[code as usize].push(row);
+                }
+                (levels.labels, members)
+            }
+            Some((exposed, strata)) => standardised_members(batch, axis, exposed, strata)?,
+        };
+        for (label, rows) in labels.into_iter().zip(members) {
             out.axis.push(axis.clone());
             out.level.push(label);
             out.rows.extend(rows);
@@ -262,6 +297,42 @@ fn cells(batch: &RecordBatch, by: &[String], overall: bool) -> Result<Cells> {
         }
     }
     Ok(out)
+}
+
+/// The levels of `axis` among the exposed, and the rows of each: its exposed
+/// and the comparators in the strata they occupy, in the frame's order.
+fn standardised_members(
+    batch: &RecordBatch,
+    axis: &str,
+    exposed: &[bool],
+    strata: &[u32],
+) -> Result<(Vec<String>, Vec<Vec<u32>>)> {
+    let levels = frame::levels_of(batch, axis, exposed)?;
+    let n_strata = strata.iter().max().map_or(0, |&s| s as usize + 1);
+    let mut occupied = vec![vec![false; n_strata]; levels.labels.len()];
+    let mut codes = levels.codes.iter();
+    for (row, &is_exposed) in exposed.iter().enumerate() {
+        if is_exposed {
+            let code = *codes.next().expect("one code per exposed row");
+            occupied[code as usize][strata[row] as usize] = true;
+        }
+    }
+    let mut members: Vec<Vec<u32>> = vec![Vec::new(); levels.labels.len()];
+    let mut codes = levels.codes.iter();
+    for (row, &is_exposed) in exposed.iter().enumerate() {
+        let index = u32::try_from(row).expect("rows are numbered by u32");
+        if is_exposed {
+            let code = *codes.next().expect("one code per exposed row");
+            members[code as usize].push(index);
+        } else {
+            for (level, strata_of_level) in occupied.iter().enumerate() {
+                if strata_of_level[strata[row] as usize] {
+                    members[level].push(index);
+                }
+            }
+        }
+    }
+    Ok((levels.labels, members))
 }
 
 /// The columns of the call, for the cells drawn one at a time.
@@ -351,7 +422,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
     }
     let data = builder.build()?;
-    let cells = cells(batch, &params.by, params.overall)?;
+    let cells = cells(batch, &params.by, params.overall, &params.stratum)?;
     let results = match params.draw {
         Draw::Shared => {
             let seed = match &params.slice {
