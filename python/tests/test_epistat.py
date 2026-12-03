@@ -341,3 +341,13 @@ def test_prevalence_rank_sets_count_the_observed_values():
     observed = [i for i in range(n) if i % 3 == 0 and i % 11 != 5 and (i // 5) % 3 == 0]
     assert result["n_exposed"][0] == len(observed)
     assert "age" not in result.columns
+
+
+def test_the_mean_difference_has_a_cell_per_level():
+    halves = panel().append_column("half", pa.array(["a" if (i % 12) < 6 else "b" for i in range(24)]))
+    result = pl.DataFrame(
+        epistat.mean_difference(halves, values=["pay"], replicates=30, seed=1, by=["half"], overall=False)
+    )
+    assert result["level"].to_list() == ["a", "b"]
+    assert result["age"].null_count() == 2
+

@@ -251,3 +251,16 @@ test_that("prevalence rank sets count the observed values", {
                sum(i %% 3 == 0 & i %% 11 != 5 & (i %/% 5) %% 3 == 0))
   expect_false("age" %in% names(result))
 })
+
+test_that("the mean difference has a cell per level", {
+  panel <- data.frame(
+    pay = c(10, 12, 9, 15, 11, 14, 8, 13),
+    exposed = rep(c(TRUE, FALSE), 4),
+    family = 0:7,
+    half = rep(c("a", "b"), each = 4)
+  )
+  result <- mean_difference(panel, values = "pay", replicates = 30, seed = 1,
+                            by = "half", overall = FALSE)
+  expect_equal(result$level, c("a", "b"))
+  expect_true(all(is.na(result$age)))
+})

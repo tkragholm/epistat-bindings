@@ -1,13 +1,17 @@
 //! The difference between the arms in weighted means and weighted quantiles
-//! of one or more values at each of several ages, with their sum over the
-//! ages, under the fractional random weight cluster bootstrap.
+//! of one or more values, in the whole frame and each level of a subgroup
+//! axis, at each of several ages, with their sum over the ages, under the
+//! fractional random weight cluster bootstrap.
 //!
-//! A window is the rows whose `age` is one of `ages`. For each value column
+//! A cell is the whole frame or a level of a `by` column, formed as the
+//! cells of [`crate::risk_difference`] are, with `stratum` for a
+//! standardised comparison. A window is the rows of a cell whose `age` is one
+//! of `ages`, or the cell's rows when `ages` is empty. For each value column
 //! and each window the call gives the weighted mean among the exposed minus
 //! that among the comparators, and, for each of `quantiles`, the same
 //! difference in weighted quantiles. With `cumulative` it also gives, per
-//! value, the mean differences summed over the windows in which both arms
-//! have a mean: a total per person over those ages.
+//! value and cell, the mean differences summed over the ages at which both
+//! arms have a mean: a total per person over those ages.
 //!
 //! # Estimates and draws
 //!
@@ -26,8 +30,10 @@
 //! weights, so the draws of the ages, the statistics and the values are
 //! dependent as their estimates are. The sum's estimate is the compensated
 //! sum of [`epistat_stats::sum::compensated`] of the ages' estimates, and its
-//! draws are the plain sums of their draws in the order of the ages. A draw is undefined where an arm of the window has no
-//! positive weight; the sum's draw is undefined where any of its terms is.
+//! draws are the plain sums of their draws in the order of the ages. A draw
+//! is undefined where an arm of the window has no positive weight; the sum's
+//! draw is undefined where any of its terms is. The cells share the draw:
+//! one weight per cluster of the whole frame in each replicate.
 //! The clusters are numbered by their codes, `0` to one less than the
 //! number of clusters, and a code no row carries still takes a weight.
 //!
@@ -42,28 +48,32 @@
 //! | column | type | meaning |
 //! | --- | --- | --- |
 //! | each of `values` | double, integer or Boolean | the value averaged; a null marks a value that is not observed |
-//! | `age` | double or integer | the window of the row; rows at other ages are in no window |
+//! | `age` | double or integer, with `ages` only | the window of the row; rows at other ages are in no window |
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
 //! | `exposed` | Boolean | the arm |
 //! | `family` | integer | the cluster of the bootstrap, a code from 0 |
+//! | each `by` column | integer, Boolean, text or factor | a subgroup axis |
+//! | each `stratum` column | integer, Boolean, text or factor | a stratum key of a standardised comparison |
 //!
 //! A row whose value is not observed enters no statistic of that value, and
 //! its cluster still takes part in the draw.
 //!
 //! # The result
 //!
-//! For each value, in the order given, and each age at which both arms have
+//! For each value, in the order given, each cell, the whole frame first and
+//! then each level of each `by` column, and each age at which both arms have
 //! a row with an observed value: a row for the mean and one for each
 //! quantile whose estimate is defined in both arms; then, with `cumulative`,
-//! the sum. The columns are `value`, `statistic` (`"mean"`, `"quantile"` or
+//! the cell's sum. The columns are `axis` and `level` (`"overall"` for the
+//! whole frame), `value`, `statistic` (`"mean"`, `"quantile"` or
 //! `"cumulative_mean"`), `probability` (of a quantile), `age` (null on the
-//! sum), `n_exposed` and `n_comparator` (the rows with an observed value in
-//! each arm, null on the sum), `exposed` and `comparator` (each arm's
-//! statistic, null on the sum), `estimate` (exposed minus comparator),
-//! `lower` and `upper` (the percentile interval, type 7 of Hyndman and Fan
-//! at `level`, of the defined draws, null with fewer than three),
-//! `replicates` (the defined draws) and `ages` (the ages the sum covers,
-//! null on the other rows). With `draws` the defined draws follow in
+//! sum and without `ages`), `n_exposed` and `n_comparator` (the rows with an
+//! observed value in each arm, null on the sum), `exposed` and `comparator`
+//! (each arm's statistic, null on the sum), `estimate` (exposed minus
+//! comparator), `lower` and `upper` (the percentile interval, type 7 of
+//! Hyndman and Fan at `level`, of the defined draws, null with fewer than
+//! three), `replicates` (the defined draws) and `ages` (the ages the sum
+//! covers, null on the other rows). With `draws` the defined draws follow in
 //! `draws`.
 
 use std::sync::Arc;
@@ -81,7 +91,7 @@ use serde::Deserialize;
 
 use crate::error::{Error, Result};
 use crate::frame;
-use crate::risk_difference::interval;
+use crate::risk_difference::{cells, interval};
 use crate::seed::slice_seed;
 
 /// The parameters of the call.
@@ -90,7 +100,8 @@ use crate::seed::slice_seed;
 pub struct Params {
     /// The value columns.
     pub values: Vec<String>,
-    /// The ages, each a window.
+    /// The ages, each a window of each cell; none for a window per cell.
+    #[serde(default)]
     pub ages: Vec<f64>,
     /// The probabilities of the quantiles, each in [0, 1].
     #[serde(default)]
@@ -110,6 +121,20 @@ pub struct Params {
     /// Whether the result holds the draws.
     #[serde(default)]
     pub draws: bool,
+    /// The subgroup axes, columns of the frame.
+    #[serde(default)]
+    pub by: Vec<String>,
+    /// Whether the whole frame is a cell of the result.
+    #[serde(default = "yes")]
+    pub overall: bool,
+    /// The strata of a standardised comparison, as for
+    /// [`crate::risk_difference`].
+    #[serde(default)]
+    pub stratum: Vec<String>,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 impl Params {
@@ -118,9 +143,10 @@ impl Params {
     /// # Errors
     ///
     /// For text that does not parse, an unknown or missing key, and a value
-    /// out of its domain: no value column or one named twice, no age, an age
-    /// that is not finite or is named twice, a probability outside [0, 1],
-    /// a level outside (0, 1).
+    /// out of its domain: no value column or one named twice, an age that is
+    /// not finite or is named twice, `cumulative` without an age, a
+    /// probability outside [0, 1], a level outside (0, 1), a `by` column
+    /// named twice or named `overall`, and no cell.
     pub fn from_toml(text: &str) -> Result<Self> {
         let value: toml::Table = toml::from_str(text)
             .map_err(|error| Error::input(format!("the parameters are not valid TOML: {error}")))?;
@@ -136,8 +162,27 @@ impl Params {
                 )));
             }
         }
-        if params.ages.is_empty() {
-            return Err(Error::input("parameter ages: names no age"));
+        if params.cumulative && params.ages.is_empty() {
+            return Err(Error::input(
+                "parameter cumulative: sums over ages, and ages names none",
+            ));
+        }
+        for (i, axis) in params.by.iter().enumerate() {
+            if axis == crate::risk_difference::OVERALL {
+                return Err(Error::input(
+                    "parameter by: \"overall\" names the whole frame and cannot be a column",
+                ));
+            }
+            if params.by[..i].contains(axis) {
+                return Err(Error::input(format!(
+                    "parameter by: \"{axis}\" is named twice"
+                )));
+            }
+        }
+        if !params.overall && params.by.is_empty() {
+            return Err(Error::input(
+                "parameter overall: without the whole frame and with no by column there is no cell",
+            ));
         }
         for (i, age) in params.ages.iter().enumerate() {
             if !age.is_finite() {
@@ -238,6 +283,10 @@ impl Arm {
 
 #[derive(Default)]
 struct Out {
+    /// The axis and level of the cell whose rows are pushed.
+    cell: (String, String),
+    axis: Vec<String>,
+    level: Vec<String>,
     value: Vec<String>,
     statistic: Vec<&'static str>,
     numbers: [Vec<Option<f64>>; 7],
@@ -261,6 +310,8 @@ impl Out {
     ) {
         let (low, high) = interval(draws, level);
         let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+        self.axis.push(self.cell.0.clone());
+        self.level.push(self.cell.1.clone());
         self.value.push(value.to_owned());
         self.statistic.push(statistic);
         for (slot, v) in self.numbers.iter_mut().zip([
@@ -300,6 +351,8 @@ impl Out {
         ] = self.numbers;
         let [n_exposed, n_comparator, replicates, ages] = self.counts;
         let mut columns: Vec<(&str, ArrayRef)> = vec![
+            ("axis", Arc::new(StringArray::from(self.axis))),
+            ("level", Arc::new(StringArray::from(self.level))),
             ("value", Arc::new(StringArray::from(self.value))),
             ("statistic", Arc::new(StringArray::from(self.statistic))),
             ("probability", frame::optional_f64s(probability)),
@@ -354,28 +407,17 @@ impl Rows {
     }
 }
 
-/// The rows of each of `ages`, in row order.
-pub(crate) fn windows(age: &[f64], ages: &[f64]) -> Result<Vec<Vec<u32>>> {
-    if u32::try_from(age.len()).is_err() {
-        return Err(Error::input(
-            "the frame has more rows than a window can index",
-        ));
-    }
-    #[expect(
-        clippy::float_cmp,
-        clippy::cast_possible_truncation,
-        reason = "an age names its window exactly, and the rows fit in u32"
-    )]
-    let windows = ages
-        .iter()
+/// The rows of `rows` at each of `ages`, in the order of `rows`.
+#[expect(clippy::float_cmp, reason = "an age names its window exactly")]
+fn windows_of(rows: &[u32], age: &[f64], ages: &[f64]) -> Vec<Vec<u32>> {
+    ages.iter()
         .map(|&a| {
-            (0..age.len())
-                .filter(|&r| age[r] == a)
-                .map(|r| r as u32)
+            rows.iter()
+                .copied()
+                .filter(|&r| age[r as usize] == a)
                 .collect()
         })
-        .collect();
-    Ok(windows)
+        .collect()
 }
 
 /// Runs the call on `batch`.
@@ -386,13 +428,29 @@ pub(crate) fn windows(age: &[f64], ages: &[f64]) -> Result<Vec<Vec<u32>>> {
 /// that is not finite, and a negative weight.
 pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let rows = Rows::read(batch)?;
-    let age = frame::f64s(batch, "age")?;
     let values = params
         .values
         .iter()
         .map(|name| observed(batch, name))
         .collect::<Result<Vec<_>>>()?;
-    let windows = windows(&age, &params.ages)?;
+    let cells = cells(batch, &params.by, params.overall, &params.stratum)?;
+    let n_cells = cells.axis.len();
+    let cell_rows =
+        |c: usize| &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
+    // The windows cell by cell: one per age, or the cell's rows without ages.
+    let points: Vec<Option<f64>> = if params.ages.is_empty() {
+        vec![None]
+    } else {
+        params.ages.iter().copied().map(Some).collect()
+    };
+    let windows: Vec<Vec<u32>> = if params.ages.is_empty() {
+        (0..n_cells).map(|c| cell_rows(c).to_vec()).collect()
+    } else {
+        let age = frame::f64s(batch, "age")?;
+        (0..n_cells)
+            .flat_map(|c| windows_of(cell_rows(c), &age, &params.ages))
+            .collect()
+    };
     let window_slices: Vec<&[u32]> = windows.iter().map(Vec::as_slice).collect();
     let filled: Vec<Vec<f64>> = values
         .iter()
@@ -428,84 +486,88 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             )
             .map_err(input)?
         };
-        let mut summed: Vec<&Replicated> = Vec::new();
-        let mut terms: Vec<f64> = Vec::new();
-        for (s, (&at, window)) in params.ages.iter().zip(&windows).enumerate() {
-            let mut arms: [Arm; 2] = Default::default();
-            for &r in window {
-                let r = r as usize;
-                if let Some(v) = values[k][r] {
-                    let arm = &mut arms[usize::from(rows.exposed[r])];
-                    arm.values.push(v);
-                    arm.weights.push(rows.weight[r]);
+        for c in 0..n_cells {
+            out.cell = (cells.axis[c].clone(), cells.level[c].clone());
+            let mut summed: Vec<&Replicated> = Vec::new();
+            let mut terms: Vec<f64> = Vec::new();
+            for (a, &at) in points.iter().enumerate() {
+                let s = c * points.len() + a;
+                let mut arms: [Arm; 2] = Default::default();
+                for &r in &windows[s] {
+                    let r = r as usize;
+                    if let Some(v) = values[k][r] {
+                        let arm = &mut arms[usize::from(rows.exposed[r])];
+                        arm.values.push(v);
+                        arm.weights.push(rows.weight[r]);
+                    }
                 }
-            }
-            let [comparator, exposed] = &arms;
-            let n = (exposed.values.len(), comparator.values.len());
-            if n.0 == 0 || n.1 == 0 {
-                continue;
-            }
-            let statistic = &means[k * windows.len() + s];
-            if let (Some(e), Some(c)) = (
-                exposed.mean(rows.weighted)?,
-                comparator.mean(rows.weighted)?,
-            ) {
-                let draws: Vec<f64> = statistic.defined().collect();
-                out.push(
-                    name,
-                    "mean",
-                    None,
-                    Some(at),
-                    Some((e, c, n.0, n.1)),
-                    e - c,
-                    &draws,
-                    level,
-                    None,
-                );
-                summed.push(statistic);
-                terms.push(e - c);
-            }
-            if params.quantiles.is_empty() {
-                continue;
-            }
-            let on = exposed.quantiles(&params.quantiles, rows.weighted)?;
-            let off = comparator.quantiles(&params.quantiles, rows.weighted)?;
-            for (j, &p) in params.quantiles.iter().enumerate() {
-                if let (Some(e), Some(c)) = (on[j], off[j]) {
-                    let draws: Vec<f64> = quantiles[s][j].defined().collect();
+                let [comparator, exposed] = &arms;
+                let n = (exposed.values.len(), comparator.values.len());
+                if n.0 == 0 || n.1 == 0 {
+                    continue;
+                }
+                let statistic = &means[k * windows.len() + s];
+                if let (Some(e), Some(c)) = (
+                    exposed.mean(rows.weighted)?,
+                    comparator.mean(rows.weighted)?,
+                ) {
+                    let draws: Vec<f64> = statistic.defined().collect();
                     out.push(
                         name,
-                        "quantile",
-                        Some(p),
-                        Some(at),
+                        "mean",
+                        None,
+                        at,
                         Some((e, c, n.0, n.1)),
                         e - c,
                         &draws,
                         level,
                         None,
                     );
+                    summed.push(statistic);
+                    terms.push(e - c);
+                }
+                if params.quantiles.is_empty() {
+                    continue;
+                }
+                let on = exposed.quantiles(&params.quantiles, rows.weighted)?;
+                let off = comparator.quantiles(&params.quantiles, rows.weighted)?;
+                for (j, &p) in params.quantiles.iter().enumerate() {
+                    if let (Some(e), Some(c)) = (on[j], off[j]) {
+                        let draws: Vec<f64> = quantiles[s][j].defined().collect();
+                        out.push(
+                            name,
+                            "quantile",
+                            Some(p),
+                            at,
+                            Some((e, c, n.0, n.1)),
+                            e - c,
+                            &draws,
+                            level,
+                            None,
+                        );
+                    }
                 }
             }
-        }
-        if params.cumulative && !summed.is_empty() {
-            let draws: Vec<f64> = (0..seeds.len())
-                .filter_map(|r| {
-                    summed
-                        .iter()
-                        .try_fold(0.0_f64, |acc, statistic| Some(acc + statistic.draws()[r]?))
-                })
-                .collect();
-            out.push(
-                name,
-                "cumulative_mean",
-                None,
-                None,
-                None,
-                compensated(terms.iter().copied()),
-                &draws,
-                level,
-                Some(summed.len()),
-            );
+            if params.cumulative && !summed.is_empty() {
+                let draws: Vec<f64> = (0..seeds.len())
+                    .filter_map(|r| {
+                        summed
+                            .iter()
+                            .try_fold(0.0_f64, |acc, statistic| Some(acc + statistic.draws()[r]?))
+                    })
+                    .collect();
+                out.push(
+                    name,
+                    "cumulative_mean",
+                    None,
+                    None,
+                    None,
+                    compensated(terms.iter().copied()),
+                    &draws,
+                    level,
+                    Some(summed.len()),
+                );
+            }
         }
     }
     Ok(out.finish())

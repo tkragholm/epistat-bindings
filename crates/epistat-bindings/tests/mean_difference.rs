@@ -191,3 +191,74 @@ fn a_column_that_is_not_a_value_may_not_hold_a_null() {
     assert!(error.message.contains("named twice"), "{}", error.message);
     assert!(broken.column(2).is_null(0));
 }
+
+#[test]
+fn a_subgroup_axis_adds_a_cell_per_level_on_the_same_draw() {
+    let batch = frame();
+    let schema = batch.schema();
+    let mut columns: Vec<(&str, ArrayRef)> = schema
+        .fields()
+        .iter()
+        .map(|f| f.name().as_str())
+        .zip(batch.columns().iter().cloned())
+        .collect();
+    let half: Vec<&str> = (0..24)
+        .map(|i| if (i % 12) < 6 { "a" } else { "b" })
+        .collect();
+    columns.push(("half", Arc::new(StringArray::from(half))));
+    let with_half = RecordBatch::try_from_iter(columns).unwrap();
+    let plain = call("mean_difference", &batch, PARAMS).unwrap();
+    let result = call(
+        "mean_difference",
+        &with_half,
+        &format!("{PARAMS}by = [\"half\"]\n"),
+    )
+    .unwrap();
+    let text = |name: &str| -> Vec<String> {
+        result
+            .column_by_name(name)
+            .unwrap()
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap()
+            .iter()
+            .map(|v| v.unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        text("axis"),
+        ["overall", "overall", "half", "half", "half", "half"]
+    );
+    assert_eq!(text("level"), ["overall", "overall", "a", "a", "b", "b"]);
+    // The whole frame's rows as without the axis.
+    assert_eq!(
+        floats(&result, "estimate")[..2],
+        floats(&plain, "estimate")[..]
+    );
+    assert_eq!(draws(&result, 0), draws(&plain, 0));
+    // A level's mean is that of its own rows.
+    let pay = |i: usize| f64::from(u32::try_from((i * 7) % 11).unwrap());
+    let on: Vec<(f64, f64)> = (0..6)
+        .filter(|i| i % 3 == 0)
+        .map(|i| (pay(i), 1.0))
+        .collect();
+    let off: Vec<(f64, f64)> = (0..6)
+        .filter(|i| i % 3 != 0)
+        .map(|i| (pay(i), 0.5))
+        .collect();
+    let estimate = floats(&result, "estimate")[2].unwrap();
+    assert!((estimate - (weighted_mean(&on) - weighted_mean(&off))).abs() < 1e-12);
+    // Without ages a cell is one window of all its rows.
+    let pooled = call(
+        "mean_difference",
+        &with_half,
+        &PARAMS.replace(
+            "ages = [20.0, 21.0]\n",
+            "by = [\"half\"]\noverall = false\n",
+        ),
+    )
+    .unwrap();
+    assert_eq!(pooled.num_rows(), 2);
+    assert!(floats(&pooled, "age").iter().all(Option::is_none));
+    assert_eq!(ints(&pooled, "n_exposed"), [Some(4), Some(4)]);
+}

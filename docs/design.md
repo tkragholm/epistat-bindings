@@ -66,13 +66,15 @@ every cluster of the frame. The classifications are columns the caller
 builds, so the plan leaves them for the caller to add.
 
 `mean_difference` compares weighted means and quantiles of amounts or
-indicators between the arms at each age, and sums the mean differences over
-the ages into a total per person. Its bootstrap reweights clusters with
-fractional random weights, the same in every statistic of the call, so the
-ages and the statistics are dependent as their estimates are. The parts of a
-mean difference, such as the share with any income and the mean among those
-with some, are value columns the caller builds; one call then draws them
-together.
+indicators between the arms, in the whole frame and in each level of a
+subgroup axis, at each age or over all of a cell's rows, and sums the mean
+differences over the ages into a total per person. Its bootstrap reweights
+clusters with fractional random weights, the same in every cell and
+statistic of the call, so the ages, the cells and the statistics are
+dependent as their estimates are. The parts of a mean difference, such as
+the share with any income and the mean among those with some, are value
+columns the caller builds; one call then draws them together. The school
+absence contrasts are mean differences of one row per person, without ages.
 
 ## How a frame crosses
 

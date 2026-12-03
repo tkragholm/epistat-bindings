@@ -2,17 +2,20 @@
 % Please edit documentation in R/epistat.R
 \name{mean_difference}
 \alias{mean_difference}
-\title{Weighted mean and quantile differences between the arms at each age}
+\title{Weighted mean and quantile differences between the arms, by cell and age}
 \usage{
 mean_difference(
   frame,
   values,
-  ages,
+  ages = numeric(),
   replicates,
   seed,
   level = 0.95,
   quantiles = numeric(),
   cumulative = FALSE,
+  by = character(),
+  overall = TRUE,
+  stratum = character(),
   slice = NULL,
   draws = FALSE
 )
@@ -22,7 +25,8 @@ mean_difference(
 
 \item{values}{The value columns.}
 
-\item{ages}{The ages, each a window.}
+\item{ages}{The ages, each a window of each cell; none for one window per
+cell.}
 
 \item{replicates}{Bootstrap replicates, 0 for none.}
 
@@ -34,32 +38,42 @@ mean_difference(
 
 \item{cumulative}{Also sum the mean differences over the ages.}
 
+\item{by}{Subgroup axes, each a column.}
+
+\item{overall}{Include the whole frame as a cell.}
+
+\item{stratum}{Stratum columns of a standardised comparison.}
+
 \item{slice}{Optional: seed the draws with this slice of \code{seed}.}
 
 \item{draws}{Also return the defined draws in \code{draws}.}
 }
 \value{
-A data frame with, per value and age at which both arms have an
-observed value, a row for the mean and one per quantile, and with
-\code{cumulative} a row for the sum: \code{value}, \code{statistic} (\code{"mean"},
+A data frame with, per value, cell and age at which both arms
+have an observed value, a row for the mean and one per quantile, and
+with \code{cumulative} a row per cell for the sum: \code{axis} and \code{level}
+(\code{"overall"} for the whole frame), \code{value}, \code{statistic} (\code{"mean"},
 \code{"quantile"} or \code{"cumulative_mean"}), \code{probability}, \code{age}, \code{n_exposed},
 \code{n_comparator}, \code{exposed} and \code{comparator} (each arm's statistic),
 \code{estimate}, \code{lower}, \code{upper}, \code{replicates} (the defined draws) and \code{ages}
 (the ages a sum covers).
 }
 \description{
-For each value and each age, the weighted mean among the exposed minus
+For each value, cell and age, the weighted mean among the exposed minus
 that among the comparators, and the same for each quantile, with the
 fractional random weight cluster bootstrap; with \code{cumulative}, also the
 mean differences summed over the ages at which both arms have a mean.
 }
 \details{
-The frame has one row per person and age: each of \code{values} (double,
-integer or logical, \code{NA} where not observed), \code{age}, \code{weight} (optional,
-1 when absent), \code{exposed} and \code{family} (the bootstrap's cluster, a code
-from 0). The rows at one of \code{ages} form its window. Every statistic reads
-the same replicate weights, and a row whose value is not observed still
-has its cluster drawn.
+The frame has one row per person, or per person and age: each of
+\code{values} (double, integer or logical, \code{NA} where not observed), \code{age}
+(with \code{ages}), \code{weight} (optional, 1 when absent), \code{exposed}, \code{family}
+(the bootstrap's cluster, a code from 0) and the \code{by} and \code{stratum}
+columns. A cell is the whole frame or a level of a \code{by} column, formed as
+in \code{\link[=risk_difference]{risk_difference()}}. The rows of a cell at one of \code{ages} form its
+window, or all its rows without \code{ages}. Every cell and statistic reads the
+same replicate weights, and a row whose value is not observed still has
+its cluster drawn.
 }
 \examples{
 panel <- data.frame(

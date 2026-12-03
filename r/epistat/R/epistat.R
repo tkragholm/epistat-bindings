@@ -116,33 +116,41 @@ concordance <- function(frame, classifications, replicates, seed,
   estimate("concordance", frame, params)
 }
 
-#' Weighted mean and quantile differences between the arms at each age
+#' Weighted mean and quantile differences between the arms, by cell and age
 #'
-#' For each value and each age, the weighted mean among the exposed minus
+#' For each value, cell and age, the weighted mean among the exposed minus
 #' that among the comparators, and the same for each quantile, with the
 #' fractional random weight cluster bootstrap; with `cumulative`, also the
 #' mean differences summed over the ages at which both arms have a mean.
 #'
-#' The frame has one row per person and age: each of `values` (double,
-#' integer or logical, `NA` where not observed), `age`, `weight` (optional,
-#' 1 when absent), `exposed` and `family` (the bootstrap's cluster, a code
-#' from 0). The rows at one of `ages` form its window. Every statistic reads
-#' the same replicate weights, and a row whose value is not observed still
-#' has its cluster drawn.
+#' The frame has one row per person, or per person and age: each of
+#' `values` (double, integer or logical, `NA` where not observed), `age`
+#' (with `ages`), `weight` (optional, 1 when absent), `exposed`, `family`
+#' (the bootstrap's cluster, a code from 0) and the `by` and `stratum`
+#' columns. A cell is the whole frame or a level of a `by` column, formed as
+#' in [risk_difference()]. The rows of a cell at one of `ages` form its
+#' window, or all its rows without `ages`. Every cell and statistic reads the
+#' same replicate weights, and a row whose value is not observed still has
+#' its cluster drawn.
 #'
 #' @param frame A data frame.
 #' @param values The value columns.
-#' @param ages The ages, each a window.
+#' @param ages The ages, each a window of each cell; none for one window per
+#'   cell.
 #' @param replicates Bootstrap replicates, 0 for none.
 #' @param seed Root seed of the draws.
 #' @param level Coverage of the intervals.
 #' @param quantiles Probabilities of the quantiles compared.
 #' @param cumulative Also sum the mean differences over the ages.
+#' @param by Subgroup axes, each a column.
+#' @param overall Include the whole frame as a cell.
+#' @param stratum Stratum columns of a standardised comparison.
 #' @param slice Optional: seed the draws with this slice of `seed`.
 #' @param draws Also return the defined draws in `draws`.
-#' @return A data frame with, per value and age at which both arms have an
-#'   observed value, a row for the mean and one per quantile, and with
-#'   `cumulative` a row for the sum: `value`, `statistic` (`"mean"`,
+#' @return A data frame with, per value, cell and age at which both arms
+#'   have an observed value, a row for the mean and one per quantile, and
+#'   with `cumulative` a row per cell for the sum: `axis` and `level`
+#'   (`"overall"` for the whole frame), `value`, `statistic` (`"mean"`,
 #'   `"quantile"` or `"cumulative_mean"`), `probability`, `age`, `n_exposed`,
 #'   `n_comparator`, `exposed` and `comparator` (each arm's statistic),
 #'   `estimate`, `lower`, `upper`, `replicates` (the defined draws) and `ages`
@@ -157,10 +165,11 @@ concordance <- function(frame, classifications, replicates, seed,
 #' mean_difference(panel, values = "pay", ages = c(20, 21), replicates = 50,
 #'                 seed = 1, cumulative = TRUE)
 #' @export
-mean_difference <- function(frame, values, ages, replicates, seed,
-                            level = 0.95, quantiles = numeric(),
-                            cumulative = FALSE, slice = NULL,
-                            draws = FALSE) {
+mean_difference <- function(frame, values, ages = numeric(), replicates,
+                            seed, level = 0.95, quantiles = numeric(),
+                            cumulative = FALSE, by = character(),
+                            overall = TRUE, stratum = character(),
+                            slice = NULL, draws = FALSE) {
   params <- list(
     values = as.list(as.character(values)),
     ages = as.list(as.double(ages)),
@@ -169,11 +178,15 @@ mean_difference <- function(frame, values, ages, replicates, seed,
     level = level,
     quantiles = as.list(as.double(quantiles)),
     cumulative = cumulative,
+    by = as.list(as.character(by)),
+    overall = overall,
+    stratum = as.list(as.character(stratum)),
     draws = draws
   )
   if (!is.null(slice)) params$slice <- slice
   estimate("mean_difference", frame, params)
 }
+
 
 #' The outcome gap between the cases a classification misses and finds
 #'
