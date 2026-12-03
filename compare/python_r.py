@@ -8,7 +8,8 @@ under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws,
 ``state_occupation`` with the draws and ``markov_test`` on the stay
 datasets, ``concordance`` and ``outcome_gap`` with the draws on the
 validation datasets, ``mean_difference`` with the draws on the income
-panels, by age and by group, and ``kitagawa``, ``within_family`` and
+panels, by age, by group and split into its parts with the families as
+labels, and ``kitagawa``, ``within_family`` and
 ``negative_control`` on them, and ``sequence_typology`` on the sequence
 datasets, from Python and, through ``run_r.R``, from R, and compares every value of every column, nulls
 included. Inputs reach R and results come back as Arrow IPC streams, so no
@@ -159,7 +160,8 @@ def main(out: Path) -> int:
     for name, (_, ages) in data.STAY_DATASETS.items():
         frame = data.read(out / f"{name}.arrows")
         start = time.perf_counter()
-        result = epistat.estimate("state_occupation", frame, {**data.STAY_PARAMS, "ages": ages})
+        result = epistat.estimate("state_occupation", frame,
+                                  {**data.STAY_PARAMS, "ages": ages, "gaps": data.STAY_GAPS[name]})
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.python.arrows")
         result = epistat.markov_test(frame, **data.MARKOV_PARAMS)
@@ -175,6 +177,7 @@ def main(out: Path) -> int:
                     "level": pa.array([p["level"]], pa.float64()),
                     "slice": pa.array([p["slice"]], pa.string()),
                     "origin": pa.array([p["origin"]], pa.float64()),
+                    "gaps": pa.array([data.STAY_GAPS[name]], pa.string()),
                 }
             ),
             out / f"{name}.params.arrows",
@@ -195,6 +198,12 @@ def main(out: Path) -> int:
         data.write(pa.table(result), out / f"{name}.means.python.arrows")
         result = epistat.mean_difference(frame, **data.CELL_PARAMS, slice="compare:cells")
         data.write(pa.table(result), out / f"{name}.cells.python.arrows")
+        labelled = frame.set_column(
+            frame.schema.get_field_index("family"), "family",
+            pa.array([f"household-{f}" for f in frame.column("family").to_pylist()], pa.string()),
+        )
+        result = epistat.mean_difference(labelled, **data.MARGIN_PARAMS, slice="compare:margins")
+        data.write(pa.table(result), out / f"{name}.margins.python.arrows")
         result = epistat.kitagawa(frame, **data.KITAGAWA_PARAMS)
         data.write(pa.table(result), out / f"{name}.kitagawa.python.arrows")
         result = epistat.within_family(frame, **data.WITHIN_PARAMS)
@@ -246,6 +255,7 @@ def main(out: Path) -> int:
     for name in data.INCOME_DATASETS:
         failed += compare_one(out, name, "means", "estimate")
         failed += compare_one(out, name, "cells", "estimate")
+        failed += compare_one(out, name, "margins", "estimate")
         failed += compare_one(out, name, "kitagawa", "composition_lower")
         failed += compare_one(out, name, "within", "lower")
         failed += compare_one(out, name, "negative", "lower")

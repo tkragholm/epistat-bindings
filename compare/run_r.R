@@ -39,6 +39,13 @@ for (name in args[-1]) {
                                 seed = 299792, by = "group",
                                 slice = "compare:cells", draws = TRUE)
       write_result(result, file.path(dir, paste0(name, ".cells.r.arrows")))
+      labelled <- transform(frame, family = paste0("household-", family))
+      result <- mean_difference(labelled,
+                                values = c("amount_zero", "amount", "amount_positive"),
+                                ages = c(25, 30), replicates = 200, seed = 299792,
+                                margins = "amount", slice = "compare:margins",
+                                draws = TRUE)
+      write_result(result, file.path(dir, paste0(name, ".margins.r.arrows")))
       result <- kitagawa(frame, value = "amount", by = "group",
                          replicates = 200, seed = 299792,
                          slice = "compare:kitagawa")
@@ -90,7 +97,8 @@ for (name in args[-1]) {
     seconds <- system.time(result <- estimate("state_occupation", frame, list(
       ages = as.list(p$ages[[1]]), states = as.list(p$states[[1]]),
       replicates = p$replicates, seed = p$seed, level = p$level,
-      slice = p$slice, time_in_state = TRUE, origin = p$origin, draws = TRUE
+      slice = p$slice, time_in_state = TRUE, origin = p$origin, draws = TRUE,
+      gaps = p$gaps
     )))[["elapsed"]]
     write_result(result, file.path(dir, paste0(name, ".r.arrows")))
     result <- markov_test(frame, states = p$states[[1]],

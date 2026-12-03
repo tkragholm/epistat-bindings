@@ -197,6 +197,30 @@ def stays(people: int, seed: int, *, daily: bool = False) -> pa.Table:
     )
 
 
+def with_returns(table: pa.Table, seed: int) -> pa.Table:
+    """The stays with returns after a gap, and the families as text labels.
+
+    A third of the people whose follow-up ends in ``censored`` before 27 come
+    back one to three years later, in another living state, for one to
+    three years. The families are labels, ``household-<code>``.
+    """
+    rng = random.Random(seed)
+    columns = table.to_pydict()
+    last: dict[int, int] = {person: row for row, person in enumerate(columns["id"])}
+    for person, row in last.items():
+        if columns["to"][row] != "censored" or columns["stop"][row] >= 27.0 or rng.random() > 1 / 3:
+            continue
+        start = columns["stop"][row] + rng.randint(1, 3)
+        state = rng.choice([s for s in STATES[:5] if s != columns["from"][row]])
+        for key, value in (("id", person), ("start", start), ("stop", start + rng.randint(1, 3)),
+                           ("from", state), ("to", "censored"), ("weight", columns["weight"][row]),
+                           ("exposed", columns["exposed"][row]), ("family", columns["family"][row])):
+            columns[key].append(value)
+    columns["family"] = [f"household-{f}" for f in columns["family"]]
+    return pa.table(columns, schema=table.schema.set(
+        table.schema.get_field_index("family"), pa.field("family", pa.string())))
+
+
 #: The strata of the weights_recomputed call on the risk difference datasets.
 STRATUM = ["entry_cohort", "sex"]
 
@@ -204,7 +228,11 @@ STRATUM = ["entry_cohort", "sex"]
 STAY_DATASETS = {
     "stays_yearly": (lambda: stays(30_000, 21), [20.0, 25.0, 30.0]),
     "stays_daily": (lambda: stays(20_000, 22, daily=True), [19.5, 24.0, 29.0]),
+    "stays_gaps": (lambda: with_returns(stays(20_000, 23), 24), [20.0, 25.0, 30.0]),
 }
+
+#: How each state occupation dataset reads a return after a gap.
+STAY_GAPS = {"stays_yearly": "refuse", "stays_daily": "refuse", "stays_gaps": "delayed_entry"}
 
 #: The parameters of the state occupation call besides the ages.
 STAY_PARAMS = {
@@ -295,6 +323,10 @@ def income_panel(people: int, seed: int) -> pa.Table:
             "exposed": pa.array(columns["exposed"], pa.bool_()),
             "family": pa.array(columns["family"], pa.int32()),
             "group": pa.array([("a", "b", "c")[f % 3] for f in columns["family"]], pa.string()),
+            "amount_zero": pa.array([None if a is None else float(a <= 0) for a in columns["amount"]],
+                                    pa.float64()),
+            "amount_positive": pa.array([a if a is not None and a > 0 else None for a in columns["amount"]],
+                                        pa.float64()),
         }
     )
 
@@ -308,6 +340,11 @@ INCOME_DATASETS = {
 #: The parameters of the mean_difference call.
 INCOME_PARAMS = {"values": ["amount"], "ages": list(range(18, 31)), "replicates": 200, "seed": 299792,
                  "level": 0.95, "quantiles": [0.25, 0.5, 0.75], "cumulative": True, "draws": True}
+
+#: The parameters of the mean_difference call that splits the amount into its
+#: parts, run with the families as text labels.
+MARGIN_PARAMS = {"values": ["amount_zero", "amount", "amount_positive"], "ages": [25.0, 30.0],
+                 "replicates": 200, "seed": 299792, "level": 0.95, "margins": "amount", "draws": True}
 
 #: The parameters of the mean_difference call by group, one window per cell.
 CELL_PARAMS = {"values": ["amount"], "replicates": 200, "seed": 299792, "level": 0.95, "by": ["group"],
