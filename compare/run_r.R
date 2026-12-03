@@ -1,8 +1,9 @@
 # The R side of python_r.py: runs risk_difference under each draw and
-# weights_recomputed, rank_sets, prevalence_rank_sets and risk_ratio on each dataset the Python side wrote, and
-# state_occupation on each stay dataset, concordance and outcome_gap on
-# each validation dataset and mean_difference on each income panel, and writes the result beside it, all
-# as Arrow IPC streams.
+# weights_recomputed, rank_sets, prevalence_rank_sets, risk_ratio, e_value
+# and heterogeneity on each dataset the Python side wrote, state_occupation
+# on each stay dataset, concordance and outcome_gap on each validation
+# dataset and mean_difference by age and by group on each income panel, and
+# writes the result beside it, all as Arrow IPC streams.
 #
 #   Rscript compare/run_r.R DIR NAME...
 
@@ -32,6 +33,10 @@ for (name in args[-1]) {
                                 cumulative = TRUE, slice = "compare:income",
                                 draws = TRUE)
       write_result(result, file.path(dir, paste0(name, ".means.r.arrows")))
+      result <- mean_difference(frame, values = "amount", replicates = 200,
+                                seed = 299792, by = "group",
+                                slice = "compare:cells", draws = TRUE)
+      write_result(result, file.path(dir, paste0(name, ".cells.r.arrows")))
     })[["elapsed"]]
     cat(sprintf("%s: R %.2f s\n", name, seconds))
     next
@@ -113,4 +118,14 @@ for (name in args[-1]) {
   ))[["elapsed"]]
   write_result(result, file.path(dir, paste0(name, ".ratio.r.arrows")))
   cat(sprintf("%s ratio: R %.2f s\n", name, seconds))
+  plain <- result[!vapply(result, is.list, logical(1))]
+  write_result(e_value(plain), file.path(dir, paste0(name, ".evalue.r.arrows")))
+  seconds <- system.time(result <- heterogeneity(
+    frame,
+    ages = p$ages[[1]], replicates = p$replicates, seed = p$seed,
+    cause = p$cause, level = p$level, axis = "sex", low = "female",
+    high = "male", slice = "compare:heterogeneity", draws = TRUE
+  ))[["elapsed"]]
+  write_result(result, file.path(dir, paste0(name, ".heterogeneity.r.arrows")))
+  cat(sprintf("%s heterogeneity: R %.2f s\n", name, seconds))
 }

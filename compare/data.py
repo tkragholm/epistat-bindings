@@ -266,7 +266,8 @@ def income_panel(people: int, seed: int) -> pa.Table:
     """A person-age panel of an amount: families of one to three people, an
     exposed share, comparator weights below 1, each person followed over a
     stretch of ages from 18 to 30, and the amount zero for some and missing
-    for one in twenty. Families are coded with gaps.
+    for one in twenty. Families are coded with gaps. A family's ``group``, one
+    of three, follows from its code.
     """
     rng = random.Random(seed)
     columns: dict[str, list] = {k: [] for k in ("amount", "age", "weight", "exposed", "family")}
@@ -293,6 +294,7 @@ def income_panel(people: int, seed: int) -> pa.Table:
             "weight": pa.array(columns["weight"], pa.float64()),
             "exposed": pa.array(columns["exposed"], pa.bool_()),
             "family": pa.array(columns["family"], pa.int32()),
+            "group": pa.array([("a", "b", "c")[f % 3] for f in columns["family"]], pa.string()),
         }
     )
 
@@ -306,6 +308,13 @@ INCOME_DATASETS = {
 #: The parameters of the mean_difference call.
 INCOME_PARAMS = {"values": ["amount"], "ages": list(range(18, 31)), "replicates": 200, "seed": 299792,
                  "level": 0.95, "quantiles": [0.25, 0.5, 0.75], "cumulative": True, "draws": True}
+
+#: The parameters of the mean_difference call by group, one window per cell.
+CELL_PARAMS = {"values": ["amount"], "replicates": 200, "seed": 299792, "level": 0.95, "by": ["group"],
+               "draws": True}
+
+#: The parameters of the heterogeneity call on the cohorts.
+HETEROGENEITY_PARAMS = {"axis": "sex", "low": "female", "high": "male", "draws": True}
 
 
 def main(out: Path) -> None:

@@ -351,3 +351,36 @@ def test_the_mean_difference_has_a_cell_per_level():
     assert result["level"].to_list() == ["a", "b"]
     assert result["age"].null_count() == 2
 
+
+def cohort() -> pa.Table:
+    n = 60
+    return pa.table(
+        {
+            "time": [1.0 + ((i * 37) % 70) / 10.0 for i in range(n)],
+            "event": pa.array([(1, 0, 2, 1, 1, 0)[i % 6] for i in range(n)], pa.int32()),
+            "exposed": [i % 3 != 0 for i in range(n)],
+            "family": pa.array([i // 3 for i in range(n)], pa.int32()),
+            "group": [("a", "b")[(i // 5) % 2] for i in range(n)],
+        }
+    )
+
+
+def test_the_heterogeneity_compares_the_levels_effects():
+    args = {"ages": [4, 5], "replicates": 40, "seed": 5, "slice": "h"}
+    result = pl.DataFrame(epistat.heterogeneity(cohort(), axis="group", low="a", high="b", **args))
+    levels = pl.DataFrame(epistat.risk_ratio(cohort(), by=["group"], overall=False, **args))
+    gap = (levels["exposed"] - levels["comparator"]).to_list()
+    assert result["difference"].to_list() == [gap[0] - gap[2], gap[1] - gap[3]]
+    assert result["low_ratio"].to_list() == levels["ratio"].to_list()[:2]
+    only = epistat.heterogeneity(cohort(), axis="group", low="a", high="b", scales=["ratio"], **args)
+    assert "difference" not in only.column_names
+
+
+def test_the_e_values_read_a_risk_ratio_result():
+    ratios = epistat.risk_ratio(cohort(), ages=[4, 5], replicates=40, seed=5)
+    result = pl.DataFrame(epistat.e_value(ratios, ages=[5]))
+    assert result["age"].to_list() == [5.0]
+    ratio = result["ratio"][0]
+    rr = 1 / ratio if ratio < 1 else ratio
+    assert result["e_value"][0] == pytest.approx(rr + (rr * (rr - 1)) ** 0.5, rel=1e-14)
+    assert set(result.columns) >= {"e_value_limit", "complement_ratio", "e_value_complement"}

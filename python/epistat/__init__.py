@@ -31,7 +31,9 @@ __all__ = [
     "SpecError",
     "UnsupportedError",
     "concordance",
+    "e_value",
     "estimate",
+    "heterogeneity",
     "mean_difference",
     "outcome_gap",
     "prevalence_rank_sets",
@@ -280,6 +282,109 @@ def mean_difference(
         params["slice"] = slice
     return estimate("mean_difference", frame, params)
 
+
+def heterogeneity(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    replicates: int,
+    seed: int,
+    axis: str,
+    low: str,
+    high: str,
+    cause: int = 1,
+    level: float = 0.95,
+    scales: Sequence[str] = ("difference", "ratio"),
+    stratum: Sequence[str] = (),
+    slice: str | None = None,
+    draws: bool = False,
+) -> ArrowFrame:
+    """Whether the effect differs between two levels of an axis.
+
+    The frame is that of :func:`risk_difference` with the ``axis`` column.
+    The two levels' arms are those of :func:`risk_ratio` under the shared
+    draw, and each replicate's contrasts are formed from that replicate's
+    four incidences: the difference of the levels' risk differences, low
+    minus high, and the ratio of their risk ratios, low over high.
+
+    The result has one row per age: ``age``; for the difference scale
+    ``low_difference``, ``high_difference``, ``difference``,
+    ``difference_lower``, ``difference_upper`` and ``difference_p_value``;
+    for the ratio scale ``low_ratio`` and ``high_ratio`` with their
+    intervals, ``ratio``, ``ratio_lower``, ``ratio_upper`` and
+    ``ratio_p_value``; then ``horizon`` and ``replicates``. A p-value is the
+    two-sided bootstrap p-value against no difference or a ratio of one.
+    With ``draws`` the defined draws follow in ``difference_draws`` and
+    ``ratio_draws``.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float
+        Ages at which the incidences are read.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draw.
+    axis : str
+        The column whose levels are compared.
+    low, high : str
+        The level whose effect comes first, and the one it is compared with.
+    cause : int, default 1
+        The event code whose incidence is estimated.
+    level : float, default 0.95
+        Coverage of the intervals.
+    scales : sequence of str, default ("difference", "ratio")
+        The scales of the comparison.
+    stratum : sequence of str, default ()
+        Stratum columns of a standardised comparison.
+    slice : str, optional
+        Seed the draw with this slice of ``seed``.
+    draws : bool, default False
+        Also return the defined draws.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "axis": axis,
+        "low": low,
+        "high": high,
+        "scales": list(scales),
+        "stratum": list(stratum),
+        "draws": draws,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("heterogeneity", frame, params)
+
+
+def e_value(frame: Any, *, ages: Sequence[float] = ()) -> ArrowFrame:
+    """E-values of risk ratios and of the limits of their intervals.
+
+    The frame is the result of :func:`risk_ratio`, or any frame with
+    ``ratio``, ``ratio_lower`` and ``ratio_upper``, optionally ``exposed``
+    and ``comparator`` (each arm's incidence), ``age``, ``axis`` and
+    ``level``. A null is an undefined estimate.
+
+    The result has a row per row of the frame, or per row at one of
+    ``ages``: the cell and age columns the frame has, ``ratio`` with its
+    limits, ``e_value``, ``e_value_limit`` (1 when the interval holds one,
+    otherwise the E-value of the limit nearer one), and with the arms
+    ``complement_ratio`` (the ratio of not having the outcome) and
+    ``e_value_complement``.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float, default ()
+        Keep only the rows at these ages.
+    """
+    return estimate("e_value", frame, {"ages": [float(age) for age in ages]})
 
 
 def outcome_gap(

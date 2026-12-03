@@ -76,6 +76,21 @@ the share with any income and the mean among those with some, are value
 columns the caller builds; one call then draws them together. The school
 absence contrasts are mean differences of one row per person, without ages.
 
+`heterogeneity` compares the effect at two levels of one axis: the
+difference of their risk differences and the ratio of their risk ratios.
+The two levels' arms are those of `risk_ratio` under the shared draw, and a
+replicate's contrasts are formed from that replicate's four incidences, so
+the levels and the two scales share their draws and the intervals are those
+of the contrasts. The algebra is `Replicated`'s from epistat-inference.
+
+`e_value` reads the result of `risk_ratio` and adds the E-values of
+VanderWeele and Ding, of the ratio and of the limit of its interval nearer
+one, from epistat-epi. It draws nothing. A percentile interval need not hold
+its own estimate, which epistat-epi refuses for an estimate with its
+interval, so the limits are passed one at a time. With the arms' incidences
+it also gives the ratio of not having the outcome, whose E-value differs
+from the ratio's for a common outcome.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame

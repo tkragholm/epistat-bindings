@@ -115,12 +115,12 @@ impl Picked {
 
 /// One cell's arms at the ages in the order given: the point of each arm,
 /// and each replicate's, with the cell's horizon.
-struct CellArms {
-    exposed: Vec<Option<f64>>,
-    comparator: Vec<Option<f64>>,
-    horizon: Option<f64>,
+pub(crate) struct CellArms {
+    pub(crate) exposed: Vec<Option<f64>>,
+    pub(crate) comparator: Vec<Option<f64>>,
+    pub(crate) horizon: Option<f64>,
     /// Per age, each arm's draws; empty when an arm has no rows.
-    draws: Vec<(Vec<f64>, Vec<f64>)>,
+    pub(crate) draws: Vec<(Vec<f64>, Vec<f64>)>,
 }
 
 /// Runs the call on `batch`.
@@ -131,6 +131,23 @@ struct CellArms {
 /// estimator refuses: a negative event code, a time or weight that is not
 /// finite, a negative weight.
 pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
+    let cells = cells(batch, &params.by, params.overall, &params.stratum)?;
+    let arms = cell_arms(batch, params, &cells)?;
+    let level = Level::confidence(params.level)
+        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+    Ok(table(&cells, &params.ages, &arms, level, params.draws))
+}
+
+/// Each arm's incidence in each of `cells` at `params.ages`, with its draws.
+///
+/// # Errors
+///
+/// As [`run`].
+pub(crate) fn cell_arms(
+    batch: &RecordBatch,
+    params: &Params,
+    cells: &Cells,
+) -> Result<Vec<CellArms>> {
     let event = frame::i32s(batch, "event")?;
     let n_codes = event
         .iter()
@@ -149,7 +166,6 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         family: frame::u32s(batch, "family")?,
         n_codes,
     };
-    let cells = cells(batch, &params.by, params.overall, &params.stratum)?;
     let mut sorted = params.ages.clone();
     sorted.sort_by(f64::total_cmp);
     let at: Vec<usize> = params
@@ -198,9 +214,9 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         }
         Draw::PerCell => (0..cells.axis.len())
             .map(|c| {
-                let rows = cell_rows(&cells, c);
+                let rows = cell_rows(cells, c);
                 let seed = match &params.slice {
-                    Some(slice) => slice_seed(params.seed, &cell_slice(slice, &cells, c), 0),
+                    Some(slice) => slice_seed(params.seed, &cell_slice(slice, cells, c), 0),
                     None => replicate_seed(params.seed, c as u64),
                 };
                 let picked = columns.pick(Some(rows));
@@ -221,11 +237,11 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             .collect::<Result<_>>()?,
     };
     let curve_options = AalenJohansenOptions::default();
-    let arms = blocks
+    blocks
         .into_iter()
         .enumerate()
         .map(|(c, (on, off, estimable))| {
-            let rows = cell_rows(&cells, c);
+            let rows = cell_rows(cells, c);
             let picked = columns.pick(Some(rows));
             let horizon = arm_horizon(&picked, true)
                 .zip(arm_horizon(&picked, false))
@@ -276,10 +292,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 draws,
             })
         })
-        .collect::<Result<Vec<_>>>()?;
-    let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
-    Ok(table(&cells, &params.ages, &arms, level, params.draws))
+        .collect::<Result<Vec<_>>>()
 }
 
 fn cell_rows(cells: &Cells, c: usize) -> &[u32] {
@@ -326,7 +339,7 @@ fn incidence_at(curves: &Curves, cif: &[f64], group: u32, age: f64) -> Option<f6
 
 /// The ratio of two incidences, undefined unless the comparator's is
 /// positive.
-fn ratio(exposed: f64, comparator: f64) -> Option<f64> {
+pub(crate) fn ratio(exposed: f64, comparator: f64) -> Option<f64> {
     (comparator > 0.0).then(|| exposed / comparator)
 }
 

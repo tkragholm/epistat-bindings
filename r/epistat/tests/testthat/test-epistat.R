@@ -252,6 +252,41 @@ test_that("prevalence rank sets count the observed values", {
   expect_false("age" %in% names(result))
 })
 
+cohort <- local({
+  i <- 0:59
+  data.frame(
+    time = 1 + ((i * 37) %% 70) / 10,
+    event = c(1L, 0L, 2L, 1L, 1L, 0L)[i %% 6 + 1],
+    exposed = i %% 3 != 0,
+    family = i %/% 3,
+    group = c("a", "b")[(i %/% 5) %% 2 + 1]
+  )
+})
+
+test_that("the heterogeneity compares the levels' effects", {
+  args <- list(ages = c(4, 5), replicates = 40, seed = 5, slice = "h")
+  result <- do.call(heterogeneity, c(list(cohort, axis = "group", low = "a",
+                                          high = "b"), args))
+  levels <- do.call(risk_ratio, c(list(cohort, by = "group",
+                                       overall = FALSE), args))
+  gap <- levels$exposed - levels$comparator
+  expect_identical(result$difference, c(gap[1] - gap[3], gap[2] - gap[4]))
+  expect_identical(result$low_ratio, levels$ratio[1:2])
+  only <- do.call(heterogeneity, c(list(cohort, axis = "group", low = "a",
+                                        high = "b", scales = "ratio"), args))
+  expect_false("difference" %in% names(only))
+})
+
+test_that("the E-values read a risk ratio result", {
+  ratios <- risk_ratio(cohort, ages = c(4, 5), replicates = 40, seed = 5)
+  result <- e_value(ratios, ages = 5)
+  expect_equal(result$age, 5)
+  rr <- result$ratio
+  rr <- if (rr < 1) 1 / rr else rr
+  expect_equal(result$e_value, rr + sqrt(rr * (rr - 1)), tolerance = 1e-14)
+  expect_true(all(c("e_value_limit", "complement_ratio") %in% names(result)))
+})
+
 test_that("the mean difference has a cell per level", {
   panel <- data.frame(
     pay = c(10, 12, 9, 15, 11, 14, 8, 13),

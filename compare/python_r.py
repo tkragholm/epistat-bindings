@@ -1,13 +1,16 @@
 """Python and R on the same frames: every result column compared bit for bit.
 
 Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
-under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws and
-``rank_sets`` and ``prevalence_rank_sets`` of the diagnosis groups and ``risk_ratio`` with the draws on
-the same frames, ``state_occupation`` with the draws on the stay datasets,
-``concordance`` and ``outcome_gap`` with the draws on the validation
-datasets, ``mean_difference`` with the draws on the income panels, from Python and, through ``run_r.R``, from R, and compares every
-value of every column, nulls included. Inputs reach R and results come back as Arrow
-IPC streams, so no number passes through text.
+under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws,
+``rank_sets`` and ``prevalence_rank_sets`` of the diagnosis groups,
+``risk_ratio`` with the draws, ``e_value`` of its result and
+``heterogeneity`` with the draws on the same frames, ``state_occupation``
+with the draws on the stay datasets, ``concordance`` and ``outcome_gap``
+with the draws on the validation datasets, and ``mean_difference`` with the
+draws on the income panels, by age and by group, from Python and, through
+``run_r.R``, from R, and compares every value of every column, nulls
+included. Inputs reach R and results come back as Arrow IPC streams, so no
+number passes through text.
 
     python compare/python_r.py [OUT_DIR]
 
@@ -135,6 +138,20 @@ def main(out: Path) -> int:
         )
         print(f"{name} ratio: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.ratio.python.arrows")
+        data.write(pa.table(epistat.e_value(result)), out / f"{name}.evalue.python.arrows")
+        start = time.perf_counter()
+        result = epistat.heterogeneity(
+            frame,
+            ages=p["ages"],
+            replicates=p["replicates"],
+            seed=int(p["seed"]),
+            cause=p["cause"],
+            level=p["level"],
+            slice="compare:heterogeneity",
+            **data.HETEROGENEITY_PARAMS,
+        )
+        print(f"{name} heterogeneity: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.heterogeneity.python.arrows")
     for name, (_, ages) in data.STAY_DATASETS.items():
         frame = data.read(out / f"{name}.arrows")
         start = time.perf_counter()
@@ -170,6 +187,8 @@ def main(out: Path) -> int:
         start = time.perf_counter()
         result = epistat.mean_difference(frame, **data.INCOME_PARAMS, slice="compare:income")
         data.write(pa.table(result), out / f"{name}.means.python.arrows")
+        result = epistat.mean_difference(frame, **data.CELL_PARAMS, slice="compare:cells")
+        data.write(pa.table(result), out / f"{name}.cells.python.arrows")
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
     subprocess.run(
         ["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names, *data.STAY_DATASETS,
@@ -179,7 +198,7 @@ def main(out: Path) -> int:
     failed = 0
     print(f"{'dataset':<18}{'draw':<10}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
     for name in names:
-        for draw in [*data.DRAWS, "weights", "ranks", "prevalence", "ratio"]:
+        for draw in [*data.DRAWS, "weights", "ranks", "prevalence", "ratio", "evalue", "heterogeneity"]:
             py = data.read(out / f"{name}.{draw}.python.arrows")
             r = data.read(out / f"{name}.{draw}.r.arrows")
             # R returns the list column as list<double> under its own field name.
@@ -187,7 +206,8 @@ def main(out: Path) -> int:
             differ = same(py, r)
             failed += bool(differ)
             rows_in = data.read(out / f"{name}.arrows").num_rows
-            defined = py.num_rows - py.column("ratio" if draw == "ratio" else "estimate").null_count
+            column = {"ratio": "ratio", "evalue": "e_value", "heterogeneity": "difference"}.get(draw, "estimate")
+            defined = py.num_rows - py.column(column).null_count
             verdict = "identical" if not differ else "differ in " + ", ".join(differ)
             print(f"{name:<18}{draw:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
     for name in data.STAY_DATASETS:
@@ -205,6 +225,7 @@ def main(out: Path) -> int:
             failed += compare_one(out, name, call, column)
     for name in data.INCOME_DATASETS:
         failed += compare_one(out, name, "means", "estimate")
+        failed += compare_one(out, name, "cells", "estimate")
     return failed
 
 

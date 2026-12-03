@@ -187,6 +187,89 @@ mean_difference <- function(frame, values, ages = numeric(), replicates,
   estimate("mean_difference", frame, params)
 }
 
+#' Whether the effect differs between two levels of an axis
+#'
+#' The difference of two levels' risk differences, low minus high, and the
+#' ratio of their risk ratios, low over high, at each age. The levels' arms
+#' are those of [risk_ratio()] under the shared draw, and each replicate's
+#' contrasts are formed from that replicate's four incidences.
+#'
+#' @inheritParams risk_difference
+#' @param axis The column whose levels are compared.
+#' @param low The level whose effect comes first.
+#' @param high The level it is compared with.
+#' @param scales The scales of the comparison: `"difference"`, `"ratio"` or
+#'   both.
+#' @param draws Also return the defined draws in `difference_draws` and
+#'   `ratio_draws`.
+#' @return A data frame with one row per age: `age`; for the difference
+#'   scale `low_difference`, `high_difference`, `difference`,
+#'   `difference_lower`, `difference_upper` and `difference_p_value`; for
+#'   the ratio scale `low_ratio` and `high_ratio` with their intervals,
+#'   `ratio`, `ratio_lower`, `ratio_upper` and `ratio_p_value`; then
+#'   `horizon` and `replicates`. A p-value is the two-sided bootstrap p-value
+#'   against no difference or a ratio of one.
+#' @examples
+#' frame <- data.frame(
+#'   time = c(1, 2, 3, 4, 5, 6, 2.5, 3.5, 1.5, 2.2, 4.4, 5.1),
+#'   event = c(1L, 0L, 1L, 1L, 0L, 1L, 1L, 0L, 1L, 1L, 0L, 1L),
+#'   exposed = rep(c(TRUE, FALSE), 6),
+#'   family = 0:11,
+#'   sex = rep(c("girls", "boys"), each = 6)
+#' )
+#' heterogeneity(frame, ages = 4, replicates = 50, seed = 1, axis = "sex",
+#'               low = "girls", high = "boys")
+#' @export
+heterogeneity <- function(frame, ages, replicates, seed, axis, low, high,
+                          cause = 1L, level = 0.95,
+                          scales = c("difference", "ratio"),
+                          stratum = character(), slice = NULL,
+                          draws = FALSE) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    cause = as.integer(cause),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    axis = axis,
+    low = low,
+    high = high,
+    scales = as.list(as.character(scales)),
+    stratum = as.list(as.character(stratum)),
+    draws = draws
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("heterogeneity", frame, params)
+}
+
+#' E-values of risk ratios
+#'
+#' The E-value of each risk ratio, and of the limit of its interval nearer
+#' one: the smallest strength of association, on the risk ratio scale, that
+#' an unmeasured confounder would need with both the exposure and the
+#' outcome to move it to one (VanderWeele and Ding, 2017).
+#'
+#' The frame is the result of [risk_ratio()], or any frame with `ratio`,
+#' `ratio_lower` and `ratio_upper`, optionally `exposed` and `comparator`
+#' (each arm's incidence), `age`, `axis` and `level`. An `NA` is an
+#' undefined estimate.
+#'
+#' @param frame A data frame.
+#' @param ages Optional: keep only the rows at these ages.
+#' @return A data frame with a row per row of the frame, or per row at one
+#'   of `ages`: the cell and age columns the frame has, `ratio` with its
+#'   limits, `e_value`, `e_value_limit` (1 when the interval holds one,
+#'   otherwise the E-value of the limit nearer one), and with the arms
+#'   `complement_ratio` (the ratio of not having the outcome) and
+#'   `e_value_complement`.
+#' @examples
+#' ratios <- data.frame(ratio = c(1.8, 0.7), ratio_lower = c(1.2, 0.4),
+#'                      ratio_upper = c(2.6, 1.1))
+#' e_value(ratios)
+#' @export
+e_value <- function(frame, ages = numeric()) {
+  estimate("e_value", frame, list(ages = as.list(as.double(ages))))
+}
 
 #' The outcome gap between the cases a classification misses and finds
 #'
