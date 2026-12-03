@@ -1,0 +1,170 @@
+"""Epidemiological methods from the epistat Rust crates.
+
+Each estimator is one call: a whole frame in and one frame out. A frame is
+any object of the Arrow PyCapsule interface, such as a Polars, pyarrow or
+DuckDB frame, read without a copy. The result is an :class:`ArrowFrame`, an
+object of the same interface, which the caller hands to the library it uses:
+``polars.DataFrame(result)`` or ``pyarrow.table(result)``. The package
+depends on no frame library.
+
+The R package ``epistat`` makes the same calls through the same Rust code, so
+the same frame gives the same numbers in both.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from epistat._native import KINDS, ArrowFrame, InputError, SpecError, UnsupportedError
+from epistat._native import call as _call
+from epistat._native import read_spec as _read_spec
+
+__all__ = [
+    "KINDS",
+    "ArrowFrame",
+    "InputError",
+    "SpecError",
+    "UnsupportedError",
+    "estimate",
+    "read_spec",
+    "risk_difference",
+]
+
+
+def read_spec(source: str | Path, *, arm: str | None = None) -> dict[str, Any]:
+    """Read and check a study specification.
+
+    Parameters
+    ----------
+    source : str or Path
+        A path to the specification's TOML file, or its text.
+    arm : str, optional
+        Return the specification of this arm: the study's specification with
+        the arm's keys changed.
+
+    Returns
+    -------
+    dict
+        The checked specification.
+
+    Raises
+    ------
+    SpecError
+        Naming the dotted path of the key that is not valid.
+    """
+    text = Path(source).read_text(encoding="utf-8") if _is_path(source) else str(source)
+    return json.loads(_read_spec(text, arm))
+
+
+def _is_path(source: str | Path) -> bool:
+    return isinstance(source, Path) or ("\n" not in source and Path(source).is_file())
+
+
+def estimate(kind: str, frame: Any, params: Mapping[str, Any]) -> ArrowFrame:
+    """Run one coarse call.
+
+    Parameters
+    ----------
+    kind : str
+        The call, one of ``KINDS``, named as the estimand kind of the
+        specification.
+    frame : frame
+        Any object with ``__arrow_c_stream__``, or ``__arrow_c_array__`` for
+        a single batch.
+    params : mapping
+        The call's parameters.
+
+    Returns
+    -------
+    ArrowFrame
+        The result, for ``polars.DataFrame(result)``, ``pyarrow.table(result)``
+        or any other Arrow library. Undefined values are null.
+    """
+    return _call(kind, frame, _toml(params))
+
+
+def risk_difference(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    replicates: int,
+    seed: int,
+    cause: int = 1,
+    level: float = 0.95,
+    by: Sequence[str] = (),
+    draws: bool = False,
+) -> ArrowFrame:
+    """Aalen-Johansen risk difference, exposed minus comparator, with a clustered bootstrap.
+
+    The frame has one row per person: ``time`` (exit time from a common
+    origin), ``event`` (cause of exit, 0 for censoring), ``exposed``
+    (Boolean), ``family`` (the bootstrap's cluster, a code from 0) and,
+    optionally, ``weight``. Nulls are refused, not dropped.
+
+    The result has one row for the whole frame (axis and level ``overall``)
+    and for each level of each ``by`` column, at each age: ``estimate``,
+    ``lower`` and ``upper`` (the percentile interval at ``level``) and
+    ``horizon`` (the last time both arms are observed). The estimate and its
+    interval are null past the horizon. In each replicate one weight per
+    cluster of the whole frame is drawn and applied to every cell.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float
+        Times at which the incidence is read.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    cause : int, default 1
+        The cause whose incidence is estimated. Other positive codes compete.
+    level : float, default 0.95
+        Coverage of the interval.
+    by : sequence of str
+        Subgroup axes, columns of the frame.
+    draws : bool, default False
+        Also return each cell's bootstrap differences in a list column.
+    """
+    return estimate(
+        "risk_difference",
+        frame,
+        {
+            "ages": [float(age) for age in ages],
+            "cause": cause,
+            "replicates": replicates,
+            "seed": seed,
+            "level": level,
+            "by": list(by),
+            "draws": draws,
+        },
+    )
+
+
+def _toml(params: Mapping[str, Any]) -> str:
+    """Write the parameters as a TOML table, numbers in a form that reads back exactly."""
+    return "".join(f"{key} = {_toml_value(value)}\n" for key, value in params.items())
+
+
+def _toml_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        # A TOML integer has 64 bits with a sign; a larger one goes as digits.
+        return str(value) if -(2**63) <= value < 2**63 else f'"{value}"'
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "nan"
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, Sequence):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    raise TypeError(f"a parameter cannot be {type(value).__name__}")

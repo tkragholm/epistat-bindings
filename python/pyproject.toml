@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "epistat"
+version = "0.0.1"
+description = "Epidemiological methods from the epistat Rust crates, one call per estimator, Arrow frames in and out"
+requires-python = ">=3.12"
+license = "MIT OR Apache-2.0"
+authors = [{ name = "Tobias Kragholm" }]
+dependencies = []
+
+[project.optional-dependencies]
+# The frame libraries the tests check the package against.
+test = ["pytest>=8", "polars>=1.20", "pyarrow>=17", "pandas>=2.2", "duckdb>=1.1"]
+
+[tool.maturin]
+module-name = "epistat._native"
+features = ["extension-module"]

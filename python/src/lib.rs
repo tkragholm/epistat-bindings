@@ -1,0 +1,206 @@
+//! The Python layer: two functions over `epistat_bindings`, with frames
+//! crossing through the Arrow PyCapsule interface.
+//!
+//! `read_spec` reads a specification and returns it as JSON. `call` runs one
+//! coarse call on any object of the Arrow PyCapsule interface and returns an
+//! object of the same interface. The package depends on no frame library:
+//! the caller wraps the result in the one it uses. The Python package in
+//! `epistat/` wraps both functions.
+
+use std::ffi::CString;
+
+use arrow_array::RecordBatch;
+use arrow_array::ffi::FFI_ArrowSchema;
+use epistat_bindings::{Error, Kind, c_data, spec};
+use pyo3::create_exception;
+use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::PyCapsule;
+
+create_exception!(
+    _native,
+    SpecError,
+    PyValueError,
+    "A study specification that is not valid."
+);
+create_exception!(
+    _native,
+    InputError,
+    PyValueError,
+    "A frame or parameter a call refuses."
+);
+create_exception!(
+    _native,
+    UnsupportedError,
+    PyNotImplementedError,
+    "Something this version does not do yet."
+);
+
+const STREAM: &std::ffi::CStr = c"arrow_array_stream";
+const SCHEMA: &std::ffi::CStr = c"arrow_schema";
+const ARRAY: &std::ffi::CStr = c"arrow_array";
+
+fn raised(error: Error) -> PyErr {
+    match error.kind {
+        Kind::Spec => SpecError::new_err(error.message),
+        Kind::Input => InputError::new_err(error.message),
+        Kind::Unsupported => UnsupportedError::new_err(error.message),
+    }
+}
+
+/// The specification in `text` as JSON, or the specification of arm `arm`
+/// when given.
+#[pyfunction]
+#[pyo3(signature = (text, arm=None))]
+fn read_spec(py: Python<'_>, text: &str, arm: Option<&str>) -> PyResult<String> {
+    py.detach(|| {
+        let spec = spec::read(text)?;
+        match arm {
+            Some(name) => spec.arm(name).map(|arm| arm.to_json()),
+            None => Ok(spec.to_json()),
+        }
+    })
+    .map_err(raised)
+}
+
+/// Runs the call `kind` on `frame` with the parameters `params`, a TOML table.
+///
+/// `frame` is any object of the Arrow PyCapsule interface: one with
+/// `__arrow_c_stream__`, or with `__arrow_c_array__` for a single batch.
+#[pyfunction]
+fn call(
+    py: Python<'_>,
+    kind: &str,
+    frame: &Bound<'_, PyAny>,
+    params: &str,
+) -> PyResult<ArrowFrame> {
+    let batch = import(py, frame)?;
+    let result = py
+        .detach(|| epistat_bindings::call(kind, &batch, params))
+        .map_err(raised)?;
+    Ok(ArrowFrame { batch: result })
+}
+
+#[expect(
+    unsafe_code,
+    reason = "the capsules hold Arrow C structures by the PyCapsule interface"
+)]
+fn import(py: Python<'_>, frame: &Bound<'_, PyAny>) -> PyResult<RecordBatch> {
+    if frame.hasattr("__arrow_c_stream__")? {
+        let capsule = frame.call_method1("__arrow_c_stream__", (py.None(),))?;
+        let capsule = capsule.cast::<PyCapsule>()?;
+        let pointer = capsule.pointer_checked(Some(STREAM))?;
+        // SAFETY: a capsule named `arrow_array_stream` holds an
+        // `ArrowArrayStream`, which the import moves out of, leaving it
+        // released for the capsule's destructor.
+        return unsafe { c_data::import_stream(pointer.as_ptr().cast()) }.map_err(raised);
+    }
+    if frame.hasattr("__arrow_c_array__")? {
+        let pair = frame.call_method1("__arrow_c_array__", (py.None(),))?;
+        let (schema, array): (Bound<'_, PyAny>, Bound<'_, PyAny>) = pair.extract()?;
+        let schema = schema.cast::<PyCapsule>()?.pointer_checked(Some(SCHEMA))?;
+        let array = array.cast::<PyCapsule>()?.pointer_checked(Some(ARRAY))?;
+        // SAFETY: capsules named `arrow_schema` and `arrow_array` hold an
+        // `ArrowSchema` and an `ArrowArray`; the import moves the array out,
+        // leaving it released, and only reads the schema.
+        return unsafe { c_data::import_array(schema.as_ptr().cast(), array.as_ptr().cast()) }
+            .map_err(raised);
+    }
+    Err(PyTypeError::new_err(format!(
+        "the frame must implement the Arrow PyCapsule interface (__arrow_c_stream__ or \
+         __arrow_c_array__), as Polars, pyarrow and DuckDB objects do; got {}",
+        frame.get_type().name()?
+    )))
+}
+
+/// A result frame, held in Rust and exported through the Arrow PyCapsule
+/// interface, so that any Arrow library can take it over:
+/// `polars.DataFrame(result)`, `pyarrow.table(result)`. Each export shares
+/// the same buffers.
+#[pyclass(module = "epistat._native", name = "ArrowFrame", frozen)]
+struct ArrowFrame {
+    batch: RecordBatch,
+}
+
+fn schema_capsule<'py>(py: Python<'py>, batch: &RecordBatch) -> PyResult<Bound<'py, PyCapsule>> {
+    let schema = FFI_ArrowSchema::try_from(batch.schema().as_ref())
+        .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+    PyCapsule::new(py, schema, Some(CString::from(SCHEMA)))
+}
+
+fn no_requested_schema(requested_schema: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    if requested_schema.is_some_and(|schema| !schema.is_none()) {
+        return Err(PyNotImplementedError::new_err(
+            "the result is exported in its own schema; cast it after import",
+        ));
+    }
+    Ok(())
+}
+
+#[pymethods]
+impl ArrowFrame {
+    #[pyo3(signature = (requested_schema=None))]
+    fn __arrow_c_stream__<'py>(
+        &self,
+        py: Python<'py>,
+        requested_schema: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyCapsule>> {
+        no_requested_schema(requested_schema)?;
+        let stream = c_data::export_stream(self.batch.clone());
+        PyCapsule::new(py, stream, Some(CString::from(STREAM)))
+    }
+
+    #[pyo3(signature = (requested_schema=None))]
+    fn __arrow_c_array__<'py>(
+        &self,
+        py: Python<'py>,
+        requested_schema: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<(Bound<'py, PyCapsule>, Bound<'py, PyCapsule>)> {
+        no_requested_schema(requested_schema)?;
+        let (schema, array) = c_data::export_array(self.batch.clone()).map_err(raised)?;
+        Ok((
+            PyCapsule::new(py, schema, Some(CString::from(SCHEMA)))?,
+            PyCapsule::new(py, array, Some(CString::from(ARRAY)))?,
+        ))
+    }
+
+    fn __arrow_c_schema__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
+        schema_capsule(py, &self.batch)
+    }
+
+    fn __len__(&self) -> usize {
+        self.batch.num_rows()
+    }
+
+    /// The names of the columns.
+    #[getter]
+    fn column_names(&self) -> Vec<String> {
+        self.batch
+            .schema()
+            .fields()
+            .iter()
+            .map(|f| f.name().clone())
+            .collect()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "<epistat.ArrowFrame: {} rows; {}>",
+            self.batch.num_rows(),
+            self.column_names().join(", ")
+        )
+    }
+}
+
+#[pymodule]
+#[pyo3(name = "_native")]
+fn native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(read_spec, m)?)?;
+    m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_class::<ArrowFrame>()?;
+    m.add("SpecError", m.py().get_type::<SpecError>())?;
+    m.add("InputError", m.py().get_type::<InputError>())?;
+    m.add("UnsupportedError", m.py().get_type::<UnsupportedError>())?;
+    m.add("KINDS", epistat_bindings::KINDS.to_vec())?;
+    Ok(())
+}

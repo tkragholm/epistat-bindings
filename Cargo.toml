@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/epistat-bindings"]
+members = ["crates/epistat-bindings", "python"]
 # The R package's crate is a workspace of its own, built by R CMD INSTALL.
 exclude = ["r"]
 

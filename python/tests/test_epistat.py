@@ -1,0 +1,121 @@
+"""The Python package: Arrow frames in, an Arrow frame out, and what it refuses.
+
+Polars, pyarrow, pandas and DuckDB are used here only to show that frames
+from each give the same result; the package itself imports none of them.
+"""
+
+from pathlib import Path
+
+import pytest
+
+import epistat
+
+pl = pytest.importorskip("polars")
+pa = pytest.importorskip("pyarrow")
+
+EXAMPLE = Path(__file__).parents[2] / "crates/epistat-bindings/tests/data/example.toml"
+ARGS = {"ages": [2, 4, 10], "replicates": 50, "seed": 1, "by": ["sex"], "draws": True}
+
+
+def frame() -> pa.Table:
+    return pa.table(
+        {
+            "time": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 2.5, 3.5],
+            "event": pa.array([1, 0, 2, 1, 0, 1, 1, 0], pa.int32()),
+            "exposed": [True] * 4 + [False] * 4,
+            "family": [0, 1, 2, 3, 4, 5, 6, 6],
+            "sex": ["m", "f", "m", "f", "m", "f", "m", "f"],
+        }
+    )
+
+
+class ArrayOnly:
+    """An object with only ``__arrow_c_array__``, as some libraries export one batch."""
+
+    def __init__(self, batch):
+        self.batch = batch
+
+    def __arrow_c_array__(self, requested_schema=None):
+        return self.batch.__arrow_c_array__(requested_schema)
+
+
+def test_the_package_imports_no_frame_library():
+    source = Path(epistat.__file__).read_text()
+    assert "import polars" not in source and "import pyarrow" not in source
+
+
+def test_frames_from_each_library_give_the_same_result():
+    reference = pa.table(epistat.risk_difference(frame(), **ARGS))
+    others = {
+        "polars": pl.from_arrow(frame()),
+        "pyarrow batch": frame().to_batches()[0],
+        "array only": ArrayOnly(frame().to_batches()[0]),
+    }
+    pandas = pytest.importorskip("pandas")
+    others["pandas"] = pandas.DataFrame(frame().to_pydict()).astype({"event": "int32"})
+    duckdb = pytest.importorskip("duckdb")
+    cohort = frame()  # noqa: F841, read by name in the query
+    others["duckdb"] = duckdb.sql("select * from cohort")
+    for name, other in others.items():
+        assert pa.table(epistat.risk_difference(other, **ARGS)).equals(reference), name
+
+
+def test_the_result_is_an_arrow_frame_any_library_takes():
+    result = epistat.risk_difference(frame(), ages=[2, 4, 10], replicates=50, seed=1, by=["sex"])
+    assert isinstance(result, epistat.ArrowFrame)
+    assert len(result) == 9
+    assert result.column_names == ["axis", "level", "age", "estimate", "lower", "upper", "horizon"]
+    # Each import shares the same buffers, so the result can be taken more than once.
+    as_polars = pl.DataFrame(result)
+    as_table = pa.table(result)
+    as_batch = pa.record_batch(result)
+    assert as_polars.equals(pl.from_arrow(as_table))
+    assert as_batch.equals(as_table.to_batches()[0])
+    assert as_polars.get_column("level").to_list()[3:] == ["f", "f", "f", "m", "m", "m"]
+
+
+def test_undefined_values_are_null():
+    result = pl.DataFrame(epistat.risk_difference(frame(), ages=[10], replicates=50, seed=1, by=["sex"]))
+    male = result.filter(pl.col("level") == "m").row(0, named=True)
+    assert male["horizon"] == 5.0
+    assert male["estimate"] is None and male["lower"] is None and male["upper"] is None
+
+
+def test_draws_come_as_a_list_column():
+    result = pa.table(epistat.risk_difference(frame(), ages=[2, 4], replicates=7, seed=3, draws=True))
+    assert result.schema.field("draws").type == pa.list_(pa.float64())
+    assert [len(d) for d in result.column("draws").to_pylist()] == [7, 7]
+
+
+def test_a_seed_beyond_a_toml_integer_goes_as_digits():
+    result = pa.table(epistat.risk_difference(frame(), ages=[2], replicates=3, seed=2**64 - 1, draws=True))
+    assert len(result.column("draws").to_pylist()[0]) == 3
+
+
+def test_refusals_raise_the_package_errors():
+    times = pa.array([1.0, 2.0, None, 4.0, 5.0, 6.0, 2.5, 3.5])
+    with pytest.raises(epistat.InputError, match="column time has a null in row 2"):
+        epistat.risk_difference(frame().set_column(0, "time", times), ages=[2], replicates=0, seed=1)
+    with pytest.raises(epistat.InputError, match="unknown field `cells`"):
+        epistat.estimate(
+            "risk_difference",
+            frame(),
+            {"ages": [2.0], "cause": 1, "replicates": 0, "seed": 1, "level": 0.95, "cells": 1},
+        )
+    with pytest.raises(epistat.UnsupportedError):
+        epistat.estimate("cox", frame(), {})
+    with pytest.raises(TypeError, match="Arrow PyCapsule interface"):
+        epistat.risk_difference({"time": [1.0]}, ages=[1], replicates=0, seed=1)
+
+
+def test_the_specification_reads_with_its_arms():
+    spec = epistat.read_spec(EXAMPLE)
+    assert spec["study"]["name"] == "example_study"
+    assert spec["headline"] == ["main_risk", "occupancy"]
+    assert len(spec["arms"]) == 5
+    arm = epistat.read_spec(EXAMPLE, arm="any_age")
+    assert arm["arm"] == "any_age"
+    assert arm["exposure"]["window"]["start_age"] == "any"
+    text = EXAMPLE.read_text().replace("start_age = 6", 'start_age = "anytime"')
+    with pytest.raises(epistat.SpecError, match=r"^exposure\.window\.start_age: "):
+        epistat.read_spec(text)

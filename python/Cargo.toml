@@ -1,0 +1,23 @@
+[package]
+name = "epistat-python"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "epistat_python"
+crate-type = ["cdylib"]
+
+[dependencies]
+epistat-bindings = { path = "../crates/epistat-bindings" }
+arrow-array.workspace = true
+pyo3 = { version = "0.28", features = ["abi3-py312"] }
+
+[features]
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true
