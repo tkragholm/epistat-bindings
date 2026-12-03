@@ -687,9 +687,9 @@ convert_list <- function(array) {
   values <- nanoarrow::convert_array(array$children[[1L]])
   present <- rep(TRUE, length)
   if (array$null_count != 0L) {
-    bits <- as.integer(nanoarrow::convert_buffer(array$buffers[[1L]]))
-    index <- start + seq_len(length) - 1L
-    present <- bitwAnd(bits[index %/% 8L + 1L], bitwShiftL(1L, index %% 8L)) != 0L
+    # nanoarrow reads a validity bitmap as one logical per bit.
+    bits <- nanoarrow::convert_buffer(array$buffers[[1L]])
+    present <- as.logical(bits[start + seq_len(length)])
   }
   lapply(seq_len(length), function(i) {
     if (!present[[i]]) return(NULL)

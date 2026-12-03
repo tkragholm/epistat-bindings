@@ -277,6 +277,15 @@ test_that("the heterogeneity compares the levels' effects", {
   expect_false("difference" %in% names(only))
 })
 
+test_that("a list column keeps its missing rows where they are", {
+  drawn <- heterogeneity(cohort, ages = c(0.5, 4, 5), replicates = 20,
+                         seed = 5, axis = "group", low = "a", high = "b",
+                         draws = TRUE)
+  expect_null(drawn$ratio_draws[[1]])
+  expect_length(drawn$ratio_draws[[2]], 20)
+  expect_length(drawn$difference_draws[[3]], 20)
+})
+
 test_that("the E-values read a risk ratio result", {
   ratios <- risk_ratio(cohort, ages = c(4, 5), replicates = 40, seed = 5)
   result <- e_value(ratios, ages = 5)
