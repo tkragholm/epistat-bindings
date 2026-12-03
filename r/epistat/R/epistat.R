@@ -50,9 +50,11 @@ estimate <- function(kind, frame, params) {
 #' `family` (the bootstrap's cluster, a code from 0) and, optionally,
 #' `weight`. Missing values are refused, not dropped.
 #'
-#' In each replicate one weight per cluster of the whole frame is drawn and
-#' applied to every cell, so the draws of different cells depend on each
-#' other through the clusters they share.
+#' Under the `"shared"` draw one weight per cluster of the whole frame is
+#' drawn in each replicate and applied to every cell, so the draws of
+#' different cells depend on each other through the clusters they share.
+#' Under `"per_cell"` each cell is bootstrapped on its own rows, over its own
+#' clusters, from its own seed.
 #'
 #' @param frame A data frame.
 #' @param ages Times at which the incidence is read.
@@ -66,6 +68,13 @@ estimate <- function(kind, frame, params) {
 #'   its levels.
 #' @param draws Also return each cell's bootstrap differences in a list
 #'   column.
+#' @param draw How the cluster weights are drawn for the cells, `"shared"` or
+#'   `"per_cell"`.
+#' @param slice Optional: name the seeds by this slice of `seed`, the root
+#'   seed. The seed is the first 48 bits of SHA-256 of `"{seed}|{slice}|0"`.
+#'   Under `"per_cell"` each cell takes `slice` with `{axis}` replaced by its
+#'   axis, then `:` and its level; the whole frame is `all`.
+#' @param overall Whether the whole frame is a cell of the result.
 #' @return A data frame with one row per cell and age: `axis` and `level`
 #'   (`"overall"` for the whole frame), `age`, `estimate`, `lower` and
 #'   `upper` (the percentile interval at `level`) and `horizon` (the last time
@@ -81,16 +90,21 @@ estimate <- function(kind, frame, params) {
 #' risk_difference(frame, ages = c(2, 4), replicates = 50, seed = 1)
 #' @export
 risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
-                            level = 0.95, by = character(), draws = FALSE) {
-  estimate("risk_difference", frame, list(
+                            level = 0.95, by = character(), draws = FALSE,
+                            draw = "shared", slice = NULL, overall = TRUE) {
+  params <- list(
     ages = as.list(as.double(ages)),
     cause = cause,
     replicates = replicates,
     seed = seed,
     level = level,
     by = as.list(as.character(by)),
-    draws = draws
-  ))
+    draws = draws,
+    draw = draw,
+    overall = overall
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("risk_difference", frame, params)
 }
 
 raise_if_refused <- function(result) {

@@ -53,3 +53,15 @@ test_that("a nanoarrow stream gives what its data frame gives", {
     risk_difference(frame, ages = c(2, 4), replicates = 20, seed = 9)
   )
 })
+
+test_that("a per-cell draw and a slice move the draws only", {
+  args <- list(frame, ages = c(2, 4, 10), replicates = 50, seed = 1,
+               by = "sex", draws = TRUE)
+  shared <- do.call(risk_difference, args)
+  per_cell <- do.call(risk_difference, c(args, draw = "per_cell"))
+  sliced <- do.call(risk_difference,
+                    c(args, draw = "per_cell", slice = "study:{axis}:outcome"))
+  expect_identical(shared$estimate, per_cell$estimate)
+  expect_false(identical(shared$draws, per_cell$draws))
+  expect_false(identical(per_cell$draws, sliced$draws))
+})

@@ -97,6 +97,9 @@ def risk_difference(
     level: float = 0.95,
     by: Sequence[str] = (),
     draws: bool = False,
+    draw: str = "shared",
+    slice: str | None = None,
+    overall: bool = True,
 ) -> ArrowFrame:
     """Aalen-Johansen risk difference, exposed minus comparator, with a clustered bootstrap.
 
@@ -109,8 +112,12 @@ def risk_difference(
     and for each level of each ``by`` column, at each age: ``estimate``,
     ``lower`` and ``upper`` (the percentile interval at ``level``) and
     ``horizon`` (the last time both arms are observed). The estimate and its
-    interval are null past the horizon. In each replicate one weight per
-    cluster of the whole frame is drawn and applied to every cell.
+    interval are null past the horizon.
+
+    Under the ``shared`` draw one weight per cluster of the whole frame is
+    drawn in each replicate and applied to every cell. Under ``per_cell``
+    each cell is bootstrapped on its own rows, over its own clusters, from
+    its own seed.
 
     Parameters
     ----------
@@ -130,20 +137,31 @@ def risk_difference(
         Subgroup axes, columns of the frame.
     draws : bool, default False
         Also return each cell's bootstrap differences in a list column.
+    draw : {"shared", "per_cell"}, default "shared"
+        How the cluster weights are drawn for the cells.
+    slice : str, optional
+        Name the seeds by this slice of ``seed``, the root seed: the seed is
+        the first 48 bits of SHA-256 of ``"{seed}|{slice}|0"``. Under
+        ``per_cell`` each cell takes the slice ``slice`` with ``{axis}``
+        replaced by its axis, then ``:`` and its level; the whole frame is
+        ``all``.
+    overall : bool, default True
+        Whether the whole frame is a cell of the result.
     """
-    return estimate(
-        "risk_difference",
-        frame,
-        {
-            "ages": [float(age) for age in ages],
-            "cause": cause,
-            "replicates": replicates,
-            "seed": seed,
-            "level": level,
-            "by": list(by),
-            "draws": draws,
-        },
-    )
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "by": list(by),
+        "draws": draws,
+        "draw": draw,
+        "overall": overall,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("risk_difference", frame, params)
 
 
 def _toml(params: Mapping[str, Any]) -> str:

@@ -92,6 +92,13 @@ DATASETS = {
     "unweighted": (lambda: cohort(50_000, 3, weighted=False), {"ages": [19.5, 22.0, 29.99]}),
 }
 
+#: The draws compared, with the parameters each adds: the shared draw, and
+#: each cell on its own seeded by its slice.
+DRAWS = {
+    "shared": {},
+    "per_cell": {"draw": "per_cell", "slice": "compare:{axis}:outcome"},
+}
+
 #: The call's other parameters, the same for every dataset.
 COMMON = {
     "cause": 1,

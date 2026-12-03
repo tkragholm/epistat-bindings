@@ -1,7 +1,7 @@
 """Python and R on the same frames: every result column compared bit for bit.
 
 Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
-from Python and, through ``run_r.R``, from R, and compares every value of
+under each draw of ``data.DRAWS`` from Python and, through ``run_r.R``, from R, and compares every value of
 every column, nulls included. Inputs reach R and results come back as Arrow
 IPC streams, so no number passes through text.
 
@@ -60,33 +60,36 @@ def main(out: Path) -> int:
     for name in names:
         frame = data.read(out / f"{name}.arrows")
         p = data.read(out / f"{name}.params.arrows").to_pylist()[0]
-        start = time.perf_counter()
-        result = epistat.risk_difference(
-            frame,
-            ages=p["ages"],
-            replicates=p["replicates"],
-            seed=int(p["seed"]),
-            cause=p["cause"],
-            level=p["level"],
-            by=p["by"],
-            draws=True,
-        )
-        print(f"{name}: Python {time.perf_counter() - start:.2f} s")
-        data.write(pa.table(result), out / f"{name}.python.arrows")
+        for draw, extra in data.DRAWS.items():
+            start = time.perf_counter()
+            result = epistat.risk_difference(
+                frame,
+                ages=p["ages"],
+                replicates=p["replicates"],
+                seed=int(p["seed"]),
+                cause=p["cause"],
+                level=p["level"],
+                by=p["by"],
+                draws=True,
+                **extra,
+            )
+            print(f"{name} {draw}: Python {time.perf_counter() - start:.2f} s")
+            data.write(pa.table(result), out / f"{name}.{draw}.python.arrows")
     subprocess.run(["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names], check=True)
     failed = 0
-    print(f"{'dataset':<15}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
+    print(f"{'dataset':<15}{'draw':<10}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
     for name in names:
-        py = data.read(out / f"{name}.python.arrows")
-        r = data.read(out / f"{name}.r.arrows")
-        # R returns the list column as list<double> under its own field name.
-        r = r.cast(py.schema) if r.schema != py.schema else r
-        differ = same(py, r)
-        failed += bool(differ)
-        rows_in = data.read(out / f"{name}.arrows").num_rows
-        defined = py.num_rows - py.column("estimate").null_count
-        verdict = "identical" if not differ else "differ in " + ", ".join(differ)
-        print(f"{name:<15}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+        for draw in data.DRAWS:
+            py = data.read(out / f"{name}.{draw}.python.arrows")
+            r = data.read(out / f"{name}.{draw}.r.arrows")
+            # R returns the list column as list<double> under its own field name.
+            r = r.cast(py.schema) if r.schema != py.schema else r
+            differ = same(py, r)
+            failed += bool(differ)
+            rows_in = data.read(out / f"{name}.arrows").num_rows
+            defined = py.num_rows - py.column("estimate").null_count
+            verdict = "identical" if not differ else "differ in " + ", ".join(differ)
+            print(f"{name:<15}{draw:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
     return failed
 
 

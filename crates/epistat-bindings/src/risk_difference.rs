@@ -3,11 +3,30 @@
 //! each subgroup axis, with a clustered bootstrap.
 //!
 //! The estimate and the draws are those of
-//! [`epistat_survival::aalen_johansen::cell_risk_differences`] under
-//! [`Draw::Shared`]: in each replicate one weight per cluster of the whole
-//! frame is drawn and applied to every cell, so the draws of different cells
-//! depend on each other through the clusters they share, as a contrast
-//! between cells needs.
+//! [`epistat_survival::aalen_johansen::cell_risk_differences`]. The draw is
+//! one of two:
+//!
+//! - `shared`, the default: in each replicate one weight per cluster of the
+//!   whole frame is drawn and applied to every cell, so the draws of
+//!   different cells depend on each other through the clusters they share, as
+//!   a contrast between cells needs.
+//! - `per_cell`: each cell is its own analysis. Its rows are taken out of the
+//!   frame, and its weights are drawn over its own clusters from its own
+//!   seed, so its draws do not depend on the other cells.
+//!
+//! # Seeds
+//!
+//! Without `slice`, `seed` is the root seed: under `shared` it seeds the one
+//! draw, and under `per_cell` cell `c`, counted from 0 in the order of the
+//! result, is seeded with `epistat_rng::replicate_seed(seed, c)`.
+//!
+//! With `slice`, the seeds are named by the rule of [`crate::seed`], with
+//! `seed` as the root. Under `shared` the draw is seeded with the seed of
+//! `slice`. Under `per_cell` each cell is seeded with the seed of its own
+//! slice: `slice` with `{axis}` replaced by the cell's axis, followed by `:`
+//! and the cell's level. The whole frame is axis and level `all` in a slice.
+//! A slice without `{axis}` names the cells of one `by` column at most, since
+//! two columns can share a level.
 //!
 //! # The frame
 //!
@@ -47,17 +66,33 @@ use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_inference::interval::{Percentile, percentile};
+use epistat_rng::replicate_seed;
 use epistat_survival::SurvData;
 use epistat_survival::aalen_johansen::{
-    BootstrapOptions, CellRiskDifference, Draw, RowWindows, cell_risk_differences,
+    BootstrapOptions, CellRiskDifference, Draw as Drawn, RowWindows, cell_risk_differences,
 };
 use serde::Deserialize;
 
 use crate::error::{Error, Result};
 use crate::frame;
+use crate::seed::slice_seed;
 
 /// The axis and level of the cell that is the whole frame.
 pub const OVERALL: &str = "overall";
+
+/// The axis and level of the whole frame in a slice.
+pub const ALL: &str = "all";
+
+/// How the cluster weights of a replicate are drawn for the cells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Draw {
+    /// One weight per cluster of the whole frame, read in every cell.
+    #[default]
+    Shared,
+    /// Each cell on its own rows, with weights over its own clusters.
+    PerCell,
+}
 
 /// The parameters of the call.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -82,6 +117,18 @@ pub struct Params {
     /// Whether the result holds the draws.
     #[serde(default)]
     pub draws: bool,
+    /// How the cluster weights are drawn for the cells.
+    #[serde(default)]
+    pub draw: Draw,
+    /// The slice whose seeds the draws take, see the module documentation.
+    pub slice: Option<String>,
+    /// Whether the whole frame is a cell of the result.
+    #[serde(default = "yes")]
+    pub overall: bool,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 impl Params {
@@ -91,7 +138,8 @@ impl Params {
     ///
     /// For text that does not parse, an unknown or missing key, and a value
     /// out of its domain: no age, an age that is not finite, a cause of 0, a
-    /// level outside (0, 1), a `by` column named twice or named `overall`.
+    /// level outside (0, 1), a `by` column named twice or named `overall`, no
+    /// cell, and a per-cell slice without `{axis}` over several `by` columns.
     pub fn from_toml(text: &str) -> Result<Self> {
         let value: toml::Table = toml::from_str(text)
             .map_err(|error| Error::input(format!("the parameters are not valid TOML: {error}")))?;
@@ -126,6 +174,21 @@ impl Params {
                     "parameter by: \"{axis}\" is named twice"
                 )));
             }
+        }
+        if !self.overall && self.by.is_empty() {
+            return Err(Error::input(
+                "parameter overall: without the whole frame and with no by column there is no cell",
+            ));
+        }
+        if let Some(slice) = &self.slice
+            && self.draw == Draw::PerCell
+            && !slice.contains("{axis}")
+            && self.by.len() > 1
+        {
+            return Err(Error::input(
+                "parameter slice: the cells of several by columns can share a level, so a \
+                 per-cell slice over them names the axis with {axis}",
+            ));
         }
         Ok(())
     }
@@ -166,15 +229,21 @@ struct Cells {
     offsets: Vec<u32>,
 }
 
-fn cells(batch: &RecordBatch, by: &[String]) -> Result<Cells> {
+fn cells(batch: &RecordBatch, by: &[String], overall: bool) -> Result<Cells> {
     let n = u32::try_from(batch.num_rows())
         .map_err(|_| Error::input("the frame has more rows than 2^32 - 1"))?;
     let mut out = Cells {
-        axis: vec![OVERALL.to_owned()],
-        level: vec![OVERALL.to_owned()],
-        rows: (0..n).collect(),
-        offsets: vec![0, n],
+        axis: Vec::new(),
+        level: Vec::new(),
+        rows: Vec::new(),
+        offsets: vec![0],
     };
+    if overall {
+        out.axis.push(OVERALL.to_owned());
+        out.level.push(OVERALL.to_owned());
+        out.rows.extend(0..n);
+        out.offsets.push(n);
+    }
     for axis in by {
         let levels = frame::levels(batch, axis)?;
         let mut members: Vec<Vec<u32>> = vec![Vec::new(); levels.labels.len()];
@@ -191,6 +260,63 @@ fn cells(batch: &RecordBatch, by: &[String]) -> Result<Cells> {
         }
     }
     Ok(out)
+}
+
+/// The columns of the call, for the cells drawn one at a time.
+struct Columns<'a> {
+    time: &'a [f64],
+    event: &'a [i32],
+    weight: Option<&'a [f64]>,
+    exposed: &'a [bool],
+    family: &'a [u32],
+    n_codes: u32,
+}
+
+/// The slice of cell `c`: `slice` with `{axis}` replaced by the cell's axis,
+/// then `:` and its level, the whole frame being `all` in both.
+fn cell_slice(slice: &str, cells: &Cells, c: usize) -> String {
+    let (axis, level) = if cells.axis[c] == OVERALL {
+        (ALL, ALL)
+    } else {
+        (cells.axis[c].as_str(), cells.level[c].as_str())
+    };
+    format!("{}:{level}", slice.replace("{axis}", axis))
+}
+
+/// One cell under the per-cell draw: its rows taken out of the frame, in the
+/// frame's order, and bootstrapped as a frame of their own.
+fn one_cell(
+    columns: &Columns<'_>,
+    rows: &[u32],
+    seed: u64,
+    params: &Params,
+) -> Result<CellRiskDifference> {
+    let pick = |values: &[f64]| -> Vec<f64> { rows.iter().map(|&r| values[r as usize]).collect() };
+    let time = pick(columns.time);
+    let event: Vec<i32> = rows.iter().map(|&r| columns.event[r as usize]).collect();
+    let family: Vec<u32> = rows.iter().map(|&r| columns.family[r as usize]).collect();
+    let exposed: Vec<bool> = rows.iter().map(|&r| columns.exposed[r as usize]).collect();
+    let weight = columns.weight.map(pick);
+    let mut builder = SurvData::builder(&time, &event)
+        .n_codes(columns.n_codes)
+        .cluster(&family);
+    if let Some(weight) = &weight {
+        builder = builder
+            .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+    }
+    let data = builder.build()?;
+    let n = u32::try_from(rows.len()).expect("a cell is rows of the frame");
+    let window = RowWindows::new((0..n).collect(), vec![0, n], rows.len(), "cell")?;
+    let mut result = cell_risk_differences(
+        &data,
+        &exposed,
+        &window,
+        Bootstrap::new(params.replicates as usize, Seed(seed)),
+        &params.ages,
+        params.cause,
+        &BootstrapOptions::new(Drawn::PerCell),
+    )?;
+    Ok(result.pop().expect("one window gives one cell"))
 }
 
 /// Runs the call on `batch`.
@@ -223,17 +349,51 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
     }
     let data = builder.build()?;
-    let cells = cells(batch, &params.by)?;
-    let windows = RowWindows::new(cells.rows, cells.offsets, batch.num_rows(), "cell")?;
-    let results = cell_risk_differences(
-        &data,
-        &exposed,
-        &windows,
-        Bootstrap::new(params.replicates as usize, Seed(params.seed)),
-        &params.ages,
-        params.cause,
-        &BootstrapOptions::new(Draw::Shared),
-    )?;
+    let cells = cells(batch, &params.by, params.overall)?;
+    let results = match params.draw {
+        Draw::Shared => {
+            let seed = match &params.slice {
+                Some(slice) => slice_seed(params.seed, slice, 0),
+                None => params.seed,
+            };
+            let windows = RowWindows::new(
+                cells.rows.clone(),
+                cells.offsets.clone(),
+                batch.num_rows(),
+                "cell",
+            )?;
+            cell_risk_differences(
+                &data,
+                &exposed,
+                &windows,
+                Bootstrap::new(params.replicates as usize, Seed(seed)),
+                &params.ages,
+                params.cause,
+                &BootstrapOptions::new(Drawn::Shared),
+            )?
+        }
+        Draw::PerCell => {
+            let columns = Columns {
+                time: &time,
+                event: &event,
+                weight: weight.as_deref(),
+                exposed: &exposed,
+                family: &family,
+                n_codes,
+            };
+            (0..cells.axis.len())
+                .map(|c| {
+                    let rows =
+                        &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
+                    let seed = match &params.slice {
+                        Some(slice) => slice_seed(params.seed, &cell_slice(slice, &cells, c), 0),
+                        None => replicate_seed(params.seed, c as u64),
+                    };
+                    one_cell(&columns, rows, seed, params)
+                })
+                .collect::<Result<Vec<_>>>()?
+        }
+    };
     let level = Level::confidence(params.level)
         .map_err(|error| Error::input(format!("parameter level: {error}")))?;
     Ok(table(

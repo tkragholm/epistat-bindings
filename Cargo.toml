@@ -17,6 +17,7 @@ publish = false
 # with a release the git source goes and the versions stay.
 epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d" }
 epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d", default-features = false }
+epistat-rng = { version = "0.2.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d" }
 epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "75a3c76135458221ac9054d1a858dcaa8091cb9d", default-features = false }
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "60", default-features = false }
@@ -25,6 +26,7 @@ arrow-select = { version = "60", default-features = false }
 serde = { version = "1.0.200", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1.20"
+sha2 = { version = "0.10.9", default-features = false }
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
 
 [workspace.lints.rust]

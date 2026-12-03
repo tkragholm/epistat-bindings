@@ -8,6 +8,8 @@
 //! - [`spec`], the reader of the study specification;
 //! - [`call`], the coarse calls, one per estimator, each a whole frame in and
 //!   one frame out;
+//! - [`seed`], the seeds of a study's bootstraps, named by slices of one
+//!   root seed;
 //! - [`c_data`], the crossing of a frame through the Arrow C data interface;
 //! - [`frame`], the reading of typed columns from a frame, which refuses
 //!   nulls and values outside a column's type rather than repairing them.
@@ -19,6 +21,7 @@ pub mod call;
 pub mod error;
 pub mod frame;
 pub mod risk_difference;
+pub mod seed;
 pub mod spec;
 
 pub use call::{KINDS, call};

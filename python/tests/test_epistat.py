@@ -119,3 +119,20 @@ def test_the_specification_reads_with_its_arms():
     text = EXAMPLE.read_text().replace("start_age = 6", 'start_age = "anytime"')
     with pytest.raises(epistat.SpecError, match=r"^exposure\.window\.start_age: "):
         epistat.read_spec(text)
+
+
+def test_a_per_cell_draw_and_a_slice_move_the_draws_only():
+    shared = pl.DataFrame(epistat.risk_difference(frame(), **ARGS))
+    per_cell = pl.DataFrame(epistat.risk_difference(frame(), **ARGS, draw="per_cell"))
+    sliced = pl.DataFrame(
+        epistat.risk_difference(frame(), **ARGS, draw="per_cell", slice="study:{axis}:outcome")
+    )
+    assert shared["estimate"].to_list() == per_cell["estimate"].to_list()
+    assert shared["draws"].to_list() != per_cell["draws"].to_list()
+    assert per_cell["draws"].to_list() != sliced["draws"].to_list()
+    levels = pl.DataFrame(
+        epistat.risk_difference(
+            frame(), **ARGS, draw="per_cell", slice="study:{axis}:outcome", overall=False
+        )
+    )
+    assert levels["draws"].to_list() == sliced["draws"].to_list()[3:]
