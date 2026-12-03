@@ -1,0 +1,4 @@
+useDynLib(epistat, .registration = TRUE)
+export(read_spec)
+export(estimate)
+export(risk_difference)

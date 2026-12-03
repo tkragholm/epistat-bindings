@@ -1,0 +1,27 @@
+[package]
+name = "epistat-r"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["staticlib"]
+name = "epistat_r"
+
+[dependencies]
+epistat-bindings = { path = "../../../../crates/epistat-bindings" }
+arrow-array = { version = "60", default-features = false, features = ["ffi"] }
+extendr-api = "0.9"
+
+[profile.release]
+# A panic unwinds into an R error carrying its message.
+panic = "unwind"
+
+[lints.rust]
+unsafe_code = "deny"
+
+# Its own workspace: this crate builds against R's headers and is built by
+# R CMD INSTALL, not by the repository's workspace.
+[workspace]

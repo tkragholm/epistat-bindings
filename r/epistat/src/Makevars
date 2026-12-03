@@ -1,0 +1,30 @@
+# Builds the Rust crate in rust/ as a static library and links it into the
+# package. EPISTAT_R_TARGET, when set, is a cargo target directory kept
+# between installs; otherwise the build tree is removed once linked.
+
+TARGET_DIR = $(or $(EPISTAT_R_TARGET),./rust/target)
+LIBDIR = $(TARGET_DIR)/release
+STATLIB = $(LIBDIR)/libepistat_r.a
+PKG_LIBS = -L$(LIBDIR) -lepistat_r
+
+all: $(SHLIB) cleanup
+
+$(SHLIB): $(STATLIB)
+
+$(STATLIB): FORCE
+	@echo "using $$(cargo --version) and $$(rustc --version)"
+	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
+	cargo build -j 2 --lib --release \
+	  --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR)
+
+# R CMD check scans the installed tree for objects that call abort, so the
+# build tree goes once the library is linked.
+cleanup: $(SHLIB)
+	if [ -z "$(EPISTAT_R_TARGET)" ]; then rm -Rf ./rust/target; fi
+
+clean:
+	rm -Rf $(SHLIB) $(OBJECTS) ./rust/target
+
+FORCE:
+
+.PHONY: all cleanup clean FORCE

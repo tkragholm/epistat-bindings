@@ -1,0 +1,18 @@
+Package: epistat
+Title: Epidemiological Methods from the 'epistat' Rust Crates
+Version: 0.0.1
+Authors@R:
+    person("Tobias", "Kragholm", , "tkragholm@gmail.com", role = c("aut", "cre", "cph"))
+Description: Estimators from the 'epistat' crates, one call per estimator:
+    a whole data frame in and one data frame out, crossing into Rust through
+    the 'Arrow' C data interface. The Python package 'epistat' makes the same
+    calls through the same Rust code. Also reads and checks the study
+    specification that declares a study's design.
+License: MIT + file LICENSE
+Encoding: UTF-8
+SystemRequirements: Cargo (Rust's package manager), rustc >= 1.100
+Depends: R (>= 4.2)
+Imports: jsonlite, nanoarrow (>= 0.6)
+Suggests: testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1
