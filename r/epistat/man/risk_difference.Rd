@@ -45,7 +45,8 @@ column.}
 \item{slice}{Optional: name the seeds by this slice of `seed`, the root
 seed. The seed is the first 48 bits of SHA-256 of `"{seed}|{slice}|0"`.
 Under `"per_cell"` each cell takes `slice` with `{axis}` replaced by its
-axis, then `:` and its level; the whole frame is `all`.}
+axis, then `:` and its level; the whole frame is `all`. [plan()] writes
+the slices a specification implies.}
 
 \item{overall}{Whether the whole frame is a cell of the result.}
 }

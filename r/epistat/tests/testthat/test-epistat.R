@@ -54,6 +54,11 @@ test_that("a nanoarrow stream gives what its data frame gives", {
   )
 })
 
+example <- file.path(
+  testthat::test_path(), "..", "..", "..", "..",
+  "crates", "epistat-bindings", "tests", "data", "example.toml"
+)
+
 test_that("a per-cell draw and a slice move the draws only", {
   args <- list(frame, ages = c(2, 4, 10), replicates = 50, seed = 1,
                by = "sex", draws = TRUE)
@@ -64,4 +69,19 @@ test_that("a per-cell draw and a slice move the draws only", {
   expect_identical(shared$estimate, per_cell$estimate)
   expect_false(identical(shared$draws, per_cell$draws))
   expect_false(identical(per_cell$draws, sliced$draws))
+})
+
+test_that("the plan lists each call with its parameters", {
+  skip_if_not(file.exists(example))
+  calls <- plan(example)
+  main <- Filter(function(c) c$estimand == "main_risk", calls)
+  expect_equal(vapply(main, `[[`, "", "outcome"),
+               c("school_completion", "first_idle_year"))
+  expect_equal(main[[1]]$params$slice, "primary:school_completion")
+  expect_equal(main[[1]]$params$seed, 99)
+  weighted <- transform(frame, weight = 1)
+  call <- Filter(function(c) c$estimand == "by_group", calls)[[1]]
+  result <- estimate(call$kind, weighted, call$params)
+  expect_equal(unique(result$axis), "sex")
+  expect_error(plan(example, arm = "nonesuch"), class = "epistat_spec_error")
 })

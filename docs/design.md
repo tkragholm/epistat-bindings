@@ -111,6 +111,32 @@ it for that outcome, so a rule the study applies everywhere is written once
 and an arm can change it with one key. The schema is the Rust types;
 a JSON Schema for editors can be generated from them when someone needs one.
 
+## The plan
+
+`plan(spec, arm)` turns a specification, or one of its arms, into the calls
+its estimands make: for each, the kind, the parameters, and what its frame
+holds. The ages are the outcome's `reported_at`; the replicates, root seed
+and level come from `[inference]`, or the estimand's own replicates; `by`
+is the estimand's. Loading data stays outside the packages. A call names
+the outcome it reads, the reporting age to which its cohorts are observed
+in full, the subgroup axis of a call per axis, and the columns its frame
+must have, and the caller builds the frame. An estimand of a kind the core
+does not run yet is listed with `runs = false` and a note.
+
+Every bootstrap draws from the one root seed through a slice, a short text
+naming the analysis, such as `primary:<outcome>` or
+`subgroup:<axis>:<outcome>`. The seed of a slice is the first 48 bits of
+SHA-256 of `"<root>|<slice>|0"`. A hash rather than a counter means that
+adding or reordering analyses leaves the seeds of the others unchanged. The
+risk difference takes the slice as a parameter, so a per-cell draw seeds
+each cell by its own slice, `<slice>:<level>`, at the cost of the core
+knowing the rule.
+
+Considered and rejected: seeds written into the specification, one per
+analysis, which would make the file long and every new subgroup level a
+new key; and seeds numbered in the order of the calls, which would move
+every seed after an analysis that is added.
+
 ## Python and R identical
 
 Both packages hand the same Arrow columns and the same parameter text to the

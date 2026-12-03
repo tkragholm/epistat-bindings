@@ -136,3 +136,25 @@ def test_a_per_cell_draw_and_a_slice_move_the_draws_only():
         )
     )
     assert levels["draws"].to_list() == sliced["draws"].to_list()[3:]
+
+
+def test_the_plan_lists_each_call_with_its_parameters():
+    calls = epistat.plan(EXAMPLE)
+    main = [c for c in calls if c["estimand"] == "main_risk"]
+    assert [c["outcome"] for c in main] == ["school_completion", "first_idle_year"]
+    params = main[0]["params"]
+    assert params["ages"] == [20.0, 24.0]
+    assert (params["replicates"], params["seed"], params["level"]) == (199, 99, 0.9)
+    assert params["slice"] == "primary:school_completion"
+    assert not [c for c in calls if c["estimand"] == "markov"][0]["runs"]
+    arm = epistat.plan(EXAMPLE, arm="inpatient_only")
+    assert {c["estimand"] for c in arm} == {"main_risk", "occupancy"}
+    with pytest.raises(epistat.SpecError, match="no arm"):
+        epistat.plan(EXAMPLE, arm="nonesuch")
+
+
+def test_a_planned_call_runs_on_its_frame():
+    call = next(c for c in epistat.plan(EXAMPLE) if c["estimand"] == "by_group")
+    events = frame().append_column("weight", pa.array([1.0] * 8))
+    result = pl.DataFrame(epistat.estimate(call["kind"], events, call["params"]))
+    assert result["axis"].unique().to_list() == ["sex"]

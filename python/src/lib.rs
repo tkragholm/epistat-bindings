@@ -1,8 +1,8 @@
 //! The Python layer: two functions over `epistat_bindings`, with frames
 //! crossing through the Arrow PyCapsule interface.
 //!
-//! `read_spec` reads a specification and returns it as JSON. `call` runs one
-//! coarse call on any object of the Arrow PyCapsule interface and returns an
+//! `read_spec` reads a specification and returns it as JSON, and `plan_spec`
+//! returns the calls it implies as JSON. `call` runs one coarse call on any object of the Arrow PyCapsule interface and returns an
 //! object of the same interface. The package depends on no frame library:
 //! the caller wraps the result in the one it uses. The Python package in
 //! `epistat/` wraps both functions.
@@ -61,6 +61,15 @@ fn read_spec(py: Python<'_>, text: &str, arm: Option<&str>) -> PyResult<String> 
         }
     })
     .map_err(raised)
+}
+
+/// The calls the specification in `text` implies, or those of arm `arm`
+/// when given, as JSON.
+#[pyfunction]
+#[pyo3(signature = (text, arm=None))]
+fn plan_spec(py: Python<'_>, text: &str, arm: Option<&str>) -> PyResult<String> {
+    py.detach(|| epistat_bindings::plan::to_json(&spec::read(text)?, arm))
+        .map_err(raised)
 }
 
 /// Runs the call `kind` on `frame` with the parameters `params`, a TOML table.
@@ -196,6 +205,7 @@ impl ArrowFrame {
 #[pyo3(name = "_native")]
 fn native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_spec, m)?)?;
+    m.add_function(wrap_pyfunction!(plan_spec, m)?)?;
     m.add_function(wrap_pyfunction!(call, m)?)?;
     m.add_class::<ArrowFrame>()?;
     m.add("SpecError", m.py().get_type::<SpecError>())?;

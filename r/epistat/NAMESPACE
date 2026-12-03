@@ -1,4 +1,5 @@
 useDynLib(epistat, .registration = TRUE)
 export(read_spec)
+export(plan)
 export(estimate)
 export(risk_difference)

@@ -27,7 +27,7 @@ serde = { version = "1.0.200", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1.20"
 sha2 = { version = "0.10.9", default-features = false }
-toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "display", "serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

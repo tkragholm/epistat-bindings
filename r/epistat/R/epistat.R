@@ -9,14 +9,39 @@
 #'   key, such as `exposure.window.start_age`.
 #' @export
 read_spec <- function(source, arm = NULL) {
+  result <- raise_if_refused(spec_json(spec_text(source), arm))
+  jsonlite::fromJSON(result$value, simplifyVector = FALSE)
+}
+
+#' List the calls a study specification implies
+#'
+#' Each call is a list with the `estimand` it belongs to, its `kind`, the
+#' `outcome` whose frame it reads, the outcome's `label` in its reporting
+#' set, the `reporting_age` to which the frame's cohorts are observed in full
+#' (`NULL` for every cohort), the subgroup `axis` of a call per axis, the
+#' `columns` the frame must have, its `params`, whether it `runs` in this
+#' version, and a `note`. The parameters come from the specification: ages
+#' from the outcome's `reported_at`, replicates, seed and level from
+#' `[inference]`, and a `slice` that names the call's seeds.
+#'
+#' @param source A path to the specification's TOML file, or its text.
+#' @param arm Optional name of an arm: plan the estimands it runs, on the
+#'   arm's specification.
+#' @return A list with one entry per call, in the order of the estimands'
+#'   names. Run a call with `estimate(call$kind, frame, call$params)`.
+#' @export
+plan <- function(source, arm = NULL) {
+  result <- raise_if_refused(plan_json(spec_text(source), arm))
+  jsonlite::fromJSON(result$value, simplifyVector = FALSE)
+}
+
+spec_text <- function(source) {
   stopifnot(is.character(source), length(source) == 1L)
-  text <- if (!grepl("\n", source, fixed = TRUE) && file.exists(source)) {
+  if (!grepl("\n", source, fixed = TRUE) && file.exists(source)) {
     paste(readLines(source, encoding = "UTF-8", warn = FALSE), collapse = "\n")
   } else {
     source
   }
-  result <- raise_if_refused(spec_json(text, arm))
-  jsonlite::fromJSON(result$value, simplifyVector = FALSE)
 }
 
 #' Run one coarse call
@@ -73,7 +98,8 @@ estimate <- function(kind, frame, params) {
 #' @param slice Optional: name the seeds by this slice of `seed`, the root
 #'   seed. The seed is the first 48 bits of SHA-256 of `"{seed}|{slice}|0"`.
 #'   Under `"per_cell"` each cell takes `slice` with `{axis}` replaced by its
-#'   axis, then `:` and its level; the whole frame is `all`.
+#'   axis, then `:` and its level; the whole frame is `all`. [plan()] writes
+#'   the slices a specification implies.
 #' @param overall Whether the whole frame is a cell of the result.
 #' @return A data frame with one row per cell and age: `axis` and `level`
 #'   (`"overall"` for the whole frame), `age`, `estimate`, `lower` and

@@ -21,6 +21,7 @@ from typing import Any
 
 from epistat._native import KINDS, ArrowFrame, InputError, SpecError, UnsupportedError
 from epistat._native import call as _call
+from epistat._native import plan_spec as _plan_spec
 from epistat._native import read_spec as _read_spec
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "SpecError",
     "UnsupportedError",
     "estimate",
+    "plan",
     "read_spec",
     "risk_difference",
 ]
@@ -58,6 +60,41 @@ def read_spec(source: str | Path, *, arm: str | None = None) -> dict[str, Any]:
     """
     text = Path(source).read_text(encoding="utf-8") if _is_path(source) else str(source)
     return json.loads(_read_spec(text, arm))
+
+
+def plan(source: str | Path, *, arm: str | None = None) -> list[dict[str, Any]]:
+    """List the calls a study specification implies.
+
+    Each call is a dict with the ``estimand`` it belongs to, its ``kind``, the
+    ``outcome`` whose frame it reads, the outcome's ``label`` in its reporting
+    set, the ``reporting_age`` to which the frame's cohorts are observed in
+    full (None for every cohort), the subgroup ``axis`` of a call per axis,
+    the ``columns`` the frame must have, its ``params``, whether it ``runs``
+    in this version, and a ``note``. The parameters come from the
+    specification: ages from the outcome's ``reported_at``, replicates, seed
+    and level from ``[inference]``, and a ``slice`` that names the call's
+    seeds. Run a call with ``estimate(call["kind"], frame, call["params"])``.
+
+    Parameters
+    ----------
+    source : str or Path
+        A path to the specification's TOML file, or its text.
+    arm : str, optional
+        Plan the estimands this arm runs, on the arm's specification.
+
+    Returns
+    -------
+    list of dict
+        One entry per call, in the order of the estimands' names. An estimand
+        of a kind this version does not run is listed with ``runs`` false.
+
+    Raises
+    ------
+    SpecError
+        When the specification is not valid or names no such arm.
+    """
+    text = Path(source).read_text(encoding="utf-8") if _is_path(source) else str(source)
+    return json.loads(_plan_spec(text, arm))
 
 
 def _is_path(source: str | Path) -> bool:
@@ -144,7 +181,7 @@ def risk_difference(
         the first 48 bits of SHA-256 of ``"{seed}|{slice}|0"``. Under
         ``per_cell`` each cell takes the slice ``slice`` with ``{axis}``
         replaced by its axis, then ``:`` and its level; the whole frame is
-        ``all``.
+        ``all``. :func:`plan` writes the slices a specification implies.
     overall : bool, default True
         Whether the whole frame is a cell of the result.
     """

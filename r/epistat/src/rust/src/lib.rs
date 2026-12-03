@@ -1,4 +1,4 @@
-//! The R layer: two functions over `epistat_bindings`, with frames crossing
+//! The R layer: functions over `epistat_bindings`, with frames crossing
 //! as nanoarrow array streams.
 //!
 //! Each returns a list. On success it holds `value`; on refusal it holds
@@ -29,6 +29,19 @@ fn spec_json(text: &str, arm: Robj) -> List {
         None => Ok(spec.to_json()),
     });
     match read {
+        Ok(json) => done(json),
+        Err(error) => refused(&error),
+    }
+}
+
+/// The calls the specification in `text` implies as JSON, or those of arm
+/// `arm` when it is a string.
+/// @noRd
+#[extendr]
+fn plan_json(text: &str, arm: Robj) -> List {
+    let planned =
+        spec::read(text).and_then(|spec| epistat_bindings::plan::to_json(&spec, arm.as_str()));
+    match planned {
         Ok(json) => done(json),
         Err(error) => refused(&error),
     }
@@ -91,6 +104,7 @@ fn kinds() -> Vec<String> {
 extendr_module! {
     mod epistat;
     fn spec_json;
+    fn plan_json;
     fn estimate_stream;
     fn kinds;
 }
