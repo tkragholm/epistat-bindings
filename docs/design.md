@@ -131,6 +131,18 @@ either centre, so the pooled fit is on the people of the within-family fit.
 The caller orders the rows, which the replicates' Kahan sums follow. A term
 left out as aliased has a null estimate and no interval.
 
+`negative_control` compares the arms' means per level of an axis and
+standardises the level differences to a reference mix, with pools of levels
+and contrasts of pools, by epistat's `bootstrap::standardised`. It weights
+the rows itself rather than reading a `weight` column, because the weights
+depend on which people have an observed value: a comparator weighs
+`n_E(s) / n_C(s)` and an exposed person `n_E(s) / n_E,L(s)` over the rows
+with a value in strata holding both arms. The pool over every level is
+always present and named `standardised`. Its parameters are the first that
+are tables: `shares` maps a level to its share, and `pools` and `contrasts`
+are arrays of tables so their rows keep the order given. The Python and R
+writers of parameters turn a mapping or a named list into an inline table.
+
 ## How a frame crosses
 
 Arrow is the interface on both sides, and neither package depends on a frame

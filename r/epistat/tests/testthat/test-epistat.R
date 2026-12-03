@@ -390,3 +390,26 @@ test_that("the within-family model keeps families of two", {
                              replicates = 0, seed = 1),
                "also the value", class = "epistat_input_error")
 })
+
+test_that("the negative control writes levels, then pools, then contrasts", {
+  people <- data.frame(
+    value = c(1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0),
+    group = c("a", "a", "a", "b", "b", "c", rep(NA, 6)),
+    exposed = rep(c(TRUE, FALSE), each = 6),
+    family = 0:11,
+    sex = rep(c("f", "m"), 6)
+  )
+  result <- negative_control(people, value = "value", by = "group",
+                             stratum = "sex",
+                             shares = c(a = 0.5, b = 0.3, c = 0.2),
+                             pools = list(ab = c("a", "b")),
+                             contrasts = list(ab_minus_all = c("ab", "standardised")),
+                             replicates = 20, seed = 1)
+  expect_equal(result$kind, c(rep("level", 3), "pool", "pool", "contrast"))
+  expect_equal(result$scope, c("a", "b", "c", "standardised", "ab",
+                               "ab_minus_all"))
+  expect_error(negative_control(people, value = "value", by = "group",
+                                replicates = 0, seed = 1,
+                                contrasts = list(x = c("ab", "standardised"))),
+               "is not a pool", class = "epistat_input_error")
+})

@@ -481,3 +481,27 @@ def test_the_within_family_model_keeps_families_of_two():
     assert result["dropped"].to_list() == [1, 1]
     with pytest.raises(epistat.InputError, match="also the value"):
         epistat.within_family(siblings, value="value", terms=["value"], replicates=0, seed=1)
+
+
+def test_the_negative_control_writes_levels_then_pools_then_contrasts():
+    people = pa.table(
+        {
+            "value": [1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
+            "group": ["a", "a", "a", "b", "b", "c", None, None, None, None, None, None],
+            "exposed": [True] * 6 + [False] * 6,
+            "family": pa.array(range(12), pa.int32()),
+            "sex": ["f", "m"] * 6,
+        }
+    )
+    result = pl.DataFrame(
+        epistat.negative_control(
+            people, value="value", by="group", stratum=["sex"], shares={"a": 0.5, "b": 0.3, "c": 0.2},
+            pools={"ab": ["a", "b"]}, contrasts={"ab_minus_all": ("ab", "standardised")},
+            replicates=20, seed=1,
+        )
+    )
+    assert result["kind"].to_list() == ["level"] * 3 + ["pool"] * 2 + ["contrast"]
+    assert result["scope"].to_list() == ["a", "b", "c", "standardised", "ab", "ab_minus_all"]
+    with pytest.raises(epistat.InputError, match="is not a pool"):
+        epistat.negative_control(people, value="value", by="group", replicates=0, seed=1,
+                                 contrasts={"x": ("ab", "standardised")})

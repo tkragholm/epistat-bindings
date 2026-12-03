@@ -38,6 +38,7 @@ __all__ = [
     "kitagawa",
     "markov_test",
     "mean_difference",
+    "negative_control",
     "outcome_gap",
     "prevalence_rank_sets",
     "plan",
@@ -1056,6 +1057,9 @@ def _toml_value(value: Any) -> str:
         return repr(value)
     if isinstance(value, str):
         return json.dumps(value)
+    if isinstance(value, Mapping):
+        items = ", ".join(f"{json.dumps(str(key))} = {_toml_value(item)}" for key, item in value.items())
+        return "{" + items + "}"
     if isinstance(value, Sequence):
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
     raise TypeError(f"a parameter cannot be {type(value).__name__}")
@@ -1130,3 +1134,88 @@ def within_family(
     if slice is not None:
         params["slice"] = slice
     return estimate("within_family", frame, params)
+
+
+def negative_control(
+    frame: Any,
+    *,
+    value: str,
+    by: str,
+    replicates: int,
+    seed: int,
+    stratum: Sequence[str] = (),
+    shares: Mapping[str, float] | None = None,
+    pools: Mapping[str, Sequence[str]] | None = None,
+    contrasts: Mapping[str, tuple[str, str]] | None = None,
+    level: float = 0.95,
+    slice: str | None = None,
+    places: int = 6,
+) -> ArrowFrame:
+    """The difference between the arms in a mean, per level and standardised to a reference mix.
+
+    Each level of ``by`` is a window: its exposed and the comparators in the
+    strata its exposed occupy. The call weights the rows with a value, in the
+    strata holding both arms: a comparator ``n_E(s) / n_C(s)`` and an exposed
+    person at level ``L`` ``n_E(s) / n_E,L(s)``. In each window the
+    difference of the weighted arm means is formed, and a pool averages the
+    differences of its levels with the ``shares`` of a reference mix,
+    renormalised over the levels with a difference. ``standardised`` pools
+    every level; ``pools`` names others, and ``contrasts`` the difference of
+    two pools. One draw of fractional random weights over ``family`` serves
+    every estimate.
+
+    The frame has one row per person: ``value`` (a null leaves the person
+    out), ``by`` (the level of an exposed person), ``exposed``, ``family``
+    and the ``stratum`` columns.
+
+    The result has rows of kind ``level``, then ``pool``, then
+    ``contrast``: ``scope``, ``kind``, ``difference``, ``lower``,
+    ``upper``, the arm means ``exposed`` and ``comparator`` of a level, the
+    counts, ``reference_share``, ``unsupported_share`` and ``replicates``.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    value : str
+        The column whose mean is compared.
+    by : str
+        The column of the levels.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    stratum : sequence of str
+        The columns of the strata.
+    shares : mapping of str to float, optional
+        The share of each level in the reference mix; 0 for a level not
+        named.
+    pools : mapping of str to sequence of str, optional
+        Pools of levels besides ``standardised``, in the order of their rows.
+    contrasts : mapping of str to (str, str), optional
+        Each contrast's first pool and the pool subtracted from it.
+    level : float, default 0.95
+        Coverage of the intervals.
+    slice : str, optional
+        Seed the draws with this slice of ``seed``.
+    places : int, default 6
+        Decimals of the fixed-point sums.
+    """
+    params: dict[str, Any] = {
+        "value": value,
+        "by": by,
+        "stratum": list(stratum),
+        "shares": {key: float(share) for key, share in (shares or {}).items()},
+        "pools": [{"name": name, "levels": list(levels)} for name, levels in (pools or {}).items()],
+        "contrasts": [
+            {"name": name, "first": first, "second": second}
+            for name, (first, second) in (contrasts or {}).items()
+        ],
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "places": places,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("negative_control", frame, params)

@@ -902,6 +902,12 @@ toml <- function(params) {
 }
 
 toml_value <- function(x) {
+  if (is.list(x) && length(x) > 0L && !is.null(names(x)) && all(nzchar(names(x)))) {
+    keys <- vapply(names(x), function(k) as.character(jsonlite::toJSON(k, auto_unbox = TRUE)),
+                   character(1))
+    values <- vapply(x, toml_value, character(1))
+    return(paste0("{", paste(keys, "=", values, collapse = ", "), "}"))
+  }
   if (is.list(x)) {
     return(paste0("[", paste(vapply(x, toml_value, character(1)), collapse = ", "), "]"))
   }
@@ -971,4 +977,77 @@ within_family <- function(frame, value, terms, replicates, seed,
   )
   if (!is.null(slice)) params$slice <- slice
   estimate("within_family", frame, params)
+}
+
+#' The difference between the arms in a mean, per level and standardised
+#'
+#' Each level of `by` is a window: its exposed and the comparators in the
+#' strata its exposed occupy. The call weights the rows with a value, in the
+#' strata holding both arms: a comparator `n_E(s) / n_C(s)` and an exposed
+#' person at level `L` `n_E(s) / n_E,L(s)`. In each window the difference
+#' of the weighted arm means is formed, and a pool averages the differences
+#' of its levels with the `shares` of a reference mix, renormalised over the
+#' levels with a difference. `"standardised"` pools every level; `pools`
+#' names others, and `contrasts` the difference of two pools. One draw of
+#' fractional random weights over `family` serves every estimate.
+#'
+#' The frame has one row per person: `value` (`NA` leaves the person out),
+#' `by` (the level of an exposed person), `exposed`, `family` and the
+#' `stratum` columns.
+#'
+#' @inheritParams risk_difference
+#' @param value The column whose mean is compared.
+#' @param by The column of the levels.
+#' @param stratum The columns of the strata.
+#' @param shares A named vector: the share of each level in the reference
+#'   mix, 0 for a level not named.
+#' @param pools A named list of pools besides `"standardised"`, each the
+#'   levels it averages over, in the order of their rows.
+#' @param contrasts A named list of contrasts, each `c(first, second)`: the
+#'   first pool minus the second.
+#' @param places Decimals of the fixed-point sums.
+#' @return A data frame with rows of kind `"level"`, then `"pool"`, then
+#'   `"contrast"`: `scope`, `kind`, `difference`, `lower`, `upper`, the arm
+#'   means `exposed` and `comparator` of a level, `n_exposed`,
+#'   `n_comparator`, `reference_share`, `unsupported_share` and
+#'   `replicates`.
+#' @examples
+#' set.seed(1)
+#' n <- 200
+#' people <- data.frame(
+#'   value = rbinom(n, 1, 0.3),
+#'   group = ifelse(seq_len(n) %% 4 == 0, c("a", "b")[seq_len(n) %% 2 + 1], NA),
+#'   exposed = seq_len(n) %% 4 == 0,
+#'   family = seq_len(n) - 1L,
+#'   sex = rep(c("f", "m"), n / 2)
+#' )
+#' negative_control(people, value = "value", by = "group", replicates = 50,
+#'                  seed = 1, stratum = "sex", shares = c(a = 0.4, b = 0.6))
+#' @export
+negative_control <- function(frame, value, by, replicates, seed,
+                             stratum = character(), shares = NULL,
+                             pools = NULL, contrasts = NULL, level = 0.95,
+                             slice = NULL, places = 6L) {
+  params <- list(
+    value = value,
+    by = by,
+    stratum = as.list(as.character(stratum)),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    places = as.integer(places)
+  )
+  if (length(shares) > 0L) params$shares <- as.list(vapply(shares, as.double, double(1)))
+  if (length(pools) > 0L) {
+    params$pools <- unname(Map(function(name, levels) {
+      list(name = name, levels = as.list(as.character(levels)))
+    }, names(pools), pools))
+  }
+  if (length(contrasts) > 0L) {
+    params$contrasts <- unname(Map(function(name, pair) {
+      list(name = name, first = pair[[1]], second = pair[[2]])
+    }, names(contrasts), contrasts))
+  }
+  if (!is.null(slice)) params$slice <- slice
+  estimate("negative_control", frame, params)
 }

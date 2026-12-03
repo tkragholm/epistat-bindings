@@ -10,8 +10,8 @@
 //!   frame in and one frame out: [`risk_difference`], [`risk_ratio`],
 //!   [`state_occupation`], [`weights_recomputed`], [`rank_sets`],
 //!   [`concordance`], [`mean_difference`], [`heterogeneity`],
-//!   [`e_value`], [`markov_test`], [`kitagawa`], [`equity`] and
-//!   [`within_family`];
+//!   [`e_value`], [`markov_test`], [`kitagawa`], [`equity`],
+//!   [`within_family`] and [`negative_control`];
 //! - [`plan`](mod@plan), the calls a specification implies, with their
 //!   parameters;
 //! - [`seed`], the seeds of a study's bootstraps, named by slices of one
@@ -33,6 +33,7 @@ pub mod heterogeneity;
 pub mod kitagawa;
 pub mod markov_test;
 pub mod mean_difference;
+pub mod negative_control;
 pub mod plan;
 pub mod rank_sets;
 pub mod risk_difference;

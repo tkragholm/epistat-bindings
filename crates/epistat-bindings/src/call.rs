@@ -10,12 +10,13 @@ use arrow_array::RecordBatch;
 
 use crate::error::{Error, Result};
 use crate::{
-    concordance, e_value, equity, heterogeneity, kitagawa, markov_test, mean_difference, rank_sets,
-    risk_difference, risk_ratio, state_occupation, weights_recomputed, within_family,
+    concordance, e_value, equity, heterogeneity, kitagawa, markov_test, mean_difference,
+    negative_control, rank_sets, risk_difference, risk_ratio, state_occupation, weights_recomputed,
+    within_family,
 };
 
 /// The kinds [`call`] runs.
-pub const KINDS: [&str; 15] = [
+pub const KINDS: [&str; 16] = [
     "concordance",
     "e_value",
     "equity",
@@ -23,6 +24,7 @@ pub const KINDS: [&str; 15] = [
     "kitagawa",
     "markov_test",
     "mean_difference",
+    "negative_control",
     "outcome_gap",
     "prevalence_rank_sets",
     "rank_sets",
@@ -66,6 +68,10 @@ pub fn call(kind: &str, frame: &RecordBatch, params: &str) -> Result<RecordBatch
         "within_family" => {
             let params = within_family::Params::from_toml(params)?;
             within_family::run(frame, &params)
+        }
+        "negative_control" => {
+            let params = negative_control::Params::from_toml(params)?;
+            negative_control::run(frame, &params)
         }
         "kitagawa" => {
             let params = kitagawa::Params::from_toml(params)?;
