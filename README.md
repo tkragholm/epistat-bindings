@@ -25,6 +25,8 @@ frame = pl.read_parquet("cohort.parquet")  # time, event, exposed, family
 result = epistat.risk_difference(frame, ages=[25, 30], replicates=500, seed=1, by=["sex"])
 pl.DataFrame(result)  # or pyarrow.table(result)
 spec = epistat.read_spec("spec.toml")
+for call in epistat.plan("spec.toml"):  # the calls the specification implies
+    print(call["estimand"], call["kind"], call["params"])
 ```
 
 ## R
@@ -54,6 +56,7 @@ added to the core crate is picked up without further changes; the package's
 library(epistat)
 risk_difference(frame, ages = c(25, 30), replicates = 500, seed = 1, by = "sex")
 spec <- read_spec("spec.toml")
+calls <- plan("spec.toml")
 ```
 
 ## Checks

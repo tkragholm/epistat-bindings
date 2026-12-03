@@ -1,4 +1,8 @@
 useDynLib(epistat, .registration = TRUE)
+export(rank_sets)
 export(read_spec)
+export(plan)
 export(estimate)
 export(risk_difference)
+export(state_occupation)
+export(weights_recomputed)

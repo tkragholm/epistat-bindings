@@ -1,8 +1,10 @@
 """Python and R on the same frames: every result column compared bit for bit.
 
 Writes the datasets of ``data.py``, runs ``risk_difference`` with the draws
-from Python and, through ``run_r.R``, from R, and compares every value of
-every column, nulls included. Inputs reach R and results come back as Arrow
+under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws and
+``rank_sets`` of the diagnosis groups on the same frames, and ``state_occupation`` with the draws on the stay
+datasets, from Python and, through ``run_r.R``, from R, and compares every
+value of every column, nulls included. Inputs reach R and results come back as Arrow
 IPC streams, so no number passes through text.
 
     python compare/python_r.py [OUT_DIR]
@@ -39,9 +41,9 @@ def same(a: pa.Table, b: pa.Table) -> list[str]:
         return [f"shape {a.column_names} {a.num_rows} against {b.column_names} {b.num_rows}"]
     for name in a.column_names:
         x, y = a.column(name).to_pylist(), b.column(name).to_pylist()
-        if name in ("axis", "level"):
+        if pa.types.is_string(a.schema.field(name).type):
             ok = x == y
-        elif name == "draws":
+        elif pa.types.is_list(a.schema.field(name).type):
             ok = all(
                 (u is None and v is None)
                 or (u is not None and v is not None and [bits(t) for t in u] == [bits(t) for t in v])
@@ -60,33 +62,95 @@ def main(out: Path) -> int:
     for name in names:
         frame = data.read(out / f"{name}.arrows")
         p = data.read(out / f"{name}.params.arrows").to_pylist()[0]
+        for draw, extra in data.DRAWS.items():
+            start = time.perf_counter()
+            result = epistat.risk_difference(
+                frame,
+                ages=p["ages"],
+                replicates=p["replicates"],
+                seed=int(p["seed"]),
+                cause=p["cause"],
+                level=p["level"],
+                by=p["by"],
+                draws=True,
+                **extra,
+            )
+            print(f"{name} {draw}: Python {time.perf_counter() - start:.2f} s")
+            data.write(pa.table(result), out / f"{name}.{draw}.python.arrows")
         start = time.perf_counter()
-        result = epistat.risk_difference(
+        result = epistat.weights_recomputed(
             frame,
             ages=p["ages"],
+            stratum=data.STRATUM,
             replicates=p["replicates"],
             seed=int(p["seed"]),
             cause=p["cause"],
             level=p["level"],
-            by=p["by"],
+            slice="compare:weights",
             draws=True,
         )
+        print(f"{name} weights: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.weights.python.arrows")
+        start = time.perf_counter()
+        result = epistat.rank_sets(
+            frame,
+            ages=p["ages"],
+            axis="diagnosis_group",
+            replicates=p["replicates"],
+            seed=int(p["seed"]),
+            cause=p["cause"],
+            level=p["level"],
+            slice="compare:ranks",
+            stratum=data.STRATUM,
+        )
+        print(f"{name} ranks: Python {time.perf_counter() - start:.2f} s")
+        data.write(pa.table(result), out / f"{name}.ranks.python.arrows")
+    for name, (_, ages) in data.STAY_DATASETS.items():
+        frame = data.read(out / f"{name}.arrows")
+        start = time.perf_counter()
+        result = epistat.estimate("state_occupation", frame, {**data.STAY_PARAMS, "ages": ages})
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.python.arrows")
-    subprocess.run(["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names], check=True)
+        p = data.STAY_PARAMS
+        data.write(
+            pa.table(
+                {
+                    "ages": pa.array([ages], pa.list_(pa.float64())),
+                    "states": pa.array([p["states"]], pa.list_(pa.string())),
+                    "replicates": pa.array([p["replicates"]], pa.int32()),
+                    "seed": pa.array([p["seed"]], pa.float64()),
+                    "level": pa.array([p["level"]], pa.float64()),
+                    "slice": pa.array([p["slice"]], pa.string()),
+                    "origin": pa.array([p["origin"]], pa.float64()),
+                }
+            ),
+            out / f"{name}.params.arrows",
+        )
+    subprocess.run(["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names, *data.STAY_DATASETS], check=True)
     failed = 0
-    print(f"{'dataset':<15}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
+    print(f"{'dataset':<15}{'draw':<10}{'rows in':>9}{'rows out':>10}{'estimates':>11}  Python and R")
     for name in names:
+        for draw in [*data.DRAWS, "weights", "ranks"]:
+            py = data.read(out / f"{name}.{draw}.python.arrows")
+            r = data.read(out / f"{name}.{draw}.r.arrows")
+            # R returns the list column as list<double> under its own field name.
+            r = r.cast(py.schema) if r.schema != py.schema else r
+            differ = same(py, r)
+            failed += bool(differ)
+            rows_in = data.read(out / f"{name}.arrows").num_rows
+            defined = py.num_rows - py.column("estimate").null_count
+            verdict = "identical" if not differ else "differ in " + ", ".join(differ)
+            print(f"{name:<15}{draw:<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+    for name in data.STAY_DATASETS:
         py = data.read(out / f"{name}.python.arrows")
         r = data.read(out / f"{name}.r.arrows")
-        # R returns the list column as list<double> under its own field name.
         r = r.cast(py.schema) if r.schema != py.schema else r
         differ = same(py, r)
         failed += bool(differ)
         rows_in = data.read(out / f"{name}.arrows").num_rows
         defined = py.num_rows - py.column("estimate").null_count
         verdict = "identical" if not differ else "differ in " + ", ".join(differ)
-        print(f"{name:<15}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
+        print(f"{name:<15}{'':<10}{rows_in:>9,}{py.num_rows:>10}{defined:>11}  {verdict}")
     return failed
 
 

@@ -8,10 +8,14 @@ use arrow_array::{
     Array, ArrayRef, BooleanArray, DictionaryArray, Float64Array, Int32Array, Int64Array,
     RecordBatch, StringArray, StringViewArray,
 };
+use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, c_data, call};
-use epistat_core::CaseWeights;
+use epistat_core::{Bootstrap, CaseWeights, Seed};
+use epistat_rng::replicate_seed;
 use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{AalenJohansenOptions, estimate};
+use epistat_survival::aalen_johansen::{
+    AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, cell_risk_differences, estimate,
+};
 
 const PARAMS: &str =
     "ages = [2.0, 4.0, 10.0]\ncause = 1\nreplicates = 50\nseed = 1\nlevel = 0.95\n";
@@ -191,6 +195,171 @@ fn the_same_seed_gives_the_same_draws_and_another_seed_others() {
     assert_eq!(floats(&a, "estimate"), floats(&c, "estimate"));
 }
 
+fn draws(batch: &RecordBatch) -> Vec<Option<Vec<f64>>> {
+    let column = batch.column_by_name("draws").unwrap();
+    let lists = column
+        .as_any()
+        .downcast_ref::<arrow_array::ListArray>()
+        .unwrap();
+    (0..lists.len())
+        .map(|i| {
+            lists.is_valid(i).then(|| {
+                let values = lists.value(i);
+                let values = values.as_any().downcast_ref::<Float64Array>().unwrap();
+                values.values().to_vec()
+            })
+        })
+        .collect()
+}
+
+/// The rows of `batch` whose `sex` is `level`, as a frame of their own.
+fn only(batch: &RecordBatch, level: &str) -> RecordBatch {
+    let sex = batch
+        .column_by_name("sex")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap();
+    let keep = BooleanArray::from(
+        sex.iter()
+            .map(|v| Some(v == Some(level)))
+            .collect::<Vec<_>>(),
+    );
+    arrow_select::filter::filter_record_batch(batch, &keep).unwrap()
+}
+
+/// The draws of the rows of `level`, or of every row, bootstrapped alone from
+/// `seed` by the estimator run directly.
+fn direct_draws(level: Option<&str>, seed: u64) -> Vec<Option<Vec<f64>>> {
+    let batch = frame(base());
+    let batch = level.map_or_else(|| batch.clone(), |level| only(&batch, level));
+    let column = |name: &str| batch.column_by_name(name).unwrap().clone();
+    let time = column("time");
+    let time = time
+        .as_any()
+        .downcast_ref::<Float64Array>()
+        .unwrap()
+        .values();
+    let event = column("event");
+    let event = event
+        .as_any()
+        .downcast_ref::<Int32Array>()
+        .unwrap()
+        .values();
+    let weight = column("weight");
+    let weight = weight
+        .as_any()
+        .downcast_ref::<Float64Array>()
+        .unwrap()
+        .values();
+    let family = column("family");
+    let family: Vec<u32> = family
+        .as_any()
+        .downcast_ref::<Int32Array>()
+        .unwrap()
+        .values()
+        .iter()
+        .map(|&f| u32::try_from(f).unwrap())
+        .collect();
+    let exposed = column("exposed");
+    let exposed: Vec<bool> = exposed
+        .as_any()
+        .downcast_ref::<BooleanArray>()
+        .unwrap()
+        .values()
+        .iter()
+        .collect();
+    let data = SurvData::builder(time, event)
+        .n_codes(2)
+        .case_weights(CaseWeights::new(weight).unwrap())
+        .cluster(&family)
+        .build()
+        .unwrap();
+    let n = u32::try_from(batch.num_rows()).unwrap();
+    let window = RowWindows::new((0..n).collect(), vec![0, n], batch.num_rows(), "cell").unwrap();
+    let cell = cell_risk_differences(
+        &data,
+        &exposed,
+        &window,
+        Bootstrap::new(50, Seed(seed)),
+        &[2.0, 4.0, 10.0],
+        1,
+        &BootstrapOptions::new(Draw::PerCell),
+    )
+    .unwrap()
+    .remove(0);
+    cell.estimates
+        .iter()
+        .zip(&cell.draws)
+        .map(|(estimate, values)| estimate.map(|_| values.clone()))
+        .collect()
+}
+
+/// The draws of each row of the result, kept only where there is an
+/// estimate, as [`direct_draws`] gives them.
+fn defined_draws(batch: &RecordBatch) -> Vec<Option<Vec<f64>>> {
+    draws(batch)
+        .into_iter()
+        .zip(floats(batch, "estimate"))
+        .map(|(values, estimate)| estimate.and(values))
+        .collect()
+}
+
+#[test]
+fn a_per_cell_draw_bootstraps_each_cell_alone_from_its_seed() {
+    let batch = frame(base());
+    let params = format!("{PARAMS}draws = true\ndraw = \"per_cell\"\nby = [\"sex\"]\n");
+    let result = defined_draws(&call("risk_difference", &batch, &params).unwrap());
+    // Cells in order: the whole frame, f, m; cell c from replicate_seed(1, c).
+    assert_eq!(result[..3], direct_draws(None, replicate_seed(1, 0))[..]);
+    assert_eq!(
+        result[3..6],
+        direct_draws(Some("f"), replicate_seed(1, 1))[..]
+    );
+    assert_eq!(
+        result[6..],
+        direct_draws(Some("m"), replicate_seed(1, 2))[..]
+    );
+    let shared = call(
+        "risk_difference",
+        &batch,
+        &format!("{PARAMS}draws = true\nby = [\"sex\"]\n"),
+    )
+    .unwrap();
+    assert_ne!(defined_draws(&shared)[3..], result[3..]);
+}
+
+#[test]
+fn a_slice_names_the_seed_of_the_draw_and_of_each_cell() {
+    let batch = frame(base());
+    let with = |params: &str| call("risk_difference", &batch, params).unwrap();
+    let plain = format!("{PARAMS}draws = true\n");
+    let seed = slice_seed(1, "study:outcome", 0);
+    assert_eq!(
+        with(&format!("{plain}slice = \"study:outcome\"\n")),
+        with(&plain.replace("seed = 1", &format!("seed = {seed}")))
+    );
+    let per_cell =
+        format!("{plain}draw = \"per_cell\"\nby = [\"sex\"]\nslice = \"sub:{{axis}}:outcome\"\n");
+    let result = defined_draws(&with(&per_cell));
+    let named = |slice: &str| slice_seed(1, slice, 0);
+    assert_eq!(
+        result[..3],
+        direct_draws(None, named("sub:all:outcome:all"))[..]
+    );
+    assert_eq!(
+        result[3..6],
+        direct_draws(Some("f"), named("sub:sex:outcome:f"))[..]
+    );
+    assert_eq!(
+        result[6..],
+        direct_draws(Some("m"), named("sub:sex:outcome:m"))[..]
+    );
+    // Without the whole frame, the levels keep their seeds.
+    let levels = defined_draws(&with(&format!("{per_cell}overall = false\n")));
+    assert_eq!(levels[..], result[3..]);
+}
+
 #[test]
 fn fewer_than_three_replicates_give_no_interval() {
     let params = PARAMS.replace("replicates = 50", "replicates = 2");
@@ -327,6 +496,15 @@ fn parameters_are_checked() {
     assert!(
         refused(&batch, &PARAMS.replace("seed = 1", "seed = \"1e3\"")).contains("a seed from 0")
     );
+    assert!(refused(&batch, &format!("{PARAMS}overall = false\n")).contains("there is no cell"));
+    assert!(
+        refused(
+            &batch,
+            &format!("{PARAMS}draw = \"per_cell\"\nslice = \"s\"\nby = [\"sex\", \"family\"]\n")
+        )
+        .contains("{axis}")
+    );
+    assert!(refused(&batch, &format!("{PARAMS}draw = \"pairs\"\n")).contains("unknown variant"));
     let big = PARAMS.replace("seed = 1", "seed = \"18446744073709551615\"");
     assert_eq!(call("risk_difference", &batch, &big).unwrap().num_rows(), 3);
     let error = call("cox", &batch, PARAMS).unwrap_err();
@@ -346,4 +524,67 @@ fn a_frame_crosses_the_c_data_interface_unchanged() {
     assert_eq!(back, batch);
     // The import left the stream released, so dropping it is safe.
     drop(stream);
+}
+
+/// The base frame with a stratum key and an axis read on the exposed only.
+fn standardised() -> RecordBatch {
+    let mut columns = base();
+    columns.push((
+        "key",
+        Arc::new(StringArray::from(vec![
+            "a", "a", "b", "b", "a", "b", "a", "c",
+        ])),
+    ));
+    columns.push((
+        "group",
+        Arc::new(StringArray::from(vec![
+            Some("x"),
+            Some("y"),
+            Some("x"),
+            Some("x"),
+            None,
+            None,
+            None,
+            None,
+        ])),
+    ));
+    frame(columns)
+}
+
+fn rows(batch: &RecordBatch, keep: &[usize]) -> RecordBatch {
+    let mask = BooleanArray::from(
+        (0..batch.num_rows())
+            .map(|r| Some(keep.contains(&r)))
+            .collect::<Vec<_>>(),
+    );
+    arrow_select::filter::filter_record_batch(batch, &mask).unwrap()
+}
+
+#[test]
+fn a_standardised_level_holds_the_comparators_of_its_exposeds_strata() {
+    let batch = standardised();
+    let params = format!(
+        "{PARAMS}by = [\"group\"]\noverall = false\nstratum = [\"key\"]\ndraw = \"per_cell\"\n\
+         draws = true\n"
+    );
+    let result = call("risk_difference", &batch, &params).unwrap();
+    assert_eq!(texts(&result, "level"), ["x", "x", "x", "y", "y", "y"]);
+    // Level x: exposed rows 0, 2 and 3 occupy strata a and b, so comparators
+    // 4, 5 and 6 join; level y: exposed row 1 in a, with comparators 4 and 6.
+    for (level, keep, at) in [("x", vec![0, 2, 3, 4, 5, 6], 0), ("y", vec![1, 4, 6], 3)] {
+        let alone = call(
+            "risk_difference",
+            &rows(&batch, &keep),
+            &format!("{PARAMS}draw = \"per_cell\"\ndraws = true\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            floats(&result, "estimate")[at..at + 3],
+            floats(&alone, "estimate")[..],
+            "{level}"
+        );
+        if level == "x" {
+            assert_eq!(draws(&result)[..3], draws(&alone)[..], "{level}");
+        }
+    }
 }

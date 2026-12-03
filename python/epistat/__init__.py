@@ -21,6 +21,7 @@ from typing import Any
 
 from epistat._native import KINDS, ArrowFrame, InputError, SpecError, UnsupportedError
 from epistat._native import call as _call
+from epistat._native import plan_spec as _plan_spec
 from epistat._native import read_spec as _read_spec
 
 __all__ = [
@@ -30,8 +31,12 @@ __all__ = [
     "SpecError",
     "UnsupportedError",
     "estimate",
+    "plan",
+    "rank_sets",
     "read_spec",
     "risk_difference",
+    "state_occupation",
+    "weights_recomputed",
 ]
 
 
@@ -58,6 +63,41 @@ def read_spec(source: str | Path, *, arm: str | None = None) -> dict[str, Any]:
     """
     text = Path(source).read_text(encoding="utf-8") if _is_path(source) else str(source)
     return json.loads(_read_spec(text, arm))
+
+
+def plan(source: str | Path, *, arm: str | None = None) -> list[dict[str, Any]]:
+    """List the calls a study specification implies.
+
+    Each call is a dict with the ``estimand`` it belongs to, its ``kind``, the
+    ``outcome`` whose frame it reads, the outcome's ``label`` in its reporting
+    set, the ``reporting_age`` to which the frame's cohorts are observed in
+    full (None for every cohort), the subgroup ``axis`` of a call per axis,
+    the ``columns`` the frame must have, its ``params``, whether it ``runs``
+    in this version, and a ``note``. The parameters come from the
+    specification: ages from the outcome's ``reported_at``, replicates, seed
+    and level from ``[inference]``, and a ``slice`` that names the call's
+    seeds. Run a call with ``estimate(call["kind"], frame, call["params"])``.
+
+    Parameters
+    ----------
+    source : str or Path
+        A path to the specification's TOML file, or its text.
+    arm : str, optional
+        Plan the estimands this arm runs, on the arm's specification.
+
+    Returns
+    -------
+    list of dict
+        One entry per call, in the order of the estimands' names. An estimand
+        of a kind this version does not run is listed with ``runs`` false.
+
+    Raises
+    ------
+    SpecError
+        When the specification is not valid or names no such arm.
+    """
+    text = Path(source).read_text(encoding="utf-8") if _is_path(source) else str(source)
+    return json.loads(_plan_spec(text, arm))
 
 
 def _is_path(source: str | Path) -> bool:
@@ -97,6 +137,10 @@ def risk_difference(
     level: float = 0.95,
     by: Sequence[str] = (),
     draws: bool = False,
+    draw: str = "shared",
+    slice: str | None = None,
+    overall: bool = True,
+    stratum: Sequence[str] = (),
 ) -> ArrowFrame:
     """Aalen-Johansen risk difference, exposed minus comparator, with a clustered bootstrap.
 
@@ -109,8 +153,12 @@ def risk_difference(
     and for each level of each ``by`` column, at each age: ``estimate``,
     ``lower`` and ``upper`` (the percentile interval at ``level``) and
     ``horizon`` (the last time both arms are observed). The estimate and its
-    interval are null past the horizon. In each replicate one weight per
-    cluster of the whole frame is drawn and applied to every cell.
+    interval are null past the horizon.
+
+    Under the ``shared`` draw one weight per cluster of the whole frame is
+    drawn in each replicate and applied to every cell. Under ``per_cell``
+    each cell is bootstrapped on its own rows, over its own clusters, from
+    its own seed.
 
     Parameters
     ----------
@@ -130,20 +178,236 @@ def risk_difference(
         Subgroup axes, columns of the frame.
     draws : bool, default False
         Also return each cell's bootstrap differences in a list column.
+    draw : {"shared", "per_cell"}, default "shared"
+        How the cluster weights are drawn for the cells.
+    slice : str, optional
+        Name the seeds by this slice of ``seed``, the root seed: the seed is
+        the first 48 bits of SHA-256 of ``"{seed}|{slice}|0"``. Under
+        ``per_cell`` each cell takes the slice ``slice`` with ``{axis}``
+        replaced by its axis, then ``:`` and its level; the whole frame is
+        ``all``. :func:`plan` writes the slices a specification implies.
+    overall : bool, default True
+        Whether the whole frame is a cell of the result.
+    stratum : sequence of str, optional
+        The stratum keys of a standardised comparison. The cell of a level of
+        a ``by`` column then holds the exposed at that level and every
+        comparator in the strata they occupy, and the column is not read on
+        comparator rows.
     """
-    return estimate(
-        "risk_difference",
-        frame,
-        {
-            "ages": [float(age) for age in ages],
-            "cause": cause,
-            "replicates": replicates,
-            "seed": seed,
-            "level": level,
-            "by": list(by),
-            "draws": draws,
-        },
-    )
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "by": list(by),
+        "draws": draws,
+        "draw": draw,
+        "overall": overall,
+        "stratum": list(stratum),
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("risk_difference", frame, params)
+
+
+def rank_sets(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    axis: str,
+    replicates: int,
+    seed: int,
+    cause: int = 1,
+    level: float = 0.95,
+    slice: str | None = None,
+    stratum: Sequence[str] = (),
+) -> ArrowFrame:
+    """Joint confidence sets for the ranks of the levels of ``axis`` by their risk differences.
+
+    The levels are the cells of :func:`risk_difference` with ``by=[axis]``
+    and ``stratum``, drawn under one shared draw, so their draws are
+    dependent as their estimates are. Rank 1 is the lowest difference. At
+    each age the result has one row per level whose estimate is defined and
+    that has a draw in every replicate, when there are at least two such
+    levels and three replicates: ``level``, ``age``, ``estimate``, ``lower``
+    and ``upper`` (the level's percentile interval), ``shrunk`` (the
+    empirical Bayes estimate), ``rank``, ``rank_low`` and ``rank_high``,
+    ``groups``, ``critical`` (the critical value of the joint set), and the
+    unweighted counts ``n_exposed``, ``n_comparator``, ``events_exposed`` and
+    ``events_comparator``.
+
+    Parameters
+    ----------
+    frame : frame
+        That of :func:`risk_difference`, with the ``axis`` column.
+    ages : sequence of float
+        Ages at which the levels are ranked.
+    axis : str
+        The column whose levels are ranked.
+    replicates : int
+        Bootstrap replicates.
+    seed : int
+        Seed of the draw.
+    cause : int, default 1
+        The cause whose incidence is compared.
+    level : float, default 0.95
+        Coverage of the sets and intervals.
+    slice : str, optional
+        Seed the draw with this slice of ``seed``.
+    stratum : sequence of str, optional
+        The stratum keys of a standardised comparison, as in
+        :func:`risk_difference`.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "axis": axis,
+        "stratum": list(stratum),
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("rank_sets", frame, params)
+
+
+def state_occupation(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    states: Sequence[str],
+    replicates: int,
+    seed: int,
+    level: float = 0.95,
+    slice: str | None = None,
+    time_in_state: bool = False,
+    origin: float | None = None,
+    draws: bool = False,
+) -> ArrowFrame:
+    """Aalen-Johansen state occupation probabilities in each arm, with a clustered bootstrap.
+
+    The frame has one row per person and stay: ``id`` (the person), ``start``
+    and ``stop`` (the interval), ``from`` (the state of the stay, one of
+    ``states``), ``to`` (the state entered at ``stop``; any other value ends
+    follow-up), ``exposed`` (Boolean), ``family`` (the bootstrap's cluster)
+    and, optionally, ``weight``. A stay has positive length, a person's stays
+    do not overlap, and a person who returns after a gap returns in the state
+    they left.
+
+    Each arm is its own analysis, on its own rows and clusters. The result
+    has one row per arm, measure, age and state: ``estimate``, ``lower`` and
+    ``upper`` (the percentile interval at ``level``) and ``at_risk`` (the
+    weight at risk at the stop time read). The occupation at an age is that
+    after the last stop time at or before it, null past the arm's last stop.
+    With ``time_in_state`` the result also holds the restricted mean time in
+    each state from ``origin`` to each age.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float
+        Times at which the occupation is read.
+    states : sequence of str
+        The state space, in the order of the result.
+    replicates : int
+        Bootstrap replicates, 0 for none.
+    seed : int
+        Root seed of the draws.
+    level : float, default 0.95
+        Coverage of the interval.
+    slice : str, optional
+        Name the seeds by this slice of ``seed``: each arm's occupation takes
+        ``"{slice}:{arm}"`` and its time in state ``"{slice}:expectancy:{arm}"``.
+    time_in_state : bool, default False
+        Also return the restricted mean time in each state.
+    origin : float, optional
+        Where the time in state starts; needed with ``time_in_state``.
+    draws : bool, default False
+        Also return the replicates in a list column.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "states": list(states),
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "time_in_state": time_in_state,
+        "draws": draws,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    if origin is not None:
+        params["origin"] = float(origin)
+    return estimate("state_occupation", frame, params)
+
+
+def weights_recomputed(
+    frame: Any,
+    *,
+    ages: Sequence[float],
+    stratum: Sequence[str],
+    replicates: int,
+    seed: int,
+    cause: int = 1,
+    level: float = 0.95,
+    slice: str | None = None,
+    places: int = 15,
+    draws: bool = False,
+) -> ArrowFrame:
+    """The risk difference's interval with the standardisation weights fixed and recomputed.
+
+    Each replicate of a clustered bootstrap reads the difference twice: with
+    each row's weight as given, and with a comparator's weight recomputed as
+    the ratio of exposed to comparator in its stratum from the replicate's
+    cluster weights. The frame is that of :func:`risk_difference` with the
+    ``stratum`` columns the weights were built on.
+
+    The result has one row per age: ``estimate`` and ``horizon`` as in
+    :func:`risk_difference`, ``fixed_lower``, ``fixed_upper`` and
+    ``fixed_se``, ``recomputed_lower``, ``recomputed_upper`` and
+    ``recomputed_se``, and ``replicates``, the replicates in which both
+    differences are defined.
+
+    Parameters
+    ----------
+    frame : frame
+        Any object of the Arrow PyCapsule interface.
+    ages : sequence of float
+        Ages at which the difference is read.
+    stratum : sequence of str
+        The columns of the strata.
+    replicates : int
+        Bootstrap replicates.
+    seed : int
+        Seed of the draw.
+    cause : int, default 1
+        The cause whose incidence is compared.
+    level : float, default 0.95
+        Coverage of the intervals.
+    slice : str, optional
+        Seed the draw with this slice of ``seed``.
+    places : int, default 15
+        Decimals each term of the stratum counts is rounded to before the
+        terms are added exactly.
+    draws : bool, default False
+        Also return the replicates in ``fixed_draws`` and ``recomputed_draws``.
+    """
+    params: dict[str, Any] = {
+        "ages": [float(age) for age in ages],
+        "cause": cause,
+        "replicates": replicates,
+        "seed": seed,
+        "level": level,
+        "stratum": list(stratum),
+        "places": places,
+        "draws": draws,
+    }
+    if slice is not None:
+        params["slice"] = slice
+    return estimate("weights_recomputed", frame, params)
 
 
 def _toml(params: Mapping[str, Any]) -> str:

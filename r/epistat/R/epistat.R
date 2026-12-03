@@ -9,14 +9,39 @@
 #'   key, such as `exposure.window.start_age`.
 #' @export
 read_spec <- function(source, arm = NULL) {
+  result <- raise_if_refused(spec_json(spec_text(source), arm))
+  jsonlite::fromJSON(result$value, simplifyVector = FALSE)
+}
+
+#' List the calls a study specification implies
+#'
+#' Each call is a list with the `estimand` it belongs to, its `kind`, the
+#' `outcome` whose frame it reads, the outcome's `label` in its reporting
+#' set, the `reporting_age` to which the frame's cohorts are observed in full
+#' (`NULL` for every cohort), the subgroup `axis` of a call per axis, the
+#' `columns` the frame must have, its `params`, whether it `runs` in this
+#' version, and a `note`. The parameters come from the specification: ages
+#' from the outcome's `reported_at`, replicates, seed and level from
+#' `[inference]`, and a `slice` that names the call's seeds.
+#'
+#' @param source A path to the specification's TOML file, or its text.
+#' @param arm Optional name of an arm: plan the estimands it runs, on the
+#'   arm's specification.
+#' @return A list with one entry per call, in the order of the estimands'
+#'   names. Run a call with `estimate(call$kind, frame, call$params)`.
+#' @export
+plan <- function(source, arm = NULL) {
+  result <- raise_if_refused(plan_json(spec_text(source), arm))
+  jsonlite::fromJSON(result$value, simplifyVector = FALSE)
+}
+
+spec_text <- function(source) {
   stopifnot(is.character(source), length(source) == 1L)
-  text <- if (!grepl("\n", source, fixed = TRUE) && file.exists(source)) {
+  if (!grepl("\n", source, fixed = TRUE) && file.exists(source)) {
     paste(readLines(source, encoding = "UTF-8", warn = FALSE), collapse = "\n")
   } else {
     source
   }
-  result <- raise_if_refused(spec_json(text, arm))
-  jsonlite::fromJSON(result$value, simplifyVector = FALSE)
 }
 
 #' Run one coarse call
@@ -50,9 +75,11 @@ estimate <- function(kind, frame, params) {
 #' `family` (the bootstrap's cluster, a code from 0) and, optionally,
 #' `weight`. Missing values are refused, not dropped.
 #'
-#' In each replicate one weight per cluster of the whole frame is drawn and
-#' applied to every cell, so the draws of different cells depend on each
-#' other through the clusters they share.
+#' Under the `"shared"` draw one weight per cluster of the whole frame is
+#' drawn in each replicate and applied to every cell, so the draws of
+#' different cells depend on each other through the clusters they share.
+#' Under `"per_cell"` each cell is bootstrapped on its own rows, over its own
+#' clusters, from its own seed.
 #'
 #' @param frame A data frame.
 #' @param ages Times at which the incidence is read.
@@ -66,6 +93,18 @@ estimate <- function(kind, frame, params) {
 #'   its levels.
 #' @param draws Also return each cell's bootstrap differences in a list
 #'   column.
+#' @param draw How the cluster weights are drawn for the cells, `"shared"` or
+#'   `"per_cell"`.
+#' @param slice Optional: name the seeds by this slice of `seed`, the root
+#'   seed. The seed is the first 48 bits of SHA-256 of `"{seed}|{slice}|0"`.
+#'   Under `"per_cell"` each cell takes `slice` with `{axis}` replaced by its
+#'   axis, then `:` and its level; the whole frame is `all`. [plan()] writes
+#'   the slices a specification implies.
+#' @param overall Whether the whole frame is a cell of the result.
+#' @param stratum The stratum keys of a standardised comparison. The cell of
+#'   a level of a `by` column then holds the exposed at that level and every
+#'   comparator in the strata they occupy, and the column is not read on
+#'   comparator rows.
 #' @return A data frame with one row per cell and age: `axis` and `level`
 #'   (`"overall"` for the whole frame), `age`, `estimate`, `lower` and
 #'   `upper` (the percentile interval at `level`) and `horizon` (the last time
@@ -81,16 +120,193 @@ estimate <- function(kind, frame, params) {
 #' risk_difference(frame, ages = c(2, 4), replicates = 50, seed = 1)
 #' @export
 risk_difference <- function(frame, ages, replicates, seed, cause = 1L,
-                            level = 0.95, by = character(), draws = FALSE) {
-  estimate("risk_difference", frame, list(
+                            level = 0.95, by = character(), draws = FALSE,
+                            draw = "shared", slice = NULL, overall = TRUE,
+                            stratum = character()) {
+  params <- list(
     ages = as.list(as.double(ages)),
     cause = cause,
     replicates = replicates,
     seed = seed,
     level = level,
     by = as.list(as.character(by)),
+    draws = draws,
+    draw = draw,
+    overall = overall,
+    stratum = as.list(as.character(stratum))
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("risk_difference", frame, params)
+}
+
+#' Joint confidence sets for the ranks of the levels of an axis
+#'
+#' The levels are the cells of [risk_difference()] with `by = axis` and
+#' `stratum`, drawn under one shared draw, so their draws are dependent as
+#' their estimates are. Rank 1 is the lowest risk difference.
+#'
+#' @param frame A data frame, that of [risk_difference()] with the `axis`
+#'   column.
+#' @param ages Ages at which the levels are ranked.
+#' @param axis The column whose levels are ranked.
+#' @param replicates Bootstrap replicates.
+#' @param seed Seed of the draw.
+#' @param cause The cause whose incidence is compared.
+#' @param level Coverage of the sets and intervals.
+#' @param slice Optional: seed the draw with this slice of `seed`.
+#' @param stratum The stratum keys of a standardised comparison, as in
+#'   [risk_difference()].
+#' @return A data frame with, at each age, one row per level whose estimate
+#'   is defined and that has a draw in every replicate, when there are at
+#'   least two such levels and three replicates: `level`, `age`, `estimate`,
+#'   `lower` and `upper` (the level's percentile interval), `shrunk` (the
+#'   empirical Bayes estimate), `rank`, `rank_low` and `rank_high`, `groups`,
+#'   `critical` (the critical value of the joint set), and the unweighted
+#'   counts `n_exposed`, `n_comparator`, `events_exposed` and
+#'   `events_comparator`.
+#' @examples
+#' frame <- data.frame(
+#'   time = 1 + (0:59 * 37) %% 70 / 10,
+#'   event = rep(c(1L, 0L, 2L, 1L, 1L, 0L), 10),
+#'   exposed = 0:59 %% 3 != 0,
+#'   family = 0:59 %/% 3,
+#'   group = rep(rep(c("a", "b", "c"), each = 3), length.out = 60)
+#' )
+#' rank_sets(frame, ages = 4, axis = "group", replicates = 50, seed = 1)
+#' @export
+rank_sets <- function(frame, ages, axis, replicates, seed, cause = 1L,
+                      level = 0.95, slice = NULL, stratum = character()) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    cause = as.integer(cause),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    axis = axis,
+    stratum = as.list(as.character(stratum))
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("rank_sets", frame, params)
+}
+
+#' Aalen-Johansen state occupation probabilities with a clustered bootstrap
+#'
+#' The probability of each state at each of `ages`, in each arm, and
+#' optionally the restricted mean time in each state from `origin` to each
+#' age.
+#'
+#' The frame has one row per person and stay: `id` (the person), `start` and
+#' `stop` (the interval), `from` (the state of the stay, one of `states`),
+#' `to` (the state entered at `stop`; any other value ends follow-up),
+#' `exposed` (logical), `family` (the bootstrap's cluster) and, optionally,
+#' `weight`. A stay has positive length, a person's stays do not overlap,
+#' and a person who returns after a gap returns in the state they left.
+#' Missing values are refused.
+#'
+#' Each arm is its own analysis, on its own rows and clusters, with its own
+#' seed.
+#'
+#' @param frame A data frame.
+#' @param ages Times at which the occupation is read.
+#' @param states The state space, in the order of the result.
+#' @param replicates Bootstrap replicates, 0 for none.
+#' @param seed Root seed of the draws.
+#' @param level Coverage of the interval.
+#' @param slice Optional: name the seeds by this slice of `seed`. Each arm's
+#'   occupation takes `"{slice}:{arm}"` and its time in state
+#'   `"{slice}:expectancy:{arm}"`.
+#' @param time_in_state Also return the restricted mean time in each state.
+#' @param origin Where the time in state starts; needed with
+#'   `time_in_state`.
+#' @param draws Also return the replicates in a list column.
+#' @return A data frame with one row per arm, measure (`"occupation"` or
+#'   `"time_in_state"`), age and state: `estimate`, `lower` and `upper` (the
+#'   percentile interval at `level`) and `at_risk` (the weight at risk at the
+#'   stop time read). The occupation at an age is that after the last stop
+#'   time at or before it, and `NA` past the arm's last stop.
+#' @examples
+#' stays <- data.frame(
+#'   id = c(0L, 0L, 1L, 2L, 3L, 3L),
+#'   start = c(0, 1, 0, 0, 0, 2),
+#'   stop = c(1, 3, 2, 3, 2, 4),
+#'   from = c("a", "b", "a", "b", "a", "b"),
+#'   to = c("b", "dead", "gone", "a", "b", "gone"),
+#'   exposed = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE),
+#'   family = c(0L, 0L, 1L, 2L, 3L, 3L)
+#' )
+#' state_occupation(stays, ages = c(1, 2), states = c("a", "b", "dead"),
+#'                  replicates = 20, seed = 1)
+#' @export
+state_occupation <- function(frame, ages, states, replicates, seed,
+                             level = 0.95, slice = NULL,
+                             time_in_state = FALSE, origin = NULL,
+                             draws = FALSE) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    states = as.list(as.character(states)),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    time_in_state = time_in_state,
     draws = draws
-  ))
+  )
+  if (!is.null(slice)) params$slice <- slice
+  if (!is.null(origin)) params$origin <- as.double(origin)
+  estimate("state_occupation", frame, params)
+}
+
+#' The risk difference's interval with the standardisation weights fixed and
+#' recomputed
+#'
+#' Each replicate of a clustered bootstrap reads the difference twice: with
+#' each row's weight as given, and with a comparator's weight recomputed as
+#' the ratio of exposed to comparator in its stratum from the replicate's
+#' cluster weights. The frame is that of [risk_difference()] with the
+#' `stratum` columns the weights were built on.
+#'
+#' @param frame A data frame.
+#' @param ages Ages at which the difference is read.
+#' @param stratum The columns of the strata.
+#' @param replicates Bootstrap replicates.
+#' @param seed Seed of the draw.
+#' @param cause The cause whose incidence is compared.
+#' @param level Coverage of the intervals.
+#' @param slice Optional: seed the draw with this slice of `seed`.
+#' @param places Decimals each term of the stratum counts is rounded to
+#'   before the terms are added exactly.
+#' @param draws Also return the replicates in `fixed_draws` and
+#'   `recomputed_draws`.
+#' @return A data frame with one row per age: `estimate` and `horizon` as in
+#'   [risk_difference()], `fixed_lower`, `fixed_upper` and `fixed_se`,
+#'   `recomputed_lower`, `recomputed_upper` and `recomputed_se`, and
+#'   `replicates`, the replicates in which both differences are defined.
+#' @examples
+#' frame <- data.frame(
+#'   time = c(1, 2, 3, 4, 5, 6, 2.5, 3.5),
+#'   event = c(1L, 0L, 1L, 1L, 0L, 0L, 1L, 0L),
+#'   weight = c(1, 1, 1, 1, 2, 2, 0.5, 0.5),
+#'   exposed = rep(c(TRUE, FALSE), each = 4),
+#'   family = 0:7,
+#'   sex = rep(c("m", "f"), 4)
+#' )
+#' weights_recomputed(frame, ages = c(2, 4), stratum = "sex",
+#'                    replicates = 50, seed = 1)
+#' @export
+weights_recomputed <- function(frame, ages, stratum, replicates, seed,
+                               cause = 1L, level = 0.95, slice = NULL,
+                               places = 15L, draws = FALSE) {
+  params <- list(
+    ages = as.list(as.double(ages)),
+    cause = as.integer(cause),
+    replicates = replicates,
+    seed = seed,
+    level = level,
+    stratum = as.list(as.character(stratum)),
+    places = as.integer(places),
+    draws = draws
+  )
+  if (!is.null(slice)) params$slice <- slice
+  estimate("weights_recomputed", frame, params)
 }
 
 # Converts a result stream to a data frame. nanoarrow converts a list column

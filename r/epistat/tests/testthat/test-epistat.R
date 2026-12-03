@@ -61,3 +61,117 @@ test_that("a list column is converted without vctrs", {
   expect_length(result$draws[[1]], 5)
   expect_false("vctrs" %in% loadedNamespaces())
 })
+
+example <- file.path(
+  testthat::test_path(), "..", "..", "..", "..",
+  "crates", "epistat-bindings", "tests", "data", "example.toml"
+)
+
+test_that("a per-cell draw and a slice move the draws only", {
+  args <- list(frame, ages = c(2, 4, 10), replicates = 50, seed = 1,
+               by = "sex", draws = TRUE)
+  shared <- do.call(risk_difference, args)
+  per_cell <- do.call(risk_difference, c(args, draw = "per_cell"))
+  sliced <- do.call(risk_difference,
+                    c(args, draw = "per_cell", slice = "study:{axis}:outcome"))
+  expect_identical(shared$estimate, per_cell$estimate)
+  expect_false(identical(shared$draws, per_cell$draws))
+  expect_false(identical(per_cell$draws, sliced$draws))
+})
+
+test_that("the plan lists each call with its parameters", {
+  skip_if_not(file.exists(example))
+  calls <- plan(example)
+  main <- Filter(function(c) c$estimand == "main_risk", calls)
+  expect_equal(vapply(main, `[[`, "", "outcome"),
+               c("school_completion", "first_idle_year"))
+  expect_equal(main[[1]]$params$slice, "primary:school_completion")
+  expect_equal(main[[1]]$params$seed, 99)
+  weighted <- transform(frame, weight = 1)
+  call <- Filter(function(c) c$estimand == "by_group", calls)[[1]]
+  result <- estimate(call$kind, weighted, call$params)
+  expect_equal(unique(result$axis), "sex")
+  expect_error(plan(example, arm = "nonesuch"), class = "epistat_spec_error")
+})
+
+stays <- data.frame(
+  id = c(0L, 0L, 1L, 2L, 3L, 3L),
+  start = c(0, 1, 0, 0, 0, 2),
+  stop = c(1, 3, 2, 3, 2, 4),
+  from = c("a", "b", "a", "b", "a", "b"),
+  to = c("b", "dead", "gone", "a", "b", "gone"),
+  exposed = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE),
+  family = c(0L, 0L, 1L, 2L, 3L, 3L)
+)
+
+test_that("the state occupation reads each arm at each age", {
+  result <- state_occupation(stays, ages = c(1, 2, 9), states = c("a", "b", "dead"),
+                             replicates = 20, seed = 1, time_in_state = TRUE,
+                             origin = 0)
+  occupation <- result[result$measure == "occupation", ]
+  expect_equal(nrow(occupation), 18)
+  first <- occupation[occupation$arm == "exposed" & occupation$age == 1, ]
+  expect_equal(first$estimate, c(0.5, 0.5, 0))
+  expect_true(all(is.na(occupation$estimate[occupation$age == 9])))
+  factored <- transform(stays, from = factor(from), to = factor(to))
+  expect_identical(
+    state_occupation(factored, ages = 2, states = c("a", "b", "dead"),
+                     replicates = 20, seed = 1),
+    state_occupation(stays, ages = 2, states = c("a", "b", "dead"),
+                     replicates = 20, seed = 1)
+  )
+  expect_error(state_occupation(stays, ages = 1, states = c("b", "dead"),
+                                replicates = 0, seed = 1),
+               "column from", class = "epistat_input_error")
+})
+
+test_that("the weights recomputed read both intervals from one draw", {
+  frame <- data.frame(
+    time = c(1, 2, 3, 4, 5, 6, 2.5, 3.5),
+    event = c(1L, 0L, 1L, 1L, 0L, 0L, 1L, 0L),
+    weight = c(1, 1, 1, 1, 2, 2, 0.5, 0.5),
+    exposed = rep(c(TRUE, FALSE), each = 4),
+    family = 0:7,
+    sex = rep(c("m", "f"), 4)
+  )
+  result <- weights_recomputed(frame, ages = c(2, 4), stratum = "sex",
+                               replicates = 50, seed = 1, draws = TRUE)
+  expect_equal(result$replicates, c(50, 50))
+  expect_equal(lengths(result$fixed_draws), c(50L, 50L))
+  difference <- risk_difference(frame, ages = c(2, 4), replicates = 0, seed = 1)
+  expect_identical(result$estimate, difference$estimate)
+  expect_error(weights_recomputed(frame, ages = 2, stratum = character(),
+                                  replicates = 5, seed = 1),
+               "stratum", class = "epistat_input_error")
+})
+
+test_that("a standardised level takes the comparators of its strata", {
+  frame <- data.frame(
+    time = c(1, 2, 3, 4, 5, 6),
+    event = c(1L, 0L, 1L, 1L, 0L, 1L),
+    exposed = c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+    family = 0:5,
+    key = c("a", "b", "a", "b", "b", "c"),
+    group = c("x", "y", NA, NA, NA, NA)
+  )
+  result <- risk_difference(frame, ages = 3, replicates = 0, seed = 1,
+                            by = "group", overall = FALSE, stratum = "key")
+  alone <- risk_difference(frame[c(1, 3), ], ages = 3, replicates = 0, seed = 1)
+  expect_equal(result$level, c("x", "y"))
+  expect_identical(result$estimate[1], alone$estimate[1])
+})
+
+test_that("the rank sets rank each level at each age", {
+  frame <- data.frame(
+    time = 1 + (0:89 * 37) %% 70 / 10,
+    event = rep(c(1L, 0L, 2L, 1L, 1L, 0L), 15),
+    exposed = 0:89 %% 3 != 0,
+    family = 0:89 %/% 3,
+    group = rep(rep(c("a", "b", "c"), each = 3), length.out = 90)
+  )
+  result <- rank_sets(frame, ages = c(3, 6), axis = "group", replicates = 60,
+                      seed = 11)
+  expect_equal(nrow(result), 6)
+  expect_equal(sort(result$rank[result$age == 3]), c(1, 2, 3))
+  expect_true(all(result$rank_low <= result$rank & result$rank <= result$rank_high))
+})

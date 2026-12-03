@@ -1,7 +1,8 @@
 """Generated register-shaped frames for the comparisons, written as Arrow IPC streams.
 
-Each dataset is one row per person with the columns of the risk difference
-call and three subgroup axes. The parameters of the call go in a one-row
+Each risk difference dataset is one row per person with the columns of the
+call and three subgroup axes. Each state occupation dataset is one row per
+person and stay, with the columns of that call. The parameters of the call go in a one-row
 frame beside it, so that no number passes through text on its way to R.
 
     python compare/data.py OUT_DIR
@@ -92,6 +93,14 @@ DATASETS = {
     "unweighted": (lambda: cohort(50_000, 3, weighted=False), {"ages": [19.5, 22.0, 29.99]}),
 }
 
+#: The draws compared, with the parameters each adds: the shared draw, and
+#: each cell on its own seeded by its slice.
+DRAWS = {
+    "shared": {},
+    "per_cell": {"draw": "per_cell", "slice": "compare:{axis}:outcome"},
+    "strata": {"draw": "per_cell", "slice": "compare:{axis}:outcome", "stratum": ["entry_cohort", "sex"]},
+}
+
 #: The call's other parameters, the same for every dataset.
 COMMON = {
     "cause": 1,
@@ -125,11 +134,98 @@ def read(path: Path) -> pa.Table:
         return pa.ipc.open_stream(source).read_all()
 
 
+STATES = ["studying", "working", "sick", "pension", "other", "death"]
+
+
+def stays(people: int, seed: int, *, daily: bool = False) -> pa.Table:
+    """Yearly stays from 18 in five recurrent states and death, which absorbs.
+
+    Each person stays a year, or with ``daily`` a whole number of days, in a
+    state and moves at its end, or leaves follow-up at a random age through
+    a stay that ends in ``censored``. Families of one to three people share
+    a cluster; comparators carry weights of one over one to four.
+    """
+    rng = random.Random(seed)
+    columns: dict[str, list] = {k: [] for k in ("id", "start", "stop", "from", "to", "weight", "exposed", "family")}
+    person = family = 0
+    while person < people:
+        for _ in range(rng.choice((1, 1, 2, 3))):
+            is_exposed = rng.random() < 0.2
+            weight = 1.0 if is_exposed else 1.0 / rng.randrange(1, 5)
+            age, state = 18.0, rng.choice(STATES[:2] if rng.random() < 0.9 else STATES[2:5])
+            end = 18.0 + rng.randrange(1, 13) * (1.0 if not daily else rng.uniform(0.9, 1.0))
+            while age < end:
+                step = 1.0 if not daily else rng.randrange(200, 500) / 365.25
+                stop = min(age + step, end)
+                if stop >= end:
+                    to = "censored"
+                elif rng.random() < 0.01 * (1 + STATES.index(state)):
+                    to = "death"
+                elif rng.random() < 0.3:
+                    to = rng.choice([s for s in STATES[:5] if s != state])
+                else:
+                    to = state
+                if to == state:
+                    # A stay that continues is one row until the state changes.
+                    age = stop
+                    if age < end:
+                        continue
+                    to = "censored"
+                for key, value in zip(
+                    columns,
+                    (person, 18.0 if not columns["id"] or columns["id"][-1] != person else columns["stop"][-1],
+                     stop, state, to, weight, is_exposed, family),
+                    strict=True,
+                ):
+                    columns[key].append(value)
+                if to in ("censored", "death"):
+                    break
+                age, state = stop, to
+            person += 1
+        family += 1
+    return pa.table(
+        {
+            "id": pa.array(columns["id"], pa.int32()),
+            "start": pa.array(columns["start"], pa.float64()),
+            "stop": pa.array(columns["stop"], pa.float64()),
+            "from": pa.array(columns["from"], pa.string()),
+            "to": pa.array(columns["to"], pa.string()),
+            "weight": pa.array(columns["weight"], pa.float64()),
+            "exposed": pa.array(columns["exposed"], pa.bool_()),
+            "family": pa.array(columns["family"], pa.int32()),
+        }
+    )
+
+
+#: The strata of the weights_recomputed call on the risk difference datasets.
+STRATUM = ["entry_cohort", "sex"]
+
+#: The state occupation datasets, with the ages they are read at.
+STAY_DATASETS = {
+    "stays_yearly": (lambda: stays(30_000, 21), [20.0, 25.0, 30.0]),
+    "stays_daily": (lambda: stays(20_000, 22, daily=True), [19.5, 24.0, 29.0]),
+}
+
+#: The parameters of the state occupation call besides the ages.
+STAY_PARAMS = {
+    "states": STATES,
+    "replicates": 200,
+    "seed": 271828,
+    "level": 0.95,
+    "slice": "compare:stays",
+    "time_in_state": True,
+    "origin": 18.0,
+    "draws": True,
+}
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for name, (make, extra) in DATASETS.items():
         write(make(), out / f"{name}.arrows")
         write(params_table(extra["ages"]), out / f"{name}.params.arrows")
+    for name, (make, _) in STAY_DATASETS.items():
+        write(make(), out / f"{name}.arrows")
 
 
 if __name__ == "__main__":

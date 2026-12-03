@@ -119,3 +119,133 @@ def test_the_specification_reads_with_its_arms():
     text = EXAMPLE.read_text().replace("start_age = 6", 'start_age = "anytime"')
     with pytest.raises(epistat.SpecError, match=r"^exposure\.window\.start_age: "):
         epistat.read_spec(text)
+
+
+def test_a_per_cell_draw_and_a_slice_move_the_draws_only():
+    shared = pl.DataFrame(epistat.risk_difference(frame(), **ARGS))
+    per_cell = pl.DataFrame(epistat.risk_difference(frame(), **ARGS, draw="per_cell"))
+    sliced = pl.DataFrame(
+        epistat.risk_difference(frame(), **ARGS, draw="per_cell", slice="study:{axis}:outcome")
+    )
+    assert shared["estimate"].to_list() == per_cell["estimate"].to_list()
+    assert shared["draws"].to_list() != per_cell["draws"].to_list()
+    assert per_cell["draws"].to_list() != sliced["draws"].to_list()
+    levels = pl.DataFrame(
+        epistat.risk_difference(
+            frame(), **ARGS, draw="per_cell", slice="study:{axis}:outcome", overall=False
+        )
+    )
+    assert levels["draws"].to_list() == sliced["draws"].to_list()[3:]
+
+
+def test_the_plan_lists_each_call_with_its_parameters():
+    calls = epistat.plan(EXAMPLE)
+    main = [c for c in calls if c["estimand"] == "main_risk"]
+    assert [c["outcome"] for c in main] == ["school_completion", "first_idle_year"]
+    params = main[0]["params"]
+    assert params["ages"] == [20.0, 24.0]
+    assert (params["replicates"], params["seed"], params["level"]) == (199, 99, 0.9)
+    assert params["slice"] == "primary:school_completion"
+    assert not [c for c in calls if c["estimand"] == "markov"][0]["runs"]
+    arm = epistat.plan(EXAMPLE, arm="inpatient_only")
+    assert {c["estimand"] for c in arm} == {"main_risk", "occupancy"}
+    with pytest.raises(epistat.SpecError, match="no arm"):
+        epistat.plan(EXAMPLE, arm="nonesuch")
+
+
+def test_a_planned_call_runs_on_its_frame():
+    call = next(c for c in epistat.plan(EXAMPLE) if c["estimand"] == "by_group")
+    events = frame().append_column("weight", pa.array([1.0] * 8))
+    result = pl.DataFrame(epistat.estimate(call["kind"], events, call["params"]))
+    assert result["axis"].unique().to_list() == ["sex"]
+
+
+def stays() -> pa.Table:
+    return pa.table(
+        {
+            "id": [0, 0, 1, 2, 3, 3],
+            "start": [0.0, 1.0, 0.0, 0.0, 0.0, 2.0],
+            "stop": [1.0, 3.0, 2.0, 3.0, 2.0, 4.0],
+            "from": ["a", "b", "a", "b", "a", "b"],
+            "to": ["b", "dead", "gone", "a", "b", "gone"],
+            "exposed": [True, True, True, False, False, False],
+            "family": [0, 0, 1, 2, 3, 3],
+        }
+    )
+
+
+def test_the_state_occupation_reads_each_arm_at_each_age():
+    result = pl.DataFrame(
+        epistat.state_occupation(
+            stays(), ages=[1, 2, 9], states=["a", "b", "dead"], replicates=20, seed=1,
+            time_in_state=True, origin=0,
+        )
+    )
+    occupation = result.filter(pl.col("measure") == "occupation")
+    assert occupation.height == 2 * 3 * 3
+    exposed = occupation.filter((pl.col("arm") == "exposed") & (pl.col("age") == 1.0))
+    assert exposed["estimate"].to_list() == [0.5, 0.5, 0.0]
+    assert occupation.filter(pl.col("age") == 9.0)["estimate"].null_count() == 6
+    with pytest.raises(epistat.InputError, match="origin"):
+        epistat.state_occupation(stays(), ages=[1], states=["a", "b"], replicates=0, seed=1,
+                                 time_in_state=True)
+
+
+def test_the_weights_recomputed_read_both_intervals_from_one_draw():
+    frame = pa.table(
+        {
+            "time": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 2.5, 3.5],
+            "event": pa.array([1, 0, 1, 1, 0, 0, 1, 0], pa.int32()),
+            "weight": [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 0.5, 0.5],
+            "exposed": [True] * 4 + [False] * 4,
+            "family": pa.array(range(8), pa.int32()),
+            "sex": ["m", "f"] * 4,
+        }
+    )
+    result = pl.DataFrame(
+        epistat.weights_recomputed(frame, ages=[2, 4], stratum=["sex"], replicates=50, seed=1, draws=True)
+    )
+    assert result["replicates"].to_list() == [50, 50]
+    assert result["fixed_draws"].list.len().to_list() == [50, 50]
+    difference = pl.DataFrame(epistat.risk_difference(frame, ages=[2, 4], replicates=0, seed=1))
+    assert result["estimate"].to_list() == difference["estimate"].to_list()
+    with pytest.raises(epistat.InputError, match="stratum"):
+        epistat.weights_recomputed(frame, ages=[2], stratum=[], replicates=5, seed=1)
+
+
+def test_a_standardised_level_takes_the_comparators_of_its_strata():
+    frame = pa.table(
+        {
+            "time": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "event": pa.array([1, 0, 1, 1, 0, 1], pa.int32()),
+            "exposed": [True, True, False, False, False, False],
+            "family": pa.array(range(6), pa.int32()),
+            "key": ["a", "b", "a", "b", "b", "c"],
+            "group": ["x", "y", None, None, None, None],
+        }
+    )
+    result = pl.DataFrame(
+        epistat.risk_difference(
+            frame, ages=[3], replicates=0, seed=1, by=["group"], overall=False, stratum=["key"]
+        )
+    )
+    alone = pl.DataFrame(epistat.risk_difference(frame.take([0, 2]), ages=[3], replicates=0, seed=1))
+    assert result["level"].to_list() == ["x", "y"]
+    assert result["estimate"][0] == alone["estimate"][0]
+
+
+def test_the_rank_sets_rank_each_level_at_each_age():
+    n = 90
+    frame = pa.table(
+        {
+            "time": [1.0 + ((i * 37) % 70) / 10 for i in range(n)],
+            "event": pa.array([[1, 0, 2, 1, 1, 0][i % 6] for i in range(n)], pa.int32()),
+            "exposed": [i % 3 != 0 for i in range(n)],
+            "family": pa.array([i // 3 for i in range(n)], pa.int32()),
+            "group": [["a", "b", "c"][(i // 3) % 3] for i in range(n)],
+        }
+    )
+    result = pl.DataFrame(epistat.rank_sets(frame, ages=[3, 6], axis="group", replicates=60, seed=11))
+    assert result.height == 6
+    assert sorted(result.filter(pl.col("age") == 3.0)["rank"].to_list()) == [1, 2, 3]
+    assert (result["rank_low"] <= result["rank"]).all() and (result["rank"] <= result["rank_high"]).all()

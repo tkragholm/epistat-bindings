@@ -1,5 +1,7 @@
-# The R side of python_r.py: runs risk_difference on each dataset the Python
-# side wrote and writes the result beside it, all as Arrow IPC streams.
+# The R side of python_r.py: runs risk_difference under each draw and
+# weights_recomputed and rank_sets on each dataset the Python side wrote, and
+# state_occupation on each stay dataset, and writes the result beside it, all
+# as Arrow IPC streams.
 #
 #   Rscript compare/run_r.R DIR NAME...
 
@@ -10,12 +12,48 @@ args <- commandArgs(trailingOnly = TRUE)
 dir <- args[[1]]
 for (name in args[-1]) {
   frame <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".arrows"))))
+  if (startsWith(name, "stays_")) {
+    p <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".params.arrows"))))
+    seconds <- system.time(result <- estimate("state_occupation", frame, list(
+      ages = as.list(p$ages[[1]]), states = as.list(p$states[[1]]),
+      replicates = p$replicates, seed = p$seed, level = p$level,
+      slice = p$slice, time_in_state = TRUE, origin = p$origin, draws = TRUE
+    )))[["elapsed"]]
+    write_nanoarrow(result, file.path(dir, paste0(name, ".r.arrows")))
+    cat(sprintf("%s: R %.2f s\n", name, seconds))
+    next
+  }
   p <- as.data.frame(read_nanoarrow(file.path(dir, paste0(name, ".params.arrows"))))
-  seconds <- system.time(result <- risk_difference(
+  draws <- list(
+    shared = list(),
+    per_cell = list(draw = "per_cell", slice = "compare:{axis}:outcome"),
+    strata = list(draw = "per_cell", slice = "compare:{axis}:outcome",
+                  stratum = c("entry_cohort", "sex"))
+  )
+  for (draw in names(draws)) {
+    seconds <- system.time(result <- do.call(risk_difference, c(list(
+      frame,
+      ages = p$ages[[1]], replicates = p$replicates, seed = p$seed,
+      cause = p$cause, level = p$level, by = p$by[[1]], draws = TRUE
+    ), draws[[draw]])))[["elapsed"]]
+    write_nanoarrow(result, file.path(dir, paste0(name, ".", draw, ".r.arrows")))
+    cat(sprintf("%s %s: R %.2f s\n", name, draw, seconds))
+  }
+  seconds <- system.time(result <- weights_recomputed(
     frame,
-    ages = p$ages[[1]], replicates = p$replicates, seed = p$seed,
-    cause = p$cause, level = p$level, by = p$by[[1]], draws = TRUE
+    ages = p$ages[[1]], stratum = c("entry_cohort", "sex"),
+    replicates = p$replicates, seed = p$seed, cause = p$cause,
+    level = p$level, slice = "compare:weights", draws = TRUE
   ))[["elapsed"]]
-  write_nanoarrow(result, file.path(dir, paste0(name, ".r.arrows")))
-  cat(sprintf("%s: R %.2f s\n", name, seconds))
+  write_nanoarrow(result, file.path(dir, paste0(name, ".weights.r.arrows")))
+  cat(sprintf("%s weights: R %.2f s\n", name, seconds))
+  seconds <- system.time(result <- rank_sets(
+    frame,
+    ages = p$ages[[1]], axis = "diagnosis_group",
+    replicates = p$replicates, seed = p$seed, cause = p$cause,
+    level = p$level, slice = "compare:ranks",
+    stratum = c("entry_cohort", "sex")
+  ))[["elapsed"]]
+  write_nanoarrow(result, file.path(dir, paste0(name, ".ranks.r.arrows")))
+  cat(sprintf("%s ranks: R %.2f s\n", name, seconds))
 }
