@@ -42,11 +42,13 @@
 //! | the same with the `ratio` scale | a `risk_ratio` call per reporting set, the whole frame under the shared draw | `bands:<label>` |
 //! | `risk_difference` refining another (`of`) | one per reporting set of that estimand and `by` axis | `subgroup:<axis>:<label>`, then `:<level>` per level |
 //! | the same with `interaction = true` | one per reporting set and axis, with the draws | `interaction:<label>:<axis>` |
+//! | the same with `interactions` | a `heterogeneity` call per reporting set and interaction, on the difference scale | `interaction:<label>:<axis>` |
 //! | `state_occupation` | one per outcome | `<outcome>`, then `:exposed` or `:comparator`, and for the time in state `:expectancy:` before the arm |
 //! | `weights_recomputed` | one per reporting set | `weights_recomputed:<label>` |
 //! | `rank_sets` | one per reporting set | `rank_sets:<label>:<axis>` |
 //! | the same over a state outcome | a `prevalence_rank_sets` call per group of `states` and age | `rank_sets:<group>:<axis>:<age>` |
 //! | `concordance` | one | `concordance`, then `:overall` or `:<level>` per slice |
+//! | the same with `definition` | one more, labelled `definition`, whose root seed is the seed of the slice `definition_comparison` | as the first, under that root |
 //! | `mean_difference` | one per measure of each outcome | `primary:<measure>:all` |
 //! | the same with `margins` | one more, on the first measure | `primary:<measure>:all:margins` |
 //! | `heterogeneity` | one per reporting set of its outcomes | `heterogeneity:<label>:<axis>` |
@@ -56,7 +58,7 @@
 //! | `school_absence` | `mean_difference` calls: one for the whole frame and one per `by` axis, then two per completion age and one per band of each | `absence:grades_<first>_<last>:<axis>`, `absence:<sample>:<age>:overall`, `absence:<sample>:<age>:<band>` |
 //! | `markov_test` | one per outcome | `markov_test|<outcome>`, then `|<from>|<to>|<arm>` per transition and arm |
 //! | `kitagawa` | one per value | `gap_decomposition|<value>` |
-//! | `within_family` | one per value, age and specification | `sibling_lpm:<specification>:<value>:<age>` |
+//! | `within_family` | one per value, age and specification; a specification with `values` only at those | `sibling_lpm:<specification>:<value>:<age>` |
 //! | `negative_control` | one per value | `negative_control:<value>` |
 //! | `sequence_typology` | one | `trajectory_types`, and `typology_stability` with the replicate for the stability check |
 //!
@@ -74,10 +76,13 @@
 //! A `kitagawa` and a `within_family` read values at an age, each a column
 //! named by its label: an event outcome by its name, 1 where the event
 //! happened by the age; a group of `states` of a state outcome by the
-//! group's name, 1 where the state at the age is in the group; and a measure
-//! of an amount outcome by the measure's name. An event is read in the
-//! reporting set of the age; a state or a measure on the people observed at
-//! the age.
+//! group's name, 1 where the state at the age is in the group; a measure
+//! of an amount outcome by the measure's name; and an indicator of a
+//! `within_family` by its name, 1 where its measure is at most `at_most`. An
+//! event is read in the reporting set of the age; a state, a measure or an
+//! indicator on the people observed at the age. A specification with a
+//! `sample` is fitted on the rows where that column is true, which the
+//! caller keeps.
 //!
 //! An estimand that this version cannot run as declared is listed with
 //! `runs = false` and a note. A call whose frame is the result of another
@@ -93,12 +98,13 @@
 use serde::Serialize;
 
 use crate::error::Result;
+use crate::seed::slice_seed;
 use std::collections::BTreeMap;
 
 use crate::spec::{
-    AlsoReport, Concordance, Equity, Estimand, Heterogeneity, Kitagawa, MarkovTest, MeanDifference,
-    NegativeControl, Of, Outcome, OutcomeKind, RankSets, ReportingSets, RiskDifference, Scale,
-    SchoolAbsence, SequenceTypology, Spec, WeightsRecomputed, WithinFamily,
+    AlsoReport, Concordance, Equity, Estimand, Heterogeneity, Indicator, Interaction, Kitagawa,
+    MarkovTest, MeanDifference, NegativeControl, Of, Outcome, OutcomeKind, RankSets, ReportingSets,
+    RiskDifference, Scale, SchoolAbsence, SequenceTypology, Spec, WeightsRecomputed, WithinFamily,
 };
 
 /// One call of a plan.
@@ -167,7 +173,7 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
             }
             Estimand::WeightsRecomputed(e) => weights_recomputed(&spec, name, e, &mut calls),
             Estimand::RankSets(e) => rank_sets(&spec, name, e, &mut calls),
-            Estimand::Concordance(e) => calls.push(concordance(&spec, name, e)),
+            Estimand::Concordance(e) => concordance(&spec, name, e, &mut calls),
             Estimand::MeanDifference(e) => mean_difference(&spec, name, e, &mut calls),
             Estimand::Heterogeneity(e) => heterogeneity(&spec, name, e, &mut calls),
             Estimand::EValue(e) => e_value(&spec, name, e, &mut calls),
@@ -382,9 +388,69 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                             calls.push(drawn);
                         }
                     }
+                    for contrast in &e.interactions {
+                        calls.push(interaction(spec, name, e.replicates, &set, contrast));
+                    }
                 }
             }
         }
+    }
+}
+
+/// The heterogeneity call that gives one interaction of a refining risk
+/// difference: the risk difference at the low level minus that at the high
+/// level, on the difference scale, under the draw of the interaction's
+/// slice.
+fn interaction(
+    spec: &Spec,
+    name: &str,
+    replicates: Option<u32>,
+    set: &Set,
+    contrast: &Interaction,
+) -> Call {
+    let axis = &contrast.by;
+    let mut params = toml::Table::new();
+    params.insert("ages".into(), values(&set.ages));
+    params.insert("cause".into(), toml::Value::Integer(1));
+    params.extend(inference(spec, replicates));
+    params.insert(
+        "slice".into(),
+        toml::Value::String(format!("interaction:{}:{axis}", set.label)),
+    );
+    params.insert("axis".into(), toml::Value::String(axis.clone()));
+    params.insert("low".into(), toml::Value::String(contrast.low.clone()));
+    params.insert("high".into(), toml::Value::String(contrast.high.clone()));
+    params.insert(
+        "scales".into(),
+        toml::Value::Array(vec![toml::Value::String("difference".into())]),
+    );
+    let mut columns = time_to_event_columns(std::slice::from_ref(axis));
+    if !spec.comparison.design.is_matched() {
+        params.insert("stratum".into(), values(&spec.comparison.keys));
+        columns.extend(
+            spec.comparison
+                .keys
+                .iter()
+                .filter(|key| *key != axis)
+                .cloned(),
+        );
+    }
+    Call {
+        estimand: name.to_owned(),
+        kind: "heterogeneity".into(),
+        outcome: Some(set.outcome.clone()),
+        label: Some(set.label.clone()),
+        reporting_age: set.reporting_age,
+        axis: Some(axis.clone()),
+        columns,
+        params: Some(params),
+        runs: true,
+        note: Some(format!(
+            "the interaction of {} and {} on {axis}: the risk difference at the first minus \
+             that at the second",
+            contrast.low, contrast.high
+        )),
+        reads: None,
     }
 }
 
@@ -829,14 +895,16 @@ struct Value {
 }
 
 /// The values of `outcomes` at `age`: an event outcome by its name, each
-/// group of `groups` of a state outcome by the group's name, and each
-/// measure of an amount outcome by the measure's name, those of `measures`
-/// only when it names any.
+/// group of `groups` of a state outcome by the group's name, each measure
+/// of an amount outcome by the measure's name, those of `measures` only when
+/// it names any, and after an amount outcome's measures each of
+/// `indicators` of one of its measures by the indicator's name.
 fn values_at(
     spec: &Spec,
     outcomes: &[String],
     groups: &BTreeMap<String, Vec<String>>,
     measures: &[String],
+    indicators: &BTreeMap<String, Indicator>,
     age: f64,
 ) -> Vec<Value> {
     let observed_in_full = matches!(
@@ -884,6 +952,22 @@ fn values_at(
                         holds: format!(
                             "for the people observed at {age}, the {measure} of {name} at \
                              {age}, null where it is not recorded"
+                        ),
+                    });
+                }
+                for (label, indicator) in indicators {
+                    if !outcome.measures.contains(&indicator.measure) {
+                        continue;
+                    }
+                    read.push(Value {
+                        label: label.clone(),
+                        outcome: name.clone(),
+                        reporting_age: None,
+                        holds: format!(
+                            "for the people observed at {age}, 1 where the {} of {name} at \
+                             {age} is at most {}, 0 where it is above, null where it is not \
+                             recorded",
+                            indicator.measure, indicator.at_most
                         ),
                     });
                 }
@@ -968,7 +1052,14 @@ fn kitagawa(spec: &Spec, name: &str, e: &Kitagawa, calls: &mut Vec<Call>) {
             spec.comparison.keys.join(", ")
         )
     };
-    for value in values_at(spec, &e.outcomes, &e.states, &e.measures, age) {
+    for value in values_at(
+        spec,
+        &e.outcomes,
+        &e.states,
+        &e.measures,
+        &BTreeMap::new(),
+        age,
+    ) {
         let mut params = toml::Table::new();
         params.insert("value".into(), toml::Value::String(value.label.clone()));
         params.insert("by".into(), toml::Value::String(mediator.clone()));
@@ -1015,8 +1106,23 @@ fn within_family(spec: &Spec, name: &str, e: &WithinFamily, calls: &mut Vec<Call
         return;
     }
     for &age in &e.ages {
-        for value in values_at(spec, &e.outcomes, &e.states, &e.measures, age) {
+        for value in values_at(
+            spec,
+            &e.outcomes,
+            &e.states,
+            &e.measures,
+            &e.indicators,
+            age,
+        ) {
             for model in &e.specifications {
+                if !model.values.is_empty()
+                    && !model
+                        .values
+                        .get(&value.label)
+                        .is_some_and(|ages| ages.contains(&age))
+                {
+                    continue;
+                }
                 let terms: Vec<String> = std::iter::once("exposed".to_owned())
                     .chain(model.terms.iter().cloned())
                     .collect();
@@ -1046,8 +1152,15 @@ fn within_family(spec: &Spec, name: &str, e: &WithinFamily, calls: &mut Vec<Call
                     params: Some(params),
                     runs: true,
                     note: Some(format!(
-                        "{} holds {}; the rows in the order of the people",
-                        value.label, value.holds
+                        "{} holds {}; {}the rows in the order of the people",
+                        value.label,
+                        value.holds,
+                        model
+                            .sample
+                            .as_ref()
+                            .map_or_else(String::new, |sample| format!(
+                                "the caller keeps the rows where {sample} is true; "
+                            ))
                     )),
                     reads: None,
                 });
@@ -1349,32 +1462,81 @@ fn school_absence(spec: &Spec, name: &str, e: &SchoolAbsence, calls: &mut Vec<Ca
     ));
 }
 
-fn concordance(spec: &Spec, name: &str, e: &Concordance) -> Call {
-    let mut params = inference(spec, Some(e.replicates));
-    params.insert("slice".into(), toml::Value::String("concordance".into()));
-    let mut columns: Vec<String> = vec!["reference".into(), "family".into()];
-    if let Some(by) = &e.by {
-        params.insert("by".into(), toml::Value::String(by.clone()));
-        columns.push(by.clone());
-    }
-    Call {
-        estimand: name.to_owned(),
-        kind: "concordance".into(),
-        outcome: None,
-        label: None,
-        reporting_age: None,
-        axis: e.by.clone(),
-        columns,
-        params: Some(params),
-        runs: true,
-        reads: None,
-        note: Some(
-            "the caller adds `classifications`, the columns of the classifications it compares \
-             with the reference, and keeps the people born in `birth_years`"
-                .into(),
-        ),
+fn concordance(spec: &Spec, name: &str, e: &Concordance, calls: &mut Vec<Call>) {
+    let call = |seed: u64, draws: bool, label: Option<&str>, note: String| {
+        let mut params = inference(spec, Some(e.replicates));
+        params.insert("seed".into(), seed_value(seed));
+        params.insert("slice".into(), toml::Value::String("concordance".into()));
+        let mut columns: Vec<String> = vec!["reference".into(), "family".into()];
+        if let Some(by) = &e.by {
+            params.insert("by".into(), toml::Value::String(by.clone()));
+            columns.push(by.clone());
+        }
+        if draws {
+            params.insert("draws".into(), toml::Value::Boolean(true));
+        }
+        if let Some(adequacy) = e.adequacy {
+            params.insert(
+                "min_sensitivity".into(),
+                toml::Value::Float(adequacy.sensitivity),
+            );
+            params.insert("min_kappa".into(), toml::Value::Float(adequacy.kappa));
+        }
+        Call {
+            estimand: name.to_owned(),
+            kind: "concordance".into(),
+            outcome: None,
+            label: label.map(str::to_owned),
+            reporting_age: None,
+            axis: e.by.clone(),
+            columns,
+            params: Some(params),
+            runs: true,
+            reads: None,
+            note: Some(note),
+        }
+    };
+    let root = spec.inference.root_seed;
+    calls.push(call(
+        root,
+        e.draws,
+        None,
+        "the caller adds `classifications`, the columns of the classifications it compares \
+         with the reference, and keeps the people born in `birth_years`"
+            .into(),
+    ));
+    if let Some(definition) = &e.definition {
+        let mut second = call(
+            slice_seed(root, DEFINITION_SLICE, 0),
+            definition.draws,
+            Some("definition"),
+            format!(
+                "the classifications by the other definitions, {}, against the same reference, \
+                 in the people born in `birth_years`{}; the root seed is that of the slice \
+                 {DEFINITION_SLICE}",
+                definition.classifications.join(", "),
+                definition
+                    .restrict
+                    .as_ref()
+                    .map_or_else(String::new, |column| format!(" for whom {column} is true")),
+            ),
+        );
+        if let Some(params) = &mut second.params {
+            params.insert(
+                "classifications".into(),
+                values(&definition.classifications),
+            );
+        }
+        second
+            .columns
+            .extend(definition.classifications.iter().cloned());
+        calls.push(second);
     }
 }
+
+/// The slice whose seed is the root seed of a concordance's comparison of
+/// definitions.
+const DEFINITION_SLICE: &str = "definition_comparison";
 
 /// The plan of `spec`, or of its arm `arm`, as JSON: a list of calls, each
 /// with its parameters as a table.

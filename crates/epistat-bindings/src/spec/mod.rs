@@ -51,6 +51,20 @@
 //! Version 0.4 adds `gaps` on a state outcome: `"delayed_entry"` reads a
 //! return after a gap in another state as a new entry into the risk set at
 //! the return, and `"refuse"`, as without the key, refuses such stays.
+//!
+//! Version 0.5 adds:
+//!
+//! - `interactions` on a `risk_difference` that refines another, each the
+//!   risk difference at level `low` of axis `by` minus that at level `high`;
+//! - `indicators` on a `within_family`, each 1 where a measure of an amount
+//!   outcome is at most `at_most`, and `sample` and `values` on each of its
+//!   `specifications`, the rows and the values and ages a model is fitted
+//!   to;
+//! - `draws`, `adequacy` and `definition` on a `concordance`: the first
+//!   comparison's draws, the thresholds of an adequate classification, and
+//!   a second comparison of other case definitions with the same reference;
+//! - the builder `income.faik`, family income, an amount builder with the
+//!   options of `income.ind`.
 
 mod estimands;
 mod outcomes;
@@ -63,11 +77,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize, Serializer};
 
 pub use estimands::{
-    Absorbing, AlsoReport, Concordance, CumulativeIncidenceEstimator, Distance, Equity, Estimand,
-    Heterogeneity, Kitagawa, Margin, MarkovTest, MeanDifference, NegativeControl,
-    NegativeControlMeasure, Of, RankSets, RiskDifference, STANDARDISED_POOL, Scale, SchoolAbsence,
-    SequenceTypology, Specification, StateOccupation, StateOccupationEstimator, Statistic,
-    WeightsRecomputed, WithinFamily,
+    Absorbing, Adequacy, AlsoReport, Concordance, CumulativeIncidenceEstimator,
+    DefinitionComparison, Distance, Equity, Estimand, Heterogeneity, Indicator, Interaction,
+    Kitagawa, Margin, MarkovTest, MeanDifference, NegativeControl, NegativeControlMeasure, Of,
+    RankSets, RiskDifference, STANDARDISED_POOL, Scale, SchoolAbsence, SequenceTypology,
+    Specification, StateOccupation, StateOccupationEstimator, Statistic, WeightsRecomputed,
+    WithinFamily,
 };
 pub use outcomes::{
     Allocation, Builder, BuilderOptions, EnrolmentReference, Gaps, IncomeOptions, Outcome,
@@ -88,7 +103,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 4;
+pub const MINOR: u32 = 5;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,9 +398,20 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
     {
         found.push(("time.curve_grid".to_owned(), 2));
     }
+    if table
+        .get("builders")
+        .and_then(|b| b.get("income"))
+        .and_then(toml::Value::as_table)
+        .is_some_and(|income| income.contains_key("faik"))
+    {
+        found.push(("builders.income.faik".to_owned(), 5));
+    }
     for (name, outcome) in tables("outcomes") {
         if outcome.contains_key("gaps") {
             found.push((format!("outcomes.{name}.gaps"), 4));
+        }
+        if outcome.get("builder").and_then(toml::Value::as_str) == Some("income.faik") {
+            found.push((format!("outcomes.{name}.builder"), 5));
         }
     }
     for (name, marker) in tables("markers") {
@@ -442,6 +468,31 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         for key in keys {
             if estimand.contains_key(*key) {
                 found.push((at(&path, key), minor));
+            }
+        }
+        let kind = estimand.get("kind").and_then(toml::Value::as_str);
+        let later: &[&str] = match kind {
+            Some("risk_difference") => &["interactions"],
+            Some("within_family") => &["indicators"],
+            Some("concordance") => &["draws", "adequacy", "definition"],
+            _ => &[],
+        };
+        for key in later {
+            if estimand.contains_key(*key) {
+                found.push((at(&path, key), 5));
+            }
+        }
+        if kind == Some("within_family")
+            && let Some(models) = estimand
+                .get("specifications")
+                .and_then(toml::Value::as_array)
+        {
+            for (i, model) in models.iter().enumerate() {
+                for key in ["sample", "values"] {
+                    if model.as_table().is_some_and(|t| t.contains_key(key)) {
+                        found.push((format!("{path}.specifications[{i}].{key}"), 5));
+                    }
+                }
             }
         }
     }

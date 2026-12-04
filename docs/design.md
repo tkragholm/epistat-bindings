@@ -70,7 +70,9 @@ replacement, as the agreement measures need, where the survival calls
 reweight them. `concordance` bootstraps each slice, all rows and each group,
 over its own clusters; `outcome_gap` bootstraps each classification over
 every cluster of the frame. The classifications are columns the caller
-builds, so the plan leaves them for the caller to add.
+builds, so the plan leaves them for the caller to add. With a least
+sensitivity or kappa, `concordance` also says whether each classification
+is adequate.
 
 `mean_difference` compares weighted means and quantiles of amounts or
 indicators between the arms, in the whole frame and in each level of a
@@ -310,6 +312,30 @@ after a gap in another state: `"refuse"`, as without the key, or
 `"delayed_entry"`. It is a key of the outcome rather than of an estimand
 because it says what the recorded stays mean, the same for every call that
 reads them.
+
+Version 0.5 added the keys that let a plan ask for what a study reports
+where 0.4 left the caller to derive it:
+
+- `interactions` on a `risk_difference` that refines another, a list of
+  `{ by, low, high }`. Each is planned as a `heterogeneity` call on the
+  difference scale under the slice `interaction:<label>:<axis>`, so the
+  plan names the two levels compared rather than asking for every axis's
+  draws as `interaction = true` does;
+- `indicators` on a `within_family`, a table from a name to
+  `{ measure, at_most }`: a value of 1 where a measure of an amount outcome
+  is at most the threshold, such as having no wage income;
+- `sample` and `values` on a specification of a `within_family`: the
+  Boolean column whose true rows the model is fitted on, and a table from a
+  value to the ages it is fitted at, so a check refitted on a smaller
+  sample is a specification of its own, with its own seeds;
+- `draws`, `adequacy` and `definition` on a `concordance`: the first
+  comparison's draws, the least sensitivity and kappa of an adequate
+  classification, which the call reports as `adequate`, and a second
+  comparison of other case definitions with the same reference, in the rows
+  where its `restrict` column is true, seeded from the slice
+  `definition_comparison`;
+- the builder `income.faik`, family income, an amount builder that takes
+  the options of `income.ind`.
 
 ## The plan
 

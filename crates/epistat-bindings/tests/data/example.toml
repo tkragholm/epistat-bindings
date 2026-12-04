@@ -1,9 +1,9 @@
-# An invented study that uses every part of specification v0.4. It describes
+# An invented study that uses every part of specification v0.5. It describes
 # no real study: its names, code lists, windows and seeds are made up to
 # exercise the reader.
 
 [spec]
-version = "0.4"
+version = "0.5"
 
 [study]
 name = "example_study"
@@ -92,6 +92,9 @@ student_code = "inactive_other"
 [builders.income.ind]
 allocation = "dominant_year"
 
+[builders.income.faik]
+allocation = "weighted"
+
 [outcomes.school_completion]
 kind = "event"
 builder = "education.kotre_uddf"
@@ -131,6 +134,13 @@ reported_at = [24]
 role = "primary"
 full_years_only = false
 
+[outcomes.household_income]
+kind = "amount"
+builder = "income.faik"
+measures = ["disposable_income"]
+reported_at = [24]
+role = "secondary"
+
 [outcomes.care_costs]
 kind = "amount"
 builder = "costs.direct"
@@ -151,6 +161,7 @@ kind = "risk_difference"
 of = "main_risk"
 by = ["sex", "region"]
 interaction = true
+interactions = [{ by = "region", low = "north", high = "south" }]
 replicates = 99
 
 [estimands.occupancy]
@@ -196,11 +207,13 @@ kind = "within_family"
 outcomes = ["school_completion", "activity", "earnings"]
 states = { idle_any = ["idle"] }
 measures = ["wage_income"]
+indicators = { no_wage = { measure = "wage_income", at_most = 0 } }
 ages = [20, 22]
 specifications = [
   { name = "within" },
   { name = "adjusted", terms = ["birth_year"] },
   { name = "adjusted_pooled", terms = ["birth_year"], pooled = true },
+  { name = "within_unrelated", sample = "no_related_case", values = { school_completion = [22] } },
 ]
 replicates = 49
 
@@ -248,6 +261,9 @@ kind = "concordance"
 birth_years = { from = 1990, to = 1995 }
 replicates = 99
 by = "condition_group"
+draws = true
+adequacy = { sensitivity = 0.9, kappa = 0.6 }
+definition = { classifications = ["narrow"], restrict = "born_here" }
 
 [estimands.placebo]
 kind = "negative_control"

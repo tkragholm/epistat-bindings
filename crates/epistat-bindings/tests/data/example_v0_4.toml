@@ -1,0 +1,315 @@
+# An invented study that uses every part of specification v0.4. It describes
+# no real study: its names, code lists, windows and seeds are made up to
+# exercise the reader.
+
+[spec]
+version = "0.4"
+
+[study]
+name = "example_study"
+title = "An invented study that uses every key of specification v0.2"
+protocol = "protocol.md"
+
+[units]
+age_rule = "days_365_25"
+currency = "DKK"
+price_year = 2020
+
+[population]
+index = { kind = "age", age = 16 }
+entry_years = { first = 2001, last = 2010 }
+eligible_at_index = ["alive", "resident"]
+
+[exposure]
+phenotype = "scd"
+diagnosis_positions = ["action"]
+contact_types = "not_emergency"
+source = "all"
+lookback = "as_observed"
+outpatient_first_year = 1996
+
+[exposure.window]
+start_age = 6
+end_age = 16
+group = "window"
+require_residence = false
+exclude_early_only = true
+
+[exposure.confirmation]
+rule = "repeated_record"
+min_dates = 3
+
+[markers.inhaler]
+kind = "dispensing"
+atc_include = ["R03AC", "R03BA"]
+atc_exclude = ["R03AC02"]
+ages = { from = 6, to = 16 }
+min_dispensings = 3
+
+[markers.inhaler_wide]
+kind = "dispensing"
+extends = "inhaler"
+atc_include = ["R03DC"]
+
+# A diagnosis marker: each person takes the first category with a code of
+# theirs recorded before 16, or "neither".
+[markers.condition_marker]
+kind = "diagnosis"
+categories = [
+  { name = "asthma", icd10 = ["J45", "J46"] },
+  { name = "eczema", icd10 = ["L20"] },
+]
+otherwise = "neither"
+diagnosis_positions = ["action", "secondary"]
+ages = { from = 0, to = 16 }
+
+[comparison]
+design = "exact_matched"
+keys = ["entry_cohort", "sex", "region"]
+estimand = "att"
+ratio = 5
+min_ratio = 1
+fallbacks = [4, 2]
+birth_date_window_days = 60
+caliper = { on = "parental_income", years = 2, missing = "exclude" }
+comparator_eligibility = "censor_at_diagnosis"
+seed = 4242
+
+[time]
+axis = "attained_age"
+start = 16
+end = 26
+competing = ["death"]
+censoring = ["emigration", "end_of_coverage"]
+reporting_sets = "all_cohorts"
+curve_grid = { from = 16, to = 26, step = 2 }
+
+# Options for every outcome built by a builder; an outcome may override them.
+[builders.labour_status.socio13]
+residual = "positive_codes"
+student_code = "inactive_other"
+
+[builders.income.ind]
+allocation = "dominant_year"
+
+[outcomes.school_completion]
+kind = "event"
+builder = "education.kotre_uddf"
+event = "completed_school"
+reported_at = [20, 24]
+primary_at = 24
+role = "primary"
+
+[outcomes.first_idle_year]
+kind = "event"
+builder = "labour_status.socio13"
+event = "idle"
+reported_at = [22]
+role = "secondary"
+enrolment_reference = "08-15"
+
+[outcomes.activity]
+kind = "state"
+builder = "labour_status.socio13"
+states = ["studying", "working", "idle"]
+reported_at = [18, 22, 26]
+role = "primary"
+gaps = "delayed_entry"
+
+[outcomes.weekly_activity]
+kind = "state"
+builder = "labour_status.dream"
+states = ["on_benefit", "off_benefit"]
+reported_at = [20]
+role = "secondary"
+
+[outcomes.earnings]
+kind = "amount"
+builder = "income.ind"
+measures = ["wage_income"]
+reported_at = [24]
+role = "primary"
+full_years_only = false
+
+[outcomes.care_costs]
+kind = "amount"
+builder = "costs.direct"
+measures = ["hospital"]
+reported_at = [20]
+role = "secondary"
+enabled = false
+
+[estimands.main_risk]
+kind = "risk_difference"
+estimator = "aalen_johansen"
+outcomes = ["school_completion", "first_idle_year"]
+scales = ["difference", "ratio"]
+headline = true
+
+[estimands.by_group]
+kind = "risk_difference"
+of = "main_risk"
+by = ["sex", "region"]
+interaction = true
+replicates = 99
+
+[estimands.occupancy]
+kind = "state_occupation"
+estimator = "aalen_johansen_multistate"
+outcomes = ["activity", "weekly_activity"]
+absorbing = ["death"]
+also = ["time_in_state"]
+headline = true
+
+[estimands.earnings_gap]
+kind = "mean_difference"
+outcomes = ["earnings"]
+margins = ["any_wage"]
+statistics = ["mean", "median"]
+profile_ages = { from = 18, to = 24 }
+cumulative = true
+
+[estimands.by_sex]
+kind = "heterogeneity"
+of = "main_risk"
+outcomes = ["school_completion"]
+by = "sex"
+low = "girls"
+high = "boys"
+scales = ["difference", "ratio"]
+replicates = 99
+
+[estimands.gradient]
+kind = "equity"
+of = "main_risk"
+by = ["region", "income_band"]
+reference = { region = "north" }
+mix = "condition_marker"
+min_level_exposed = 50
+min_group_exposed = 10
+outcomes = ["activity"]
+states = { idle_any = ["idle"] }
+ages = [26]
+
+[estimands.siblings]
+kind = "within_family"
+outcomes = ["school_completion", "activity", "earnings"]
+states = { idle_any = ["idle"] }
+measures = ["wage_income"]
+ages = [20, 22]
+specifications = [
+  { name = "within" },
+  { name = "adjusted", terms = ["birth_year"] },
+  { name = "adjusted_pooled", terms = ["birth_year"], pooled = true },
+]
+replicates = 49
+
+[estimands.ranks]
+kind = "rank_sets"
+outcomes = ["school_completion", "activity"]
+replicates = 50
+by = "region"
+states = { idle_any = ["idle"], active = ["studying", "working"] }
+ages = [20, 22]
+
+[estimands.decomposition]
+kind = "kitagawa"
+outcomes = ["weekly_activity", "earnings"]
+states = { on_benefit = ["on_benefit"] }
+age = 24
+mediator = "activity"
+mediator_age = 18
+replicates = 49
+
+[estimands.robustness]
+kind = "e_value"
+of = "main_risk"
+
+[estimands.sequences]
+kind = "sequence_typology"
+outcomes = ["activity"]
+ages = { from = 16, to = 22 }
+k = 4
+distance = "hamming"
+sensitivity_distance = "om"
+sensitivity_window_end = 21
+null_replicates = 49
+stability_replicates = 10
+
+[estimands.markov]
+kind = "markov_test"
+outcomes = ["activity"]
+replicates = 49
+transitions = { activity = [["studying", "working"], ["idle", "working"]] }
+landmarks = [18, 20]
+
+[estimands.agreement]
+kind = "concordance"
+birth_years = { from = 1990, to = 1995 }
+replicates = 99
+by = "condition_group"
+
+[estimands.placebo]
+kind = "negative_control"
+exposure_ages = { from = 17, to = 20 }
+birth_years = { from = 1988, to = 1990 }
+measure = "ninth_grade_marks"
+by = "condition_group"
+values = ["mean_mark", "missing_mark"]
+pools = { early = ["asthma"], late = ["eczema", "neither"] }
+contrasts = { late_minus_early = ["late", "early"] }
+replicates = 49
+
+[estimands.attendance]
+kind = "school_absence"
+by = ["condition_marker"]
+grades = [6, 7]
+coverage_percent = 60
+min_active_days = 30
+require_all_grades = false
+thresholds_percent = [15]
+band_cuts_percent = [5, 15]
+mark_cuts = [2, 10]
+completion_ages = [19]
+replicates = 77
+
+[estimands.reweighted]
+kind = "weights_recomputed"
+outcomes = ["school_completion"]
+replicates = 49
+
+[inference]
+method = "bootstrap"
+cluster = "person"
+replicates = 199
+root_seed = 99
+interval = "percentile"
+level = 0.9
+
+[disclosure]
+hosts = ["dst"]
+min_cell = 10
+
+[arms.inpatient_only]
+purpose = "Qualifying contacts restricted to admitted stays."
+set = { "exposure.contact_types" = "inpatient" }
+estimands = "headline"
+
+[arms.standardised]
+purpose = "Standardisation within the strata instead of matching."
+set = { "comparison.design" = "standardised" }
+estimands = ["main_risk", "earnings_gap"]
+
+[arms.any_age]
+purpose = "Any qualifying diagnosis before the index age, in people born in the country."
+set = { "exposure.window.start_age" = "any", "population.restrict" = "born_in_country" }
+
+[arms.negative_residual]
+purpose = "Every year outside education and work counts as idle."
+set = { "builders.labour_status.socio13.residual" = "negative" }
+estimands = "headline"
+
+[arms.weighted_earnings]
+purpose = "Earnings of a year of life weighted over the calendar years it covers."
+set = { "outcomes.earnings.allocation" = "weighted" }
+estimands = ["earnings_gap"]

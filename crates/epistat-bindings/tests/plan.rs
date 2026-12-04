@@ -48,8 +48,9 @@ fn a_risk_difference_over_outcomes_is_one_call_per_outcome() {
 fn a_refining_risk_difference_is_one_call_per_axis_and_its_interaction() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let by_group = calls_of(&calls, "by_group");
-    // Two outcomes of main_risk, two axes, levels and interaction for each.
-    assert_eq!(by_group.len(), 8);
+    // Two outcomes of main_risk, two axes, levels and interaction for each,
+    // and one contrast of two levels.
+    assert_eq!(by_group.len(), 10);
     let levels = by_group[0];
     assert_eq!(levels.axis.as_deref(), Some("sex"));
     let params = Params::from_toml(&levels.params_toml().unwrap()).unwrap();
@@ -68,6 +69,36 @@ fn a_refining_risk_difference_is_one_call_per_axis_and_its_interaction() {
         Params::from_toml(&interaction.params_toml().unwrap())
             .unwrap()
             .draws
+    );
+}
+
+#[test]
+fn an_interaction_of_two_levels_is_a_heterogeneity_call_on_the_difference_scale() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let contrasts: Vec<_> = calls_of(&calls, "by_group")
+        .into_iter()
+        .filter(|c| c.kind == "heterogeneity")
+        .collect();
+    assert_eq!(contrasts.len(), 2, "one per outcome of main_risk");
+    let first = contrasts[0];
+    assert_eq!(first.outcome.as_deref(), Some("school_completion"));
+    assert_eq!(first.axis.as_deref(), Some("region"));
+    assert_eq!(text(first, "slice"), "interaction:school_completion:region");
+    let params =
+        epistat_bindings::heterogeneity::Params::from_toml(&first.params_toml().unwrap()).unwrap();
+    assert_eq!(
+        (params.low.as_str(), params.high.as_str()),
+        ("north", "south")
+    );
+    assert_eq!(
+        params.scales,
+        [epistat_bindings::heterogeneity::Scale::Difference]
+    );
+    assert_eq!(params.replicates, 99, "the estimand's own replicates");
+    assert_eq!(
+        params.ages,
+        [20.0, 24.0],
+        "the reported ages, without the grid"
     );
 }
 
@@ -163,13 +194,15 @@ fn a_kitagawa_is_a_call_per_value_split_over_the_mediator() {
 fn a_within_family_is_a_call_per_value_age_and_specification() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let fits = calls_of(&calls, "siblings");
-    // Two ages, three values and three specifications.
-    assert_eq!(fits.len(), 18);
-    let last = fits[17];
+    // Two ages, four values and three specifications, and a fourth
+    // specification fitted to one value at one age.
+    assert_eq!(fits.len(), 25);
+    let last = fits[24];
     assert_eq!(
         text(last, "slice"),
-        "sibling_lpm:adjusted_pooled:wage_income:22"
+        "sibling_lpm:adjusted_pooled:no_wage:22"
     );
+    assert!(last.note.as_deref().unwrap().contains("at most 0"));
     let params =
         epistat_bindings::within_family::Params::from_toml(&last.params_toml().unwrap()).unwrap();
     assert_eq!(params.terms, ["exposed", "birth_year"]);
@@ -178,6 +211,27 @@ fn a_within_family_is_a_call_per_value_age_and_specification() {
         .unwrap();
     assert_eq!(first.terms, ["exposed"]);
     assert_eq!(first.value, "school_completion");
+}
+
+#[test]
+fn a_specification_with_values_and_a_sample_is_fitted_where_it_says() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let kept: Vec<_> = calls_of(&calls, "siblings")
+        .into_iter()
+        .filter(|c| text(c, "slice").contains(":within_unrelated:"))
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        text(kept[0], "slice"),
+        "sibling_lpm:within_unrelated:school_completion:22"
+    );
+    assert!(
+        kept[0]
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("keeps the rows where no_related_case is true")
+    );
 }
 
 #[test]
@@ -315,7 +369,11 @@ fn a_standardised_subgroup_takes_the_comparisons_strata() {
         let params = c.params.as_ref().unwrap();
         assert_eq!(params["stratum"].as_array().unwrap().len(), 3);
         assert!(c.columns.iter().any(|column| column == "region"));
-        Params::from_toml(&c.params_toml().unwrap()).unwrap();
+        if c.kind == "heterogeneity" {
+            epistat_bindings::heterogeneity::Params::from_toml(&c.params_toml().unwrap()).unwrap();
+        } else {
+            Params::from_toml(&c.params_toml().unwrap()).unwrap();
+        }
     }
     assert!(
         calls_of(&standardised, "main_risk")
@@ -382,7 +440,7 @@ fn the_ratio_scale_is_a_risk_ratio_call_on_the_whole_frame() {
 fn the_concordance_is_one_call_whose_classifications_the_caller_adds() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let agreement = calls_of(&calls, "agreement");
-    assert_eq!(agreement.len(), 1);
+    assert_eq!(agreement.len(), 2, "the masks and the definitions");
     let call = agreement[0];
     assert!(call.runs && call.note.is_some());
     assert_eq!(call.columns, ["reference", "family", "condition_group"]);
@@ -396,6 +454,40 @@ fn the_concordance_is_one_call_whose_classifications_the_caller_adds() {
         (read.replicates, read.by.as_deref()),
         (99, Some("condition_group"))
     );
+    assert_eq!(read.seed, 99);
+    assert!(read.draws);
+    assert_eq!(
+        (read.min_sensitivity, read.min_kappa),
+        (Some(0.9), Some(0.6))
+    );
+}
+
+#[test]
+fn the_definitions_are_a_second_concordance_under_their_own_root() {
+    let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
+    let second = calls_of(&calls, "agreement")[1];
+    assert_eq!(second.label.as_deref(), Some("definition"));
+    assert_eq!(
+        second.columns,
+        ["reference", "family", "condition_group", "narrow"]
+    );
+    assert!(
+        second
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("born_here is true")
+    );
+    let read =
+        epistat_bindings::concordance::Params::from_toml(&second.params_toml().unwrap()).unwrap();
+    assert_eq!(read.classifications, ["narrow"]);
+    assert_eq!(
+        read.seed,
+        epistat_bindings::seed::slice_seed(99, "definition_comparison", 0)
+    );
+    assert_eq!(read.slice.as_deref(), Some("concordance"));
+    assert!(!read.draws, "the definitions keep no draws unless asked");
+    assert_eq!(read.min_kappa, Some(0.6));
 }
 
 #[test]

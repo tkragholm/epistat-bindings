@@ -92,6 +92,9 @@ pub enum Builder {
     /// Personal income from IND.
     #[serde(rename = "income.ind")]
     IncomeInd,
+    /// Family income from FAIK, from version 0.5.
+    #[serde(rename = "income.faik")]
+    IncomeFaik,
     /// Direct health-care costs.
     #[serde(rename = "costs.direct")]
     CostsDirect,
@@ -105,7 +108,7 @@ impl Builder {
                 &[OutcomeKind::Event, OutcomeKind::State]
             }
             Self::LabourStatusDream => &[OutcomeKind::State],
-            Self::IncomeInd | Self::CostsDirect => &[OutcomeKind::Amount],
+            Self::IncomeInd | Self::IncomeFaik | Self::CostsDirect => &[OutcomeKind::Amount],
         }
     }
 
@@ -115,6 +118,7 @@ impl Builder {
             Self::LabourStatusSocio13 => "labour_status.socio13",
             Self::LabourStatusDream => "labour_status.dream",
             Self::IncomeInd => "income.ind",
+            Self::IncomeFaik => "income.faik",
             Self::CostsDirect => "costs.direct",
         }
     }
@@ -371,7 +375,9 @@ fn options_for(builder: Builder, options: toml::Table, path: &str) -> Result<Bui
         Builder::LabourStatusSocio13 => {
             BuilderOptions::Socio13(builder_options(options, path, builder)?)
         }
-        Builder::IncomeInd => BuilderOptions::Income(builder_options(options, path, builder)?),
+        Builder::IncomeInd | Builder::IncomeFaik => {
+            BuilderOptions::Income(builder_options(options, path, builder)?)
+        }
         Builder::EducationKotreUddf | Builder::LabourStatusDream | Builder::CostsDirect => {
             if let Some(key) = options.keys().next() {
                 return Err(Error::spec(

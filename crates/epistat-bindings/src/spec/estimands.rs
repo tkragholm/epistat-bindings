@@ -44,9 +44,25 @@ pub struct RiskDifference {
     pub scales: Vec<Scale>,
     #[serde(default)]
     pub by: Vec<String>,
+    /// Whether every axis's calls also keep the draws, which the levels of
+    /// an axis share, so a caller can form its own contrasts of levels.
     #[serde(default)]
     pub interaction: bool,
+    /// Contrasts of two levels of one axis, from version 0.5.
+    #[serde(default)]
+    pub interactions: Vec<Interaction>,
     pub replicates: Option<u32>,
+}
+
+/// The risk difference at level `low` of axis `by` minus that at level
+/// `high`, under one draw that both levels share.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Interaction {
+    /// The axis, one of the estimand's `by`.
+    pub by: String,
+    pub low: String,
+    pub high: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -225,13 +241,48 @@ pub struct MarkovTest {
     pub landmarks: Vec<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+/// The agreement of classifications with a reference. The caller supplies
+/// the classifications of the first comparison; `definition` declares a
+/// second.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Concordance {
     pub birth_years: YearRange,
     pub replicates: u32,
     /// The column whose groups are also compared one by one.
     pub by: Option<String>,
+    /// Whether the first comparison's bootstrap draws are kept, from version
+    /// 0.5.
+    #[serde(default)]
+    pub draws: bool,
+    /// The thresholds at which a classification is adequate, from version
+    /// 0.5.
+    pub adequacy: Option<Adequacy>,
+    /// A second comparison, of other case definitions with the same
+    /// reference, from version 0.5.
+    pub definition: Option<DefinitionComparison>,
+}
+
+/// The least sensitivity and kappa of an adequate classification.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Adequacy {
+    pub sensitivity: f64,
+    pub kappa: f64,
+}
+
+/// Classifications by other case definitions, compared with the reference
+/// in the rows where `restrict` is true.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefinitionComparison {
+    /// The columns of the classifications, which the caller derives.
+    pub classifications: Vec<String>,
+    /// A Boolean column; the rows where it is false or null are left out.
+    pub restrict: Option<String>,
+    /// Whether the bootstrap draws are kept.
+    #[serde(default)]
+    pub draws: bool,
 }
 
 /// A comparison of the arms in a measure taken before the exposure could act
@@ -304,6 +355,10 @@ pub struct WithinFamily {
     pub states: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub measures: Vec<String>,
+    /// Indicators of a measure at or below a threshold, by name, from
+    /// version 0.5.
+    #[serde(default)]
+    pub indicators: BTreeMap<String, Indicator>,
     /// The points the values are read at.
     #[serde(default)]
     pub ages: Vec<f64>,
@@ -312,8 +367,17 @@ pub struct WithinFamily {
     pub replicates: Option<u32>,
 }
 
+/// A value of 1 where a measure of an amount outcome is at most `at_most`,
+/// 0 where it is above, and null where the measure is not recorded.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Indicator {
+    pub measure: String,
+    pub at_most: f64,
+}
+
 /// One model of a [`WithinFamily`].
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Specification {
     /// The name, which the seeds carry.
@@ -325,6 +389,13 @@ pub struct Specification {
     /// the fit per family.
     #[serde(default)]
     pub pooled: bool,
+    /// A Boolean column; the model is fitted on the rows where it is true,
+    /// from version 0.5.
+    pub sample: Option<String>,
+    /// The values the model is fitted to, each with its ages, from version
+    /// 0.5; every value at every age of the estimand when empty.
+    #[serde(default)]
+    pub values: BTreeMap<String, Vec<f64>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -537,6 +608,7 @@ pub(super) fn check(
                          (of), and not both",
                     ));
                 }
+                check_interactions(&path, e)?;
             }
             Estimand::SequenceTypology(e) => {
                 check_ages(&at(&path, "ages"), e.ages)?;
@@ -569,7 +641,10 @@ pub(super) fn check(
             Estimand::MarkovTest(e) => check_markov(&path, e, outcomes, time)?,
             Estimand::Kitagawa(e) => check_kitagawa(&path, e, outcomes, time)?,
             Estimand::WithinFamily(e) => check_within_family(&path, e, outcomes, time)?,
-            Estimand::Concordance(e) => check_years(&at(&path, "birth_years"), e.birth_years)?,
+            Estimand::Concordance(e) => {
+                check_years(&at(&path, "birth_years"), e.birth_years)?;
+                check_concordance(&path, e)?;
+            }
             Estimand::MeanDifference(e) => check_mean_difference(&path, e, time)?,
             Estimand::RankSets(e) => {
                 if let Some(by) = &e.by {
@@ -915,7 +990,32 @@ struct Values<'a> {
     outcomes: &'a [String],
     states: &'a BTreeMap<String, Vec<String>>,
     measures: &'a [String],
+    indicators: &'a BTreeMap<String, Indicator>,
     ages: &'a [f64],
+}
+
+impl Values<'_> {
+    /// The labels of the values read, each the name of its column: an event
+    /// outcome's name, a group of states, a measure, an indicator.
+    fn labels(&self, outcomes: &BTreeMap<String, Outcome>) -> Vec<String> {
+        let mut labels = Vec::new();
+        for name in self.outcomes {
+            let outcome = &outcomes[name];
+            match outcome.kind {
+                OutcomeKind::Event => labels.push(name.clone()),
+                OutcomeKind::State => labels.extend(self.states.keys().cloned()),
+                OutcomeKind::Amount => labels.extend(
+                    outcome
+                        .measures
+                        .iter()
+                        .filter(|m| self.measures.is_empty() || self.measures.contains(m))
+                        .cloned(),
+                ),
+            }
+        }
+        labels.extend(self.indicators.keys().cloned());
+        labels
+    }
 }
 
 /// Checks the outcomes, groups of states and measures an estimand reads,
@@ -936,6 +1036,7 @@ fn check_values(
         for (key, given) in [
             ("states", !v.states.is_empty()),
             ("measures", !v.measures.is_empty()),
+            ("indicators", !v.indicators.is_empty()),
             ("ages", !v.ages.is_empty()),
         ] {
             if given {
@@ -1000,6 +1101,36 @@ fn check_values(
             ));
         }
     }
+    for (name, indicator) in v.indicators {
+        let here = format!("{path}.indicators.{name}");
+        if !amounts
+            .iter()
+            .any(|o| o.measures.contains(&indicator.measure))
+        {
+            return Err(Error::spec(
+                &at(&here, "measure"),
+                format!(
+                    "\"{}\" is not a measure of an outcome read",
+                    indicator.measure
+                ),
+            ));
+        }
+        if !indicator.at_most.is_finite() {
+            return Err(Error::spec(
+                &at(&here, "at_most"),
+                format!("{} is not a finite number", indicator.at_most),
+            ));
+        }
+    }
+    let labels = v.labels(outcomes);
+    for (i, label) in labels.iter().enumerate() {
+        if labels[..i].contains(label) {
+            return Err(Error::spec(
+                path,
+                format!("two values are named \"{label}\", and a value names its column"),
+            ));
+        }
+    }
     check_points(&at(path, "ages"), v.ages, time)?;
     Ok(true)
 }
@@ -1011,11 +1142,13 @@ fn check_kitagawa(
     time: &Time,
 ) -> Result<()> {
     let ages: Vec<f64> = e.age.into_iter().collect();
+    let none = BTreeMap::new();
     let values = Values {
         of: e.of.as_ref(),
         outcomes: &e.outcomes,
         states: &e.states,
         measures: &e.measures,
+        indicators: &none,
         ages: &ages,
     };
     let given = e.age.is_some() || e.mediator.is_some() || e.mediator_age.is_some();
@@ -1079,6 +1212,7 @@ fn check_within_family(
         outcomes: &e.outcomes,
         states: &e.states,
         measures: &e.measures,
+        indicators: &e.indicators,
         ages: &e.ages,
     };
     if e.outcomes.is_empty() && !e.specifications.is_empty() {
@@ -1118,6 +1252,93 @@ fn check_within_family(
                     "the exposure is always fitted, and is not named",
                 ));
             }
+        }
+        if let Some(sample) = &specification.sample {
+            check_axis(&at(&here, "sample"), sample)?;
+        }
+        let labels = values.labels(outcomes);
+        for (label, ages) in &specification.values {
+            let key = format!("{here}.values.{label}");
+            if !labels.contains(label) {
+                return Err(Error::spec(
+                    &key,
+                    format!("\"{label}\" is not a value of the estimand"),
+                ));
+            }
+            if ages.is_empty() {
+                return Err(Error::spec(&key, "names no age"));
+            }
+            check_distinct(&key, ages)?;
+            if let Some(i) = ages.iter().position(|age| !e.ages.contains(age)) {
+                return Err(Error::spec(
+                    &format!("{key}[{i}]"),
+                    format!("{} is not an age of the estimand", ages[i]),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_interactions(path: &str, e: &RiskDifference) -> Result<()> {
+    if e.interactions.is_empty() {
+        return Ok(());
+    }
+    let key = at(path, "interactions");
+    if e.of.is_none() {
+        return Err(Error::spec(
+            &key,
+            "an interaction contrasts levels of an axis the estimand refines by, and it \
+             refines no estimand (of)",
+        ));
+    }
+    check_distinct(&key, &e.interactions)?;
+    for (i, interaction) in e.interactions.iter().enumerate() {
+        let here = format!("{key}[{i}]");
+        if !e.by.contains(&interaction.by) {
+            return Err(Error::spec(
+                &at(&here, "by"),
+                format!("\"{}\" is not an axis of by", interaction.by),
+            ));
+        }
+        if interaction.low == interaction.high {
+            return Err(Error::spec(
+                &at(&here, "high"),
+                format!("\"{}\" is also the low level", interaction.high),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_concordance(path: &str, e: &Concordance) -> Result<()> {
+    if let Some(adequacy) = e.adequacy {
+        let here = at(path, "adequacy");
+        if !(0.0..=1.0).contains(&adequacy.sensitivity) {
+            return Err(Error::spec(
+                &at(&here, "sensitivity"),
+                format!("{} is not a number from 0 to 1", adequacy.sensitivity),
+            ));
+        }
+        if !(-1.0..=1.0).contains(&adequacy.kappa) {
+            return Err(Error::spec(
+                &at(&here, "kappa"),
+                format!("{} is not a number from -1 to 1", adequacy.kappa),
+            ));
+        }
+    }
+    if let Some(definition) = &e.definition {
+        let here = at(path, "definition");
+        let key = at(&here, "classifications");
+        if definition.classifications.is_empty() {
+            return Err(Error::spec(&key, "names no column"));
+        }
+        check_distinct(&key, &definition.classifications)?;
+        for (i, column) in definition.classifications.iter().enumerate() {
+            check_axis(&format!("{key}[{i}]"), column)?;
+        }
+        if let Some(restrict) = &definition.restrict {
+            check_axis(&at(&here, "restrict"), restrict)?;
         }
     }
     Ok(())

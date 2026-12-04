@@ -11,6 +11,7 @@ const EXAMPLE: &str = include_str!("data/example.toml");
 const EXAMPLE_V0_1: &str = include_str!("data/example_v0_1.toml");
 const EXAMPLE_V0_2: &str = include_str!("data/example_v0_2.toml");
 const EXAMPLE_V0_3: &str = include_str!("data/example_v0_3.toml");
+const EXAMPLE_V0_4: &str = include_str!("data/example_v0_4.toml");
 
 /// The example with `from` replaced by `to`, once.
 fn with(from: &str, to: &str) -> String {
@@ -43,7 +44,7 @@ fn socio13(options: &BuilderOptions) -> &Socio13Options {
 #[test]
 fn the_example_reads_with_its_values() {
     let s = spec::read(EXAMPLE).unwrap();
-    assert_eq!(s.version.to_string(), "0.4");
+    assert_eq!(s.version.to_string(), "0.5");
     assert_eq!(s.study.name, "example_study");
     assert_eq!(s.units.age_rule, AgeRule::Days365_25);
     assert_eq!(s.population.index, Index::Age { age: 16.0 });
@@ -58,7 +59,7 @@ fn the_example_reads_with_its_values() {
     );
     assert_eq!(s.comparison.design, Design::ExactMatched);
     assert_eq!(s.comparison.fallbacks, Some(vec![4, 2]));
-    assert_eq!(s.outcomes.len(), 6);
+    assert_eq!(s.outcomes.len(), 7);
     assert_eq!(s.estimands.len(), 16);
     assert_eq!(s.arms.len(), 5);
     assert_eq!(s.inference.level, 0.9);
@@ -86,7 +87,7 @@ fn every_builder_and_estimand_kind_is_used() {
     let mut builders: Vec<Builder> = s.outcomes.values().map(|o| o.builder).collect();
     builders.sort_unstable();
     builders.dedup();
-    assert_eq!(builders.len(), 5);
+    assert_eq!(builders.len(), 6);
 }
 
 #[test]
@@ -416,7 +417,7 @@ fn the_rules_of_version_0_2_are_checked() {
 fn the_json_form_carries_the_values() {
     let s = spec::read(EXAMPLE).unwrap();
     let json: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-    assert_eq!(json["version"], "0.4");
+    assert_eq!(json["version"], "0.5");
     assert_eq!(json["population"]["entry_years"]["last"], 2010);
     assert_eq!(json["exposure"]["window"]["start_age"], 6.0);
     assert_eq!(json["estimands"]["main_risk"]["kind"], "risk_difference");
@@ -441,26 +442,26 @@ fn the_json_form_carries_the_values() {
 
 #[test]
 fn the_version_is_checked_first() {
-    let m = refused(&with("version = \"0.4\"", "version = \"1\""), Kind::Spec);
+    let m = refused(&with("version = \"0.5\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 4"),
+        m.contains("reads major version 0 up to minor version 5"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.4\"", "version = \"0.5\""), Kind::Spec),
+        &refused(&with("version = \"0.5\"", "version = \"0.6\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.4\"", "version = \"zero\""), Kind::Spec),
+        &refused(&with("version = \"0.5\"", "version = \"zero\""), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("version = \"0.4\"", "version = 0"), Kind::Spec),
+        &refused(&with("version = \"0.5\"", "version = 0"), Kind::Spec),
         "spec.version",
     );
     starts(
-        &refused(&with("[spec]\nversion = \"0.4\"\n", ""), Kind::Spec),
+        &refused(&with("[spec]\nversion = \"0.5\"\n", ""), Kind::Spec),
         "spec.version",
     );
 }
@@ -836,7 +837,10 @@ fn the_gaps_of_a_state_outcome_are_a_key_of_version_0_4() {
         Some(toml::Value::String("delayed_entry".into()))
     );
     assert_eq!(gaps("weekly_activity"), None, "absent, the call refuses");
-    let m = refused(&with("version = \"0.4\"", "version = \"0.3\""), Kind::Spec);
+    let m = refused(
+        &EXAMPLE_V0_4.replacen("version = \"0.4\"", "version = \"0.3\"", 1),
+        Kind::Spec,
+    );
     starts(&m, "outcomes.activity.gaps");
     assert!(m.contains("needs specification version 0.4"), "{m}");
     let on_an_amount = with(
@@ -870,7 +874,7 @@ fn the_keys_of_version_0_3_are_read() {
     let Estimand::WithinFamily(siblings) = &s.estimands["siblings"] else {
         panic!("siblings is a within_family");
     };
-    assert_eq!(siblings.specifications.len(), 3);
+    assert_eq!(siblings.specifications.len(), 4);
     assert!(siblings.specifications[2].pooled);
     assert_eq!(siblings.specifications[1].terms, ["birth_year"]);
     let Estimand::NegativeControl(placebo) = &s.estimands["placebo"] else {
@@ -919,8 +923,8 @@ fn the_rules_of_version_0_3_are_checked() {
             "estimands.decomposition.of",
         ),
         (
-            "measures = [\"wage_income\"]\nages",
-            "measures = [\"hospital\"]\nages",
+            "measures = [\"wage_income\"]\nindicators",
+            "measures = [\"hospital\"]\nindicators",
             "estimands.siblings.measures[0]",
         ),
         (
@@ -957,4 +961,262 @@ fn the_rules_of_version_0_3_are_checked() {
     for (from, to, path) in cases {
         starts(&refused(&with(from, to), Kind::Spec), path);
     }
+}
+
+#[test]
+fn the_keys_of_version_0_5_are_read() {
+    let s = spec::read(EXAMPLE).unwrap();
+    let Estimand::RiskDifference(by_group) = &s.estimands["by_group"] else {
+        panic!("by_group is a risk_difference");
+    };
+    assert_eq!(by_group.interactions[0].by, "region");
+    assert_eq!(
+        (
+            by_group.interactions[0].low.as_str(),
+            by_group.interactions[0].high.as_str()
+        ),
+        ("north", "south")
+    );
+    let Estimand::WithinFamily(siblings) = &s.estimands["siblings"] else {
+        panic!("siblings is a within_family");
+    };
+    assert_eq!(siblings.indicators["no_wage"].measure, "wage_income");
+    assert_eq!(siblings.indicators["no_wage"].at_most, 0.0);
+    let kept = &siblings.specifications[3];
+    assert_eq!(kept.sample.as_deref(), Some("no_related_case"));
+    assert_eq!(kept.values["school_completion"], [22.0]);
+    let Estimand::Concordance(agreement) = &s.estimands["agreement"] else {
+        panic!("agreement is a concordance");
+    };
+    assert!(agreement.draws);
+    let adequacy = agreement.adequacy.unwrap();
+    assert_eq!((adequacy.sensitivity, adequacy.kappa), (0.9, 0.6));
+    let definition = agreement.definition.as_ref().unwrap();
+    assert_eq!(definition.classifications, ["narrow"]);
+    assert_eq!(definition.restrict.as_deref(), Some("born_here"));
+    assert!(!definition.draws);
+}
+
+#[test]
+fn family_income_is_a_builder_of_version_0_5() {
+    let s = spec::read(EXAMPLE).unwrap();
+    let household = &s.outcomes["household_income"];
+    assert_eq!(household.builder, Builder::IncomeFaik);
+    let BuilderOptions::Income(options) = &household.options else {
+        panic!("income options expected");
+    };
+    assert_eq!(
+        options.allocation,
+        Allocation::Weighted,
+        "the study's option for this builder, not that of income.ind"
+    );
+    assert!(options.full_years_only);
+    let m = refused(
+        &EXAMPLE_V0_4.replacen("builder = \"income.ind\"", "builder = \"income.faik\"", 1),
+        Kind::Spec,
+    );
+    starts(&m, "outcomes.earnings.builder");
+    assert!(m.contains("needs specification version 0.5"), "{m}");
+    let m = refused(
+        &EXAMPLE_V0_4.replacen(
+            "[builders.income.ind]",
+            "[builders.income.faik]\nfull_years_only = true\n\n[builders.income.ind]",
+            1,
+        ),
+        Kind::Spec,
+    );
+    starts(&m, "builders.income.faik");
+    let m = refused(
+        &with(
+            "builder = \"income.faik\"\nmeasures",
+            "builder = \"income.faik\"\nstates = [\"a\"]\nmeasures",
+        )
+        .replacen(
+            "kind = \"amount\"\nbuilder = \"income.faik\"",
+            "kind = \"state\"\nbuilder = \"income.faik\"",
+            1,
+        ),
+        Kind::Spec,
+    );
+    starts(&m, "outcomes.household_income.kind");
+}
+
+#[test]
+fn version_0_4_reads_and_plans_without_the_keys_of_0_5() {
+    let s = spec::read(EXAMPLE_V0_4).unwrap();
+    assert_eq!(s.version.to_string(), "0.4");
+    let calls = epistat_bindings::plan::plan(&s, None).unwrap();
+    let count = |name: &str| calls.iter().filter(|c| c.estimand == name).count();
+    assert_eq!(count("by_group"), 8);
+    assert_eq!(count("siblings"), 18);
+    assert_eq!(count("agreement"), 1);
+}
+
+#[test]
+fn a_key_of_version_0_5_is_refused_in_an_older_file() {
+    let as_0_4 = with("version = \"0.5\"", "version = \"0.4\"");
+    let m = refused(&as_0_4, Kind::Spec);
+    assert!(m.contains("needs specification version 0.5"), "{m}");
+    let only = |keep: &str| -> String {
+        // The 0.4 example with one key of 0.5 added.
+        EXAMPLE_V0_4.replacen("[inference]", &format!("{keep}\n\n[inference]"), 1)
+    };
+    for (added, path) in [
+        (
+            "[estimands.pair]\nkind = \"risk_difference\"\nof = \"main_risk\"\n\
+             by = [\"sex\"]\ninteractions = [{ by = \"sex\", low = \"a\", high = \"b\" }]",
+            "estimands.pair.interactions",
+        ),
+        (
+            "[estimands.fe]\nkind = \"within_family\"\noutcomes = [\"earnings\"]\n\
+             ages = [20]\nspecifications = [{ name = \"m\" }]\n\
+             indicators = { none = { measure = \"wage_income\", at_most = 0 } }",
+            "estimands.fe.indicators",
+        ),
+        (
+            "[estimands.fe]\nkind = \"within_family\"\noutcomes = [\"earnings\"]\n\
+             ages = [20]\nspecifications = [{ name = \"m\" }, { name = \"n\", sample = \"s\" }]",
+            "estimands.fe.specifications[1].sample",
+        ),
+        (
+            "[estimands.fe]\nkind = \"within_family\"\noutcomes = [\"earnings\"]\n\
+             ages = [20]\nspecifications = [{ name = \"m\", values = { wage_income = [20] } }]",
+            "estimands.fe.specifications[0].values",
+        ),
+        (
+            "[estimands.agree]\nkind = \"concordance\"\nbirth_years = { from = 1990 }\n\
+             replicates = 9\ndraws = true",
+            "estimands.agree.draws",
+        ),
+        (
+            "[estimands.agree]\nkind = \"concordance\"\nbirth_years = { from = 1990 }\n\
+             replicates = 9\nadequacy = { sensitivity = 0.9, kappa = 0.8 }",
+            "estimands.agree.adequacy",
+        ),
+        (
+            "[estimands.agree]\nkind = \"concordance\"\nbirth_years = { from = 1990 }\n\
+             replicates = 9\ndefinition = { classifications = [\"x\"] }",
+            "estimands.agree.definition",
+        ),
+    ] {
+        let m = refused(&only(added), Kind::Spec);
+        starts(&m, path);
+        assert!(m.contains("needs specification version 0.5"), "{m}");
+    }
+}
+
+#[test]
+fn the_keys_of_version_0_5_are_checked() {
+    let interactions = "interactions = [{ by = \"region\", low = \"north\", high = \"south\" }]";
+    for (to, path, says) in [
+        (
+            "interactions = [{ by = \"school\", low = \"north\", high = \"south\" }]",
+            "estimands.by_group.interactions[0].by",
+            "not an axis of by",
+        ),
+        (
+            "interactions = [{ by = \"region\", low = \"north\", high = \"north\" }]",
+            "estimands.by_group.interactions[0].high",
+            "also the low level",
+        ),
+        (
+            "interactions = [{ by = \"region\", low = \"north\", high = \"south\" }, \
+             { by = \"region\", low = \"north\", high = \"south\" }]",
+            "estimands.by_group.interactions[1]",
+            "named twice",
+        ),
+    ] {
+        let m = refused(&with(interactions, to), Kind::Spec);
+        starts(&m, path);
+        assert!(m.contains(says), "{m}");
+    }
+    let on_outcomes = with(
+        "scales = [\"difference\", \"ratio\"]\nheadline = true",
+        "scales = [\"difference\", \"ratio\"]\nheadline = true\nby = [\"sex\"]\n\
+         interactions = [{ by = \"sex\", low = \"a\", high = \"b\" }]",
+    );
+    let m = refused(&on_outcomes, Kind::Spec);
+    starts(&m, "estimands.main_risk.interactions");
+    assert!(m.contains("refines no estimand"), "{m}");
+
+    let indicator = "no_wage = { measure = \"wage_income\", at_most = 0 }";
+    let m = refused(
+        &with(
+            indicator,
+            "no_wage = { measure = \"hospital\", at_most = 0 }",
+        ),
+        Kind::Spec,
+    );
+    starts(&m, "estimands.siblings.indicators.no_wage.measure");
+    let m = refused(
+        &with(
+            indicator,
+            "idle_any = { measure = \"wage_income\", at_most = 0 }",
+        ),
+        Kind::Spec,
+    );
+    starts(&m, "estimands.siblings");
+    assert!(m.contains("two values are named \"idle_any\""), "{m}");
+    let m = refused(
+        &with(
+            indicator,
+            "no_wage = { measure = \"wage_income\", at_most = nan }",
+        ),
+        Kind::Spec,
+    );
+    starts(&m, "estimands.siblings.indicators.no_wage.at_most");
+
+    let values = "values = { school_completion = [22] }";
+    let m = refused(&with(values, "values = { schooling = [22] }"), Kind::Spec);
+    starts(&m, "estimands.siblings.specifications[3].values.schooling");
+    assert!(m.contains("not a value of the estimand"), "{m}");
+    let m = refused(
+        &with(values, "values = { school_completion = [21] }"),
+        Kind::Spec,
+    );
+    starts(
+        &m,
+        "estimands.siblings.specifications[3].values.school_completion[0]",
+    );
+    let m = refused(&with(values, "values = { no_wage = [] }"), Kind::Spec);
+    starts(&m, "estimands.siblings.specifications[3].values.no_wage");
+    let m = refused(
+        &with("sample = \"no_related_case\"", "sample = \" \""),
+        Kind::Spec,
+    );
+    starts(&m, "estimands.siblings.specifications[3].sample");
+
+    let adequacy = "adequacy = { sensitivity = 0.9, kappa = 0.6 }";
+    starts(
+        &refused(
+            &with(adequacy, "adequacy = { sensitivity = 1.2, kappa = 0.6 }"),
+            Kind::Spec,
+        ),
+        "estimands.agreement.adequacy.sensitivity",
+    );
+    starts(
+        &refused(
+            &with(adequacy, "adequacy = { sensitivity = 0.9, kappa = -2 }"),
+            Kind::Spec,
+        ),
+        "estimands.agreement.adequacy.kappa",
+    );
+    let definition = "definition = { classifications = [\"narrow\"], restrict = \"born_here\" }";
+    starts(
+        &refused(
+            &with(definition, "definition = { classifications = [] }"),
+            Kind::Spec,
+        ),
+        "estimands.agreement.definition.classifications",
+    );
+    starts(
+        &refused(
+            &with(
+                definition,
+                "definition = { classifications = [\"narrow\", \"narrow\"] }",
+            ),
+            Kind::Spec,
+        ),
+        "estimands.agreement.definition.classifications[1]",
+    );
 }
