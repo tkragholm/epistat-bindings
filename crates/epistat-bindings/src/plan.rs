@@ -56,8 +56,8 @@
 //! | the same over a state outcome | one per group of `states`, age and axis, on the status at that age | `equity:<group>:<axis>` |
 //! | `e_value` | one per reporting set of the estimand it refines, on the result of its `risk_ratio` call | none |
 //! | `school_absence` | `mean_difference` calls: one for the whole frame and one per `by` axis, then two per completion age and one per band of each | `absence:grades_<first>_<last>:<axis>`, `absence:<sample>:<age>:overall`, `absence:<sample>:<age>:<band>` |
-//! | `markov_test` | one per outcome | `markov_test|<outcome>`, then `|<from>|<to>|<arm>` per transition and arm |
-//! | `kitagawa` | one per value | `gap_decomposition|<value>` |
+//! | `markov_test` | one per outcome | `markov_test\|<outcome>`, then `\|<from>\|<to>\|<arm>` per transition and arm |
+//! | `kitagawa` | one per value | `gap_decomposition\|<value>` |
 //! | `within_family` | one per value, age and specification; a specification with `values` only at those | `sibling_lpm:<specification>:<value>:<age>` |
 //! | `negative_control` | one per value | `negative_control:<value>` |
 //! | `sequence_typology` | one | `trajectory_types`, and `typology_stability` with the replicate for the stability check |
