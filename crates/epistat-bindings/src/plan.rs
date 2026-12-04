@@ -60,7 +60,7 @@
 //! | `kitagawa` | one per value | `gap_decomposition\|<value>` |
 //! | `within_family` | one per value, age and specification; a specification with `values` only at those | `sibling_lpm:<specification>:<value>:<age>` |
 //! | `negative_control` | one per value | `negative_control:<value>` |
-//! | `sequence_typology` | one | `trajectory_types`, and `typology_stability` with the replicate for the stability check |
+//! | `sequence_typology` | one, and one more on the shorter window with `sensitivity_window_end` | `trajectory_types`, and `typology_stability` with the replicate for the stability check; the null models draw from the root seed itself; the window's `typology_window_comparison` |
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -101,6 +101,7 @@ use crate::error::Result;
 use crate::seed::slice_seed;
 use std::collections::BTreeMap;
 
+use crate::spec::Distance;
 use crate::spec::{
     AlsoReport, Concordance, Equity, Estimand, Heterogeneity, Indicator, Interaction, Kitagawa,
     MarkovTest, MeanDifference, NegativeControl, Of, Outcome, OutcomeKind, RankSets, ReportingSets,
@@ -1248,13 +1249,22 @@ fn negative_control(spec: &Spec, name: &str, e: &NegativeControl, calls: &mut Ve
 }
 
 fn sequence_typology(spec: &Spec, name: &str, e: &SequenceTypology, calls: &mut Vec<Call>) {
-    let distance = serde_json::to_value(e.distance)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default();
+    let distance_name = |d: Distance| {
+        serde_json::to_value(d)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    let label = e.outcomes.join("+");
+    let window = e
+        .sensitivity_window_end
+        .filter(|&end| e.ages.from < end && end < e.ages.to);
     let mut params = toml::Table::new();
     params.insert("k".into(), toml::Value::Integer(i64::from(e.k)));
-    params.insert("distance".into(), toml::Value::String(distance));
+    params.insert(
+        "distance".into(),
+        toml::Value::String(distance_name(e.distance)),
+    );
     params.extend(inference(spec, None));
     params.insert(
         "slice".into(),
@@ -1264,36 +1274,71 @@ fn sequence_typology(spec: &Spec, name: &str, e: &SequenceTypology, calls: &mut 
         "stability_replicates".into(),
         toml::Value::Integer(i64::from(e.stability_replicates)),
     );
+    if e.null_replicates > 0 {
+        params.insert(
+            "null_replicates".into(),
+            toml::Value::Integer(i64::from(e.null_replicates)),
+        );
+    }
+    if let Some(other) = e.sensitivity_distance.filter(|&d| d != e.distance) {
+        params.insert(
+            "sensitivity_distance".into(),
+            toml::Value::String(distance_name(other)),
+        );
+    }
+    if window.is_some() {
+        params.insert("assignments".into(), toml::Value::Boolean(true));
+    }
+    let people = |to: f64| {
+        format!(
+            "one row per person observed at every age from {} to {to}; sequence holds one \
+             character per age, a code of the joint state of {}",
+            e.ages.from,
+            e.outcomes.join(" and ")
+        )
+    };
     calls.push(Call {
         estimand: name.to_owned(),
         kind: "sequence_typology".into(),
         outcome: None,
-        label: Some(e.outcomes.join("+")),
+        label: Some(label.clone()),
         reporting_age: None,
         axis: None,
         columns: strings(&["sequence", "weight", "exposed", "family"]),
         params: Some(params),
         runs: true,
-        note: Some(format!(
-            "one row per person observed at every age from {} to {}; sequence holds one \
-             character per age, a code of the joint state of {}",
-            e.ages.from,
-            e.ages.to,
-            e.outcomes.join(" and ")
-        )),
+        note: Some(people(e.ages.to)),
         reads: None,
     });
-    if e.null_replicates > 0
-        || e.sensitivity_distance.is_some()
-        || e.sensitivity_window_end.is_some()
-    {
-        calls.push(not_run(
-            name,
-            "sequence_typology".into(),
-            "the null-model silhouettes, the sensitivity distance and the shorter window \
-                 need calls this version does not have"
-                .into(),
-        ));
+    if let Some(end) = window {
+        let mut params = toml::Table::new();
+        params.insert("k".into(), toml::Value::Integer(i64::from(e.k)));
+        params.insert(
+            "distance".into(),
+            toml::Value::String(distance_name(e.distance)),
+        );
+        params.extend(inference(spec, None));
+        params.insert(
+            "slice".into(),
+            toml::Value::String("typology_window_comparison".into()),
+        );
+        calls.push(Call {
+            estimand: name.to_owned(),
+            kind: "sequence_typology".into(),
+            outcome: None,
+            label: Some(label),
+            reporting_age: None,
+            axis: None,
+            columns: strings(&["sequence", "weight", "exposed", "family", "reference"]),
+            params: Some(params),
+            runs: true,
+            note: Some(format!(
+                "{}; reference holds the person's type in the call sliced trajectory_types, \
+                 from its assignment rows, and is null for a person that call does not type",
+                people(end)
+            )),
+            reads: Some("trajectory_types".into()),
+        });
     }
 }
 

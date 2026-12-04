@@ -1084,12 +1084,16 @@ negative_control <- function(frame, value, by, replicates, seed,
 #' the type over its total weight, in percent. The share bootstrap resamples
 #' families with the typology fixed. The stability check gives the families
 #' random weights, refits at each number of types and compares each refit
-#' with the fit under the full weights. `k` is lowered to the number of
-#' distinct sequences, and `stability_types` defaults to `k - 1` (at least
-#' 2), `k` and `k + 1`.
+#' with the fit under the full weights. The null models compare the
+#' silhouette with those of typologies fitted to null data drawn row by row
+#' under four models. `k` is lowered to the number of distinct sequences,
+#' and `stability_types` and `null_types` default to `k - 1` (at least 2),
+#' `k` and `k + 1`.
 #'
 #' The frame has one row per person: `sequence` (text, one character per
-#' position), `exposed`, `family` and, optionally, `weight`.
+#' position), `exposed`, `family` and, optionally, `weight` and
+#' `reference`, another partition of the people, `NA` for a person outside
+#' it.
 #'
 #' @inheritParams risk_difference
 #' @param k The number of types.
@@ -1100,6 +1104,14 @@ negative_control <- function(frame, value, by, replicates, seed,
 #' @param stability_slice Stability replicate `r` takes the seed of this
 #'   slice with number `r`.
 #' @param stability_types The numbers of types whose stability is checked.
+#' @param null_replicates Replicates of each null model, 0 for none.
+#' @param null_types The numbers of types the null models are fitted at.
+#' @param null_slice Seed the null models with this slice of `seed`; `seed`
+#'   itself when `NULL`. Null replicate `r` draws from its replicate seed.
+#' @param quality_types The numbers of types whose fit quality is reported.
+#' @param sensitivity_distance A second distance to refit the typology
+#'   under, or `NULL`.
+#' @param assignments Whether the result gives the type of each row.
 #' @param restarts,max_iterations The restarts of each fit and the cap on
 #'   their iterations.
 #' @param places Decimals of the fixed-point sums of weights.
@@ -1109,8 +1121,17 @@ negative_control <- function(frame, value, by, replicates, seed,
 #'   `replicates` and the fit's `k`, `silhouette`, `iterations` and
 #'   `converged`; then rows of part `"stability"`, one per number of types
 #'   checked, with `k`, `replicates`, `degenerate`, `mean_adjusted_rand`,
-#'   `min_adjusted_rand` and `mean_share_agreeing`. No rows with fewer than
-#'   two distinct sequences.
+#'   `min_adjusted_rand` and `mean_share_agreeing`; rows of part `"null"`,
+#'   one per number of types and null model, with `null_model`, the observed
+#'   `silhouette`, `null_mean`, `null_sd`, `null_max`, `p_value`,
+#'   `replicates`, `degenerate` and `exceeds_every_replicate`; rows of part
+#'   `"quality"` with each number of types' `silhouette` and
+#'   `smallest_share`; a `"distance"` row with the refit under
+#'   `sensitivity_distance` and its `adjusted_rand` and `share_agreeing`
+#'   with the typology; an `"agreement"` row comparing the typology with
+#'   `reference` over the `people` that have one; and with `assignments` one
+#'   `"assignment"` row per row of the frame, its `row` and `type`. No rows
+#'   with fewer than two distinct sequences.
 #' @examples
 #' courses <- c("aaabbb", "aaaaab", "accccc", "abbbbb", "cccccc")
 #' people <- data.frame(
@@ -1126,6 +1147,10 @@ sequence_typology <- function(frame, k, distance, replicates, seed,
                               stability_replicates = 0L,
                               stability_slice = "typology_stability",
                               stability_types = integer(),
+                              null_replicates = 0L, null_types = integer(),
+                              null_slice = NULL, quality_types = integer(),
+                              sensitivity_distance = NULL,
+                              assignments = FALSE,
                               restarts = 10L, max_iterations = 25L,
                               places = 15L) {
   params <- list(
@@ -1137,10 +1162,18 @@ sequence_typology <- function(frame, k, distance, replicates, seed,
     stability_replicates = as.integer(stability_replicates),
     stability_slice = stability_slice,
     stability_types = as.list(as.integer(stability_types)),
+    null_replicates = as.integer(null_replicates),
+    null_types = as.list(as.integer(null_types)),
+    quality_types = as.list(as.integer(quality_types)),
+    assignments = isTRUE(assignments),
     restarts = as.integer(restarts),
     max_iterations = as.integer(max_iterations),
     places = as.integer(places)
   )
   if (!is.null(slice)) params$slice <- slice
+  if (!is.null(null_slice)) params$null_slice <- null_slice
+  if (!is.null(sensitivity_distance)) {
+    params$sensitivity_distance <- sensitivity_distance
+  }
   estimate("sequence_typology", frame, params)
 }

@@ -419,6 +419,19 @@ SEQUENCE_DATASETS = {
 TYPOLOGY_PARAMS = {"k": 5, "distance": "dhd", "replicates": 200, "seed": 299792, "slice": "compare:typology",
                    "stability_replicates": 20}
 
+#: The parameters of the typology's checks, on the frames with a reference.
+TYPOLOGY_CHECKS = {"k": 4, "distance": "dhd", "replicates": 0, "seed": 299792, "null_replicates": 20,
+                   "quality_types": [2, 3, 4, 5, 6], "sensitivity_distance": "om", "assignments": True}
+
+
+def with_reference(table: pa.Table) -> pa.Table:
+    """The sequence frame with ``reference``, a partition of the people by
+    family, null for every fifth family.
+    """
+    families = table.column("family").to_pylist()
+    reference = [None if f % 5 == 0 else f % 3 for f in families]
+    return table.append_column("reference", pa.array(reference, pa.int64()))
+
 
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
@@ -432,7 +445,9 @@ def main(out: Path) -> None:
     for name, make in INCOME_DATASETS.items():
         write(make(), out / f"{name}.arrows")
     for name, make in SEQUENCE_DATASETS.items():
-        write(make(), out / f"{name}.arrows")
+        frame = make()
+        write(frame, out / f"{name}.arrows")
+        write(with_reference(frame), out / f"{name}.reference.arrows")
 
 
 if __name__ == "__main__":

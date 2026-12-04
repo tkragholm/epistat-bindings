@@ -149,7 +149,9 @@ def test_the_plan_lists_each_call_with_its_parameters():
     assert (params["replicates"], params["seed"], params["level"]) == (199, 99, 0.9)
     assert params["slice"] == "primary:school_completion"
     typology = [c for c in calls if c["estimand"] == "sequences"]
-    assert [c["runs"] for c in typology] == [True, False]
+    assert [c["runs"] for c in typology] == [True, True]
+    assert typology[0]["params"]["assignments"] is True
+    assert typology[1]["reads"] == "trajectory_types"
     arm = epistat.plan(EXAMPLE, arm="inpatient_only")
     assert {c["estimand"] for c in arm} == {"main_risk", "occupancy"}
     with pytest.raises(epistat.SpecError, match="no arm"):
@@ -593,3 +595,40 @@ def test_the_sequence_typology_writes_types_then_stability():
     assert result["medoid"].drop_nulls().n_unique() == 3
     with pytest.raises(epistat.InputError, match="parameter distance"):
         epistat.sequence_typology(people, k=3, distance="lcs", replicates=0, seed=1)
+
+
+def test_the_typology_checks_null_models_refits_and_a_reference():
+    courses = ["aaabbb", "aaaaab", "accccc", "abbbbb", "cccccc"]
+    people = pa.table(
+        {
+            "sequence": [courses[(i * 7 // 3) % 5] for i in range(60)],
+            "exposed": [i % 3 == 0 for i in range(60)],
+            "family": pa.array([i // 2 for i in range(60)], pa.int32()),
+        }
+    )
+    result = pl.DataFrame(
+        epistat.sequence_typology(people, k=3, distance="dhd", replicates=0, seed=1,
+                                  null_replicates=10, null_types=[3], quality_types=[2, 3],
+                                  sensitivity_distance="om", assignments=True)
+    )
+    parts = result["part"].to_list()
+    assert parts == ["type"] * 3 + ["null"] * 4 + ["quality"] * 2 + ["distance"] + ["assignment"] * 60
+    nulls = result.filter(pl.col("part") == "null")
+    assert nulls["null_model"].to_list() == [
+        "state_independence", "first_order_markov", "randomised_sequencing", "randomised_duration",
+    ]
+    assert (nulls["replicates"] + nulls["degenerate"]).to_list() == [10] * 4
+    observed = result.filter(pl.col("part") == "type")["silhouette"][0]
+    assert nulls["silhouette"].to_list() == [observed] * 4
+    quality = result.filter(pl.col("part") == "quality")
+    assert quality.filter(pl.col("k") == 3)["silhouette"].item() == observed
+    types = result.filter(pl.col("part") == "assignment")["type"].to_list()
+    with_reference = people.append_column(
+        "reference", pa.array([None if i % 6 == 0 else t for i, t in enumerate(types)], pa.int64())
+    )
+    agreement = pl.DataFrame(
+        epistat.sequence_typology(with_reference, k=3, distance="dhd", replicates=0, seed=1)
+    ).filter(pl.col("part") == "agreement")
+    assert agreement.select("adjusted_rand", "share_agreeing", "people").row(0) == (1.0, 1.0, 50)
+    with pytest.raises(epistat.InputError, match="null_types"):
+        epistat.sequence_typology(people, k=3, distance="dhd", replicates=0, seed=1, null_types=[1])

@@ -173,8 +173,13 @@ position, and the states are the characters that occur, in code point
 order, so a caller need not pass an alphabet. The fit's restarts draw from
 the root seed itself rather than from a slice, as the fit has no
 replicates, and each stability replicate takes its own slice seed. The
-result stacks two parts in one frame, marked by `part`, because both come
-from one fit and a second call would refit it.
+same call checks the typology against four null models (Studer's
+parametric bootstrap), reports the fit at other numbers of types, refits it
+under a second distance and compares it with a `reference` partition of
+the same people, such as the types of a fit over a longer window, which
+its `assignment` rows give. Like the share bootstrap with its `slice`, the
+null models draw from the root seed unless given `null_slice`. The result stacks these parts in one frame, marked by `part`, because they
+all come from one fit and a second call would refit it.
 
 ## Clusters
 
@@ -351,8 +356,10 @@ in full, the subgroup axis of a call per axis, and the columns its frame
 must have, and the caller builds the frame. Where the caller supplies
 something the specification cannot, such as the reference shares of a
 negative control, the note says so. An estimand the plan cannot run as
-declared is listed with `runs = false` and a note, as are a typology's
-null-model and sensitivity checks, which have no call yet.
+declared is listed with `runs = false` and a note. A typology's null
+models and second distance run in its call, and its shorter window is a
+second call whose `reference` column the caller fills from the first
+call's assignments.
 
 Every bootstrap draws from the one root seed through a slice, a short text
 naming the analysis, such as `primary:<outcome>` or

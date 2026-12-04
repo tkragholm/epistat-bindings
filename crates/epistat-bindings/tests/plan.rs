@@ -252,17 +252,40 @@ fn a_negative_control_is_a_call_per_value_whose_shares_the_caller_adds() {
 }
 
 #[test]
-fn a_sequence_typology_is_one_call_and_its_sensitivities_do_not_run() {
+fn a_sequence_typology_is_a_call_and_one_more_on_the_shorter_window() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let types = calls_of(&calls, "sequences");
     assert_eq!(types.len(), 2);
-    assert!(types[0].runs && !types[1].runs);
+    assert!(types.iter().all(|call| call.runs));
     let params =
         epistat_bindings::sequence_typology::Params::from_toml(&types[0].params_toml().unwrap())
             .unwrap();
     assert_eq!((params.k, params.distance.as_str()), (4, "hamming"));
     assert_eq!(params.slice.as_deref(), Some("trajectory_types"));
     assert_eq!((params.replicates, params.stability_replicates), (199, 10));
+    assert_eq!(params.null_replicates, 49);
+    assert_eq!(params.null_slice, None);
+    assert_eq!(params.sensitivity_distance.as_deref(), Some("om"));
+    assert!(params.assignments);
+
+    let window = types[1];
+    assert_eq!(window.reads.as_deref(), Some("trajectory_types"));
+    assert!(window.columns.iter().any(|c| c == "reference"));
+    assert!(window.note.as_deref().unwrap().contains("from 16 to 21"));
+    let params =
+        epistat_bindings::sequence_typology::Params::from_toml(&window.params_toml().unwrap())
+            .unwrap();
+    assert_eq!(params.slice.as_deref(), Some("typology_window_comparison"));
+    assert_eq!(
+        (
+            params.k,
+            params.null_replicates,
+            params.stability_replicates
+        ),
+        (4, 0, 0)
+    );
+    assert_eq!(params.sensitivity_distance, None);
+    assert!(!params.assignments);
 }
 
 #[test]

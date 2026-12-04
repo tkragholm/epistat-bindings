@@ -10,8 +10,8 @@ datasets, ``concordance`` with the draws and the adequacy thresholds and
 ``outcome_gap`` with the draws on the validation datasets, ``mean_difference`` with the draws on the income
 panels, by age, by group and split into its parts with the families as
 labels, and ``kitagawa``, ``within_family`` and
-``negative_control`` on them, and ``sequence_typology`` on the sequence
-datasets, from Python and, through ``run_r.R``, from R, and compares every value of every column, nulls
+``negative_control`` on them, and ``sequence_typology`` with its checks on
+the sequence datasets, from Python and, through ``run_r.R``, from R, and compares every value of every column, nulls
 included. Inputs reach R and results come back as Arrow IPC streams, so no
 number passes through text.
 
@@ -218,6 +218,9 @@ def main(out: Path) -> int:
         start = time.perf_counter()
         result = epistat.sequence_typology(frame, **data.TYPOLOGY_PARAMS)
         data.write(pa.table(result), out / f"{name}.typology.python.arrows")
+        reference = data.read(out / f"{name}.reference.arrows")
+        result = epistat.sequence_typology(reference, **data.TYPOLOGY_CHECKS)
+        data.write(pa.table(result), out / f"{name}.checks.python.arrows")
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
     subprocess.run(
         ["Rscript", str(Path(__file__).parent / "run_r.R"), str(out), *names, *data.STAY_DATASETS,
@@ -263,6 +266,7 @@ def main(out: Path) -> int:
         failed += compare_one(out, name, "negative", "lower")
     for name in data.SEQUENCE_DATASETS:
         failed += compare_one(out, name, "typology", "lower")
+        failed += compare_one(out, name, "checks", "null_mean")
     return failed
 
 

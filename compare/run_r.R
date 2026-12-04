@@ -4,7 +4,7 @@
 # state_occupation and markov_test on each stay dataset, concordance and
 # outcome_gap on each validation dataset, mean_difference by age and by group,
 # kitagawa, within_family and negative_control on each income panel, and
-# sequence_typology on each sequence dataset, and writes the result beside
+# sequence_typology with its checks on each sequence dataset, and writes the result beside
 # it, all as Arrow IPC streams.
 #
 #   Rscript compare/run_r.R DIR NAME...
@@ -73,6 +73,18 @@ for (name in args[-1]) {
                                   slice = "compare:typology",
                                   stability_replicates = 20)
       write_result(result, file.path(dir, paste0(name, ".typology.r.arrows")))
+      reference <- as.data.frame(read_nanoarrow(
+        file.path(dir, paste0(name, ".reference.arrows"))
+      ))
+      # nanoarrow reads a 64-bit integer column as double; a group is integer.
+      reference$reference <- as.integer(reference$reference)
+      result <- sequence_typology(reference, k = 4, distance = "dhd",
+                                  replicates = 0, seed = 299792,
+                                  null_replicates = 20,
+                                  quality_types = 2:6,
+                                  sensitivity_distance = "om",
+                                  assignments = TRUE)
+      write_result(result, file.path(dir, paste0(name, ".checks.r.arrows")))
     })[["elapsed"]]
     cat(sprintf("%s: R %.2f s\n", name, seconds))
     next

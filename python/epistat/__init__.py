@@ -1268,11 +1268,17 @@ def sequence_typology(
     stability_replicates: int = 0,
     stability_slice: str = "typology_stability",
     stability_types: Sequence[int] = (),
+    null_replicates: int = 0,
+    null_types: Sequence[int] = (),
+    null_slice: str | None = None,
+    quality_types: Sequence[int] = (),
+    sensitivity_distance: str | None = None,
+    assignments: bool = False,
     restarts: int = 10,
     max_iterations: int = 25,
     places: int = 15,
 ) -> ArrowFrame:
-    """A typology of sequences of states, with each arm's share of each type and its stability.
+    """A typology of sequences of states, with each arm's share of each type and its checks.
 
     The people are collapsed to their distinct sequences with summed weights
     and fitted into ``k`` types by k-medoids under ``distance``
@@ -1281,20 +1287,34 @@ def sequence_typology(
     weight, in percent. The share bootstrap resamples families with the
     typology fixed. The stability check gives the families random weights,
     refits at each number of types and compares each refit with the fit
-    under the full weights. ``k`` is lowered to the number of distinct
-    sequences; ``stability_types`` defaults to ``k - 1`` (at least 2),
-    ``k`` and ``k + 1``.
+    under the full weights. The null models compare the silhouette with
+    those of typologies fitted to null data drawn row by row under four
+    models. ``k`` is lowered to the number of distinct sequences;
+    ``stability_types`` and ``null_types`` default to ``k - 1`` (at least
+    2), ``k`` and ``k + 1``.
 
     The frame has one row per person: ``sequence`` (text, one character per
-    position), ``exposed``, ``family`` and, optionally, ``weight``.
+    position), ``exposed``, ``family`` and, optionally, ``weight`` and
+    ``reference``, another partition of the people, null for a person
+    outside it.
 
     The result has ``type`` rows, one per type, with the medoid, the
     weights, the shares, ``difference`` with ``lower`` and ``upper``,
     ``replicates`` and the fit's ``k``, ``silhouette``, ``iterations`` and
     ``converged``; then ``stability`` rows, one per number of types checked,
     with ``k``, ``replicates``, ``degenerate``, ``mean_adjusted_rand``,
-    ``min_adjusted_rand`` and ``mean_share_agreeing``. The column ``part``
-    tells them apart. No rows with fewer than two distinct sequences.
+    ``min_adjusted_rand`` and ``mean_share_agreeing``; ``null`` rows, one
+    per number of types and null model, with ``null_model``, the observed
+    ``silhouette``, ``null_mean``, ``null_sd``, ``null_max``, ``p_value``,
+    ``replicates``, ``degenerate`` and ``exceeds_every_replicate``;
+    ``quality`` rows with each number of types' ``silhouette`` and
+    ``smallest_share``; a ``distance`` row with the refit under
+    ``sensitivity_distance`` and its ``adjusted_rand`` and
+    ``share_agreeing`` with the typology; an ``agreement`` row comparing the
+    typology with ``reference`` over the ``people`` that have one; and with
+    ``assignments`` one ``assignment`` row per row of the frame, its ``row``
+    and ``type``. The column ``part`` tells them apart. No rows with fewer
+    than two distinct sequences.
 
     Parameters
     ----------
@@ -1318,6 +1338,19 @@ def sequence_typology(
         Stability replicate ``r`` takes the seed of this slice with number ``r``.
     stability_types : sequence of int
         The numbers of types whose stability is checked.
+    null_replicates : int, default 0
+        Replicates of each null model, 0 for none.
+    null_types : sequence of int
+        The numbers of types the null models are fitted at.
+    null_slice : str, optional
+        Seed the null models with this slice of ``seed``; ``seed`` itself
+        without one. Null replicate ``r`` draws from its replicate seed.
+    quality_types : sequence of int
+        The numbers of types whose fit quality is reported.
+    sensitivity_distance : str, optional
+        A second distance to refit the typology under.
+    assignments : bool, default False
+        Whether the result gives the type of each row.
     restarts, max_iterations : int
         The restarts of each fit and the cap on their iterations.
     places : int, default 15
@@ -1332,10 +1365,18 @@ def sequence_typology(
         "stability_replicates": stability_replicates,
         "stability_slice": stability_slice,
         "stability_types": list(stability_types),
+        "null_replicates": null_replicates,
+        "null_types": list(null_types),
+        "quality_types": list(quality_types),
+        "assignments": assignments,
         "restarts": restarts,
         "max_iterations": max_iterations,
         "places": places,
     }
     if slice is not None:
         params["slice"] = slice
+    if null_slice is not None:
+        params["null_slice"] = null_slice
+    if sensitivity_distance is not None:
+        params["sensitivity_distance"] = sensitivity_distance
     return estimate("sequence_typology", frame, params)

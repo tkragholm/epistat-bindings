@@ -15,6 +15,12 @@ sequence_typology(
   stability_replicates = 0L,
   stability_slice = "typology_stability",
   stability_types = integer(),
+  null_replicates = 0L,
+  null_types = integer(),
+  null_slice = NULL,
+  quality_types = integer(),
+  sensitivity_distance = NULL,
+  assignments = FALSE,
   restarts = 10L,
   max_iterations = 25L,
   places = 15L
@@ -46,6 +52,20 @@ slice with number \code{r}.}
 
 \item{stability_types}{The numbers of types whose stability is checked.}
 
+\item{null_replicates}{Replicates of each null model, 0 for none.}
+
+\item{null_types}{The numbers of types the null models are fitted at.}
+
+\item{null_slice}{Seed the null models with this slice of \code{seed}; \code{seed}
+itself when \code{NULL}. Null replicate \code{r} draws from its replicate seed.}
+
+\item{quality_types}{The numbers of types whose fit quality is reported.}
+
+\item{sensitivity_distance}{A second distance to refit the typology
+under, or \code{NULL}.}
+
+\item{assignments}{Whether the result gives the type of each row.}
+
 \item{restarts, max_iterations}{The restarts of each fit and the cap on
 their iterations.}
 
@@ -58,8 +78,17 @@ A data frame with rows of part \code{"type"}, one per type, with
 \code{replicates} and the fit's \code{k}, \code{silhouette}, \code{iterations} and
 \code{converged}; then rows of part \code{"stability"}, one per number of types
 checked, with \code{k}, \code{replicates}, \code{degenerate}, \code{mean_adjusted_rand},
-\code{min_adjusted_rand} and \code{mean_share_agreeing}. No rows with fewer than
-two distinct sequences.
+\code{min_adjusted_rand} and \code{mean_share_agreeing}; rows of part \code{"null"},
+one per number of types and null model, with \code{null_model}, the observed
+\code{silhouette}, \code{null_mean}, \code{null_sd}, \code{null_max}, \code{p_value},
+\code{replicates}, \code{degenerate} and \code{exceeds_every_replicate}; rows of part
+\code{"quality"} with each number of types' \code{silhouette} and
+\code{smallest_share}; a \code{"distance"} row with the refit under
+\code{sensitivity_distance} and its \code{adjusted_rand} and \code{share_agreeing}
+with the typology; an \code{"agreement"} row comparing the typology with
+\code{reference} over the \code{people} that have one; and with \code{assignments} one
+\code{"assignment"} row per row of the frame, its \code{row} and \code{type}. No rows
+with fewer than two distinct sequences.
 }
 \description{
 The people are collapsed to their distinct sequences with summed weights
@@ -69,13 +98,17 @@ derived from the weights). The share of an arm in a type is its weight in
 the type over its total weight, in percent. The share bootstrap resamples
 families with the typology fixed. The stability check gives the families
 random weights, refits at each number of types and compares each refit
-with the fit under the full weights. \code{k} is lowered to the number of
-distinct sequences, and \code{stability_types} defaults to \code{k - 1} (at least
-2), \code{k} and \code{k + 1}.
+with the fit under the full weights. The null models compare the
+silhouette with those of typologies fitted to null data drawn row by row
+under four models. \code{k} is lowered to the number of distinct sequences,
+and \code{stability_types} and \code{null_types} default to \code{k - 1} (at least 2),
+\code{k} and \code{k + 1}.
 }
 \details{
 The frame has one row per person: \code{sequence} (text, one character per
-position), \code{exposed}, \code{family} and, optionally, \code{weight}.
+position), \code{exposed}, \code{family} and, optionally, \code{weight} and
+\code{reference}, another partition of the people, \code{NA} for a person outside
+it.
 }
 \examples{
 courses <- c("aaabbb", "aaaaab", "accccc", "abbbbb", "cccccc")

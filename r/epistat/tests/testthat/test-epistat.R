@@ -478,3 +478,36 @@ test_that("the sequence typology writes types, then stability", {
                                  replicates = 0, seed = 1),
                "parameter distance", class = "epistat_input_error")
 })
+
+test_that("the typology checks null models, refits and a reference", {
+  courses <- c("aaabbb", "aaaaab", "accccc", "abbbbb", "cccccc")
+  people <- data.frame(
+    sequence = courses[((0:59) * 7) %/% 3 %% 5 + 1],
+    exposed = (0:59) %% 3 == 0,
+    family = (0:59) %/% 2
+  )
+  result <- sequence_typology(people, k = 3, distance = "dhd",
+                              replicates = 0, seed = 1,
+                              null_replicates = 10, null_types = 3,
+                              quality_types = 2:3,
+                              sensitivity_distance = "om",
+                              assignments = TRUE)
+  expect_equal(result$part, c(rep("type", 3), rep("null", 4),
+                              rep("quality", 2), "distance",
+                              rep("assignment", 60)))
+  nulls <- result[result$part == "null", ]
+  expect_equal(nulls$null_model, c("state_independence", "first_order_markov",
+                                   "randomised_sequencing",
+                                   "randomised_duration"))
+  expect_equal(nulls$replicates + nulls$degenerate, rep(10, 4))
+  types <- result$type[result$part == "assignment"]
+  people$reference <- ifelse((0:59) %% 6 == 0, NA_integer_, as.integer(types))
+  agreement <- sequence_typology(people, k = 3, distance = "dhd",
+                                 replicates = 0, seed = 1)
+  agreement <- agreement[agreement$part == "agreement", ]
+  expect_equal(c(agreement$adjusted_rand, agreement$share_agreeing,
+                 agreement$people), c(1, 1, 50))
+  expect_error(sequence_typology(people, k = 3, distance = "dhd",
+                                 replicates = 0, seed = 1, null_types = 1),
+               "null_types", class = "epistat_input_error")
+})
