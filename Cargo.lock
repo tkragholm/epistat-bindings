@@ -341,12 +341,12 @@ dependencies = [
 [[package]]
 name = "epistat-core"
 version = "0.1.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 
 [[package]]
 name = "epistat-epi"
 version = "0.1.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
  "epistat-inference",
@@ -358,7 +358,7 @@ dependencies = [
 [[package]]
 name = "epistat-glm"
 version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
  "epistat-inference",
@@ -371,7 +371,7 @@ dependencies = [
 [[package]]
 name = "epistat-inference"
 version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
  "epistat-linalg",
@@ -384,7 +384,7 @@ dependencies = [
 [[package]]
 name = "epistat-linalg"
 version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "dyn-stack",
  "epistat-core",
@@ -396,7 +396,7 @@ dependencies = [
 [[package]]
 name = "epistat-optim"
 version = "0.2.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
  "epistat-rng",
@@ -415,7 +415,7 @@ dependencies = [
 [[package]]
 name = "epistat-rng"
 version = "0.2.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
 ]
@@ -423,7 +423,7 @@ dependencies = [
 [[package]]
 name = "epistat-sequences"
 version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
  "epistat-optim",
@@ -436,7 +436,7 @@ dependencies = [
 [[package]]
 name = "epistat-stats"
 version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
  "rayon",
@@ -446,7 +446,7 @@ dependencies = [
 [[package]]
 name = "epistat-survival"
 version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#54f1071cc4c431964adb2e405d7281da0cee1942"
+source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
 dependencies = [
  "epistat-core",
  "epistat-glm",
