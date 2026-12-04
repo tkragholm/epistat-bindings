@@ -24,10 +24,11 @@
 //!
 //! The weight and the weighted value of each arm and level at the point are
 //! fixed-point sums to `places` decimals ([`FixedPoint`]), so they do not
-//! depend on the order of the rows. The totals of each cluster are Kahan
-//! sums over the cluster's rows in the order of the frame, a row outside the
-//! arm and level adding 0, as polars sums a masked column within the groups
-//! of a `group_by` ([`epistat_stats::sum::kahan`]).
+//! depend on the order of the rows. The totals of each cluster are the
+//! correctly rounded sums of its rows' weights and weighted values in each
+//! arm and level ([`epistat_stats::sum::exact_by_group`]), as Python's
+//! `math.fsum` gives them, so they do not depend on the order of the rows
+//! either.
 //!
 //! # The frame
 //!
@@ -73,8 +74,8 @@ use epistat_epi::decomposition::{
     LevelDecomposition, LevelSplit, LevelTotals, composition_share, kitagawa_cluster_bootstrap,
     kitagawa_totals,
 };
-use epistat_stats::sum::Kahan;
 use epistat_stats::sum::decimal::FixedPoint;
+use epistat_stats::sum::exact_by_group;
 use serde::Deserialize;
 
 use crate::error::{Error, Result};
@@ -209,34 +210,38 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         used.push((row, level as usize, arm, weight, product));
     }
     // The clusters are those of the rows used, numbered in the order of their
-    // codes. Each cell's total in a cluster is the Kahan sum over the
-    // cluster's rows in row order, a row outside the cell adding 0.
+    // codes. Each cell's total in a cluster is the correctly rounded sum over
+    // the cluster's rows in the cell.
     let mut codes: Vec<u32> = used.iter().map(|u| rows.family[u.0]).collect();
     codes.sort_unstable();
     codes.dedup();
-    let clusters = codes.len();
-    let mut by_cluster = vec![
-        [
-            [vec![Kahan::new(); clusters], vec![Kahan::new(); clusters]],
-            [vec![Kahan::new(); clusters], vec![Kahan::new(); clusters]]
-        ];
-        n_levels
-    ];
-    for &(row, level, arm, weight, product) in &used {
-        let code = rows.family[row];
-        let cluster = codes.partition_point(|&c| c < code);
-        for (l, cell) in by_cluster.iter_mut().enumerate() {
-            for (a, parts) in cell.iter_mut().enumerate() {
-                let here = l == level && a == arm;
-                parts[0][cluster].add(if here { weight } else { 0.0 });
-                parts[1][cluster].add(if here { product } else { 0.0 });
-            }
-        }
-    }
-    let by_cluster: Vec<[[Vec<f64>; 2]; 2]> = by_cluster
-        .into_iter()
-        .map(|cell| cell.map(|parts| parts.map(|sums| sums.iter().map(Kahan::value).collect())))
+    let cluster_of: Vec<u32> = used
+        .iter()
+        .map(|u| {
+            // At most `u32::MAX + 1` distinct codes, so the position fits.
+            let at = codes.partition_point(|&c| c < rows.family[u.0]);
+            u32::try_from(at).unwrap_or(u32::MAX)
+        })
         .collect();
+    // Column `4 l + 2 a + p` holds part `p` (weight, weighted value) of arm
+    // `a` at level `l`.
+    let columns = exact_by_group(&cluster_of, codes.len(), 4 * n_levels, |i, out| {
+        let (_, level, arm, weight, product) = used[i];
+        out.fill(0.0);
+        out[4 * level + 2 * arm] = weight;
+        out[4 * level + 2 * arm + 1] = product;
+    })
+    .map_err(|error| Error::input(format!("a per-cluster total: {error}")))?;
+    let mut columns = columns.into_iter();
+    let mut by_cluster: Vec<[[Vec<f64>; 2]; 2]> = Vec::with_capacity(n_levels);
+    while let (Some(w), Some(s), Some(rw), Some(rs)) = (
+        columns.next(),
+        columns.next(),
+        columns.next(),
+        columns.next(),
+    ) {
+        by_cluster.push([[w, s], [rw, rs]]);
+    }
     let read = |level: usize, arm: usize, part: usize| sums.value(point[level][arm][part]);
     let totals = Totals {
         weights: (0..n_levels)
