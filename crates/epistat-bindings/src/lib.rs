@@ -6,12 +6,9 @@
 //! code and get the same numbers back. The crate holds:
 //!
 //! - [`spec`], the reader of the study specification;
-//! - [`call`](mod@call), the coarse calls, one per estimator, each a whole
-//!   frame in and one frame out: [`risk_difference`], [`risk_ratio`],
-//!   [`state_occupation`], [`weights_recomputed`], [`rank_sets`],
-//!   [`concordance`], [`mean_difference`], [`heterogeneity`],
-//!   [`e_value`], [`markov_test`], [`kitagawa`], [`equity`],
-//!   [`within_family`], [`negative_control`] and [`sequence_typology`];
+//! - the estimators, one module each, listed in the registry below and
+//!   reached through [`estimate`], [`describe`] and [`KINDS`], see
+//!   [`estimator`];
 //! - [`plan`](mod@plan), the calls a specification implies, with their
 //!   parameters;
 //! - [`seed`], the seeds of a study's bootstraps, named by slices of one
@@ -22,29 +19,37 @@
 //!
 //! See `docs/design.md` in the repository for the decisions behind it.
 
+#[macro_use]
+pub mod estimator;
+
 pub mod c_data;
 pub mod call;
-pub mod concordance;
-pub mod e_value;
-pub mod equity;
 pub mod error;
 pub mod frame;
-pub mod heterogeneity;
-pub mod kitagawa;
-pub mod markov_test;
-pub mod mean_difference;
-pub mod negative_control;
 pub mod plan;
-pub mod rank_sets;
-pub mod risk_difference;
-pub mod risk_ratio;
 pub mod seed;
-pub mod sequence_typology;
 pub mod spec;
-pub mod state_occupation;
-pub mod weights_recomputed;
-pub mod within_family;
 
-pub use call::{KINDS, call};
+// One line per module of estimators.
+estimator::registry! {
+    combine: [Combine],
+    concordance: [Concordance, OutcomeGap],
+    e_value: [EValue],
+    equity: [Equity],
+    heterogeneity: [Heterogeneity],
+    kitagawa: [Kitagawa],
+    markov_test: [MarkovTest],
+    mean_difference: [MeanDifference],
+    negative_control: [NegativeControl],
+    rank_sets: [RankSets, PrevalenceRankSets],
+    risk_difference: [RiskDifference],
+    risk_ratio: [RiskRatio],
+    sequence_typology: [SequenceTypology],
+    state_occupation: [StateOccupation],
+    weights_recomputed: [WeightsRecomputed],
+    within_family: [WithinFamily],
+}
+
+pub use call::call;
 pub use error::{Error, Kind, Result};
 pub use plan::plan;

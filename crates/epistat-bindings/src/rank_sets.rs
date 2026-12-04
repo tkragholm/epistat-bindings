@@ -45,8 +45,10 @@ use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_inference::ranks::ranking;
 use epistat_survival::SurvData;
 use epistat_survival::aalen_johansen::{BootstrapOptions, Draw, RowWindows, cell_risk_differences};
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::cells;
@@ -56,12 +58,13 @@ use crate::seed::slice_seed;
 const MIN_REPLICATES: u32 = 3;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The ages at which the levels are ranked.
     pub ages: Vec<f64>,
     /// The cause whose incidence is compared.
+    #[serde(default = "crate::estimator::default_cause")]
     pub cause: u32,
     /// Bootstrap replicates.
     pub replicates: u32,
@@ -69,6 +72,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the sets and the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draw takes.
     pub slice: Option<String>,
@@ -285,7 +289,7 @@ impl Out {
 }
 
 /// The parameters of `prevalence_rank_sets`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrevalenceParams {
     /// The value column whose weighted mean is compared, such as a 0 or 1
@@ -297,6 +301,7 @@ pub struct PrevalenceParams {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the sets and the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draw takes.
     pub slice: Option<String>,
@@ -446,4 +451,95 @@ pub fn run_prevalence(batch: &RecordBatch, params: &PrevalenceParams) -> Result<
 struct Tally {
     n: [usize; 2],
     sum: [f64; 2],
+}
+
+/// The estimator `rank_sets`.
+pub struct RankSets;
+
+impl Estimator for RankSets {
+    const KIND: &'static str = "rank_sets";
+    const SUMMARY: &'static str = "The levels of a subgroup axis ranked by their risk differences, with each level's interval, empirical Bayes estimate and joint rank set.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("time", Type::Double),
+            Column::required("event", Type::Integer),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::required("<axis>", Type::Level),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("level", Type::Text),
+        Column::required("age", Type::Double),
+        Column::required("estimate", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("shrunk", Type::Double),
+        Column::required("rank", Type::Integer),
+        Column::required("rank_low", Type::Integer),
+        Column::required("rank_high", Type::Integer),
+        Column::required("groups", Type::Integer),
+        Column::required("critical", Type::Double),
+        Column::required("n_exposed", Type::Integer),
+        Column::required("n_comparator", Type::Integer),
+        Column::required("events_exposed", Type::Integer),
+        Column::required("events_comparator", Type::Integer),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
+    }
+}
+/// The estimator `prevalence_rank_sets`.
+pub struct PrevalenceRankSets;
+
+impl Estimator for PrevalenceRankSets {
+    const KIND: &'static str = "prevalence_rank_sets";
+    const SUMMARY: &'static str = "The levels of a subgroup axis ranked by a weighted mean difference, such as the share in a state at one age, with intervals and joint rank sets.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("<value>", Type::Number),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::required("<axis>", Type::Level),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("level", Type::Text),
+        Column::required("estimate", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("shrunk", Type::Double),
+        Column::required("rank", Type::Integer),
+        Column::required("rank_low", Type::Integer),
+        Column::required("rank_high", Type::Integer),
+        Column::required("groups", Type::Integer),
+        Column::required("critical", Type::Double),
+        Column::required("n_exposed", Type::Integer),
+        Column::required("n_comparator", Type::Integer),
+        Column::required("sum_exposed", Type::Double),
+        Column::required("sum_comparator", Type::Double),
+    ];
+    type Params = PrevalenceParams;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        PrevalenceParams::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run_prevalence(frames.rows()?, params)
+    }
 }

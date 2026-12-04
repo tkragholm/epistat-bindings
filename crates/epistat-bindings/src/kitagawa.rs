@@ -76,8 +76,10 @@ use epistat_epi::decomposition::{
 };
 use epistat_stats::sum::decimal::FixedPoint;
 use epistat_stats::sum::exact_by_group;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::mean_difference::{Rows, observed};
@@ -85,7 +87,7 @@ use crate::risk_difference::interval;
 use crate::seed::slice_seed;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The value column.
@@ -98,6 +100,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draws take.
     pub slice: Option<String>,
@@ -381,5 +384,52 @@ impl Table {
             ("replicates", Arc::new(Int64Array::from(self.replicates))),
         ];
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `kitagawa`.
+pub struct Kitagawa;
+
+impl Estimator for Kitagawa {
+    const KIND: &'static str = "kitagawa";
+    const SUMMARY: &'static str = "The Kitagawa decomposition of the gap between the arms in a weighted mean into composition, rate and unmatched parts, with a pairs cluster bootstrap.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("<value>", Type::Number),
+            Column::required("<by>", Type::Level),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("reference", Type::Text),
+        Column::required("gap", Type::Double),
+        Column::required("composition", Type::Double),
+        Column::required("rate", Type::Double),
+        Column::required("unmatched", Type::Double),
+        Column::required("composition_share", Type::Double),
+        Column::required("levels", Type::Integer),
+        Column::required("unmatched_levels", Type::Integer),
+        Column::required("n_exposed", Type::Integer),
+        Column::required("n_comparator", Type::Integer),
+        Column::required("gap_lower", Type::Double),
+        Column::required("gap_upper", Type::Double),
+        Column::required("composition_lower", Type::Double),
+        Column::required("composition_upper", Type::Double),
+        Column::required("rate_lower", Type::Double),
+        Column::required("rate_upper", Type::Double),
+        Column::required("replicates", Type::Integer),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

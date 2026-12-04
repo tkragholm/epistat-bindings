@@ -572,3 +572,49 @@ pub fn group_levels(batch: &RecordBatch, name: &str) -> Result<(Vec<Option<u32>>
     let levels = levels(&sub, name)?;
     Ok((scatter(&keep, &levels.codes), levels.labels))
 }
+
+/// The text column `name`, which holds no null.
+///
+/// # Errors
+///
+/// For a missing column, a null, or a type that is not text.
+pub fn strings(batch: &RecordBatch, name: &str) -> Result<Vec<String>> {
+    let array = column(batch, name)?;
+    no_nulls(array, name)?;
+    Ok(texts(array.as_ref(), name)?
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
+}
+
+/// A list column of doubles, such as the draws of a result: per row the
+/// list, `None` for a null row, and in a list `None` for a null value. A NaN
+/// value is read as null.
+///
+/// # Errors
+///
+/// For a missing column, or one that is not a list of doubles.
+pub fn double_lists(batch: &RecordBatch, name: &str) -> Result<Vec<Option<Vec<Option<f64>>>>> {
+    let array = column(batch, name)?;
+    let rows: Vec<Option<ArrayRef>> = match array.data_type() {
+        DataType::List(_) => array.as_list::<i32>().iter().collect(),
+        DataType::LargeList(_) => array.as_list::<i64>().iter().collect(),
+        DataType::FixedSizeList(_, _) => array.as_fixed_size_list().iter().collect(),
+        DataType::ListView(_) => array.as_list_view::<i32>().iter().collect(),
+        DataType::LargeListView(_) => array.as_list_view::<i64>().iter().collect(),
+        other => return Err(wrong_type(name, other, "a list of doubles")),
+    };
+    rows.into_iter()
+        .map(|row| {
+            row.map(|values| match values.data_type() {
+                DataType::Float64 => Ok(values
+                    .as_primitive::<Float64Type>()
+                    .iter()
+                    .map(|value| value.filter(|v| !v.is_nan()))
+                    .collect()),
+                other => Err(wrong_type(name, other, "a list of doubles")),
+            })
+            .transpose()
+        })
+        .collect()
+}

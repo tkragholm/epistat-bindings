@@ -43,6 +43,7 @@ use epistat_survival::aalen_johansen::{
     AalenJohansenOptions, BootstrapOptions, Curves, Draw as Drawn, RowWindows, bootstrap, estimate,
 };
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::{Cells, Draw, Params, cell_slice, cells, interval};
@@ -445,4 +446,52 @@ fn table(
         }
     }
     RecordBatch::try_from_iter(columns).expect("columns of one length")
+}
+
+/// The estimator `risk_ratio`.
+pub struct RiskRatio;
+
+impl Estimator for RiskRatio {
+    const KIND: &'static str = "risk_ratio";
+    const SUMMARY: &'static str = "Each arm's cumulative incidence and their ratio, with the cells, draws and seeds of risk_difference.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("time", Type::Double),
+            Column::required("event", Type::Integer),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::optional("<by>", Type::Level),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("axis", Type::Text),
+        Column::required("level", Type::Text),
+        Column::required("age", Type::Double),
+        Column::required("exposed", Type::Double),
+        Column::required("exposed_lower", Type::Double),
+        Column::required("exposed_upper", Type::Double),
+        Column::required("comparator", Type::Double),
+        Column::required("comparator_lower", Type::Double),
+        Column::required("comparator_upper", Type::Double),
+        Column::required("ratio", Type::Double),
+        Column::required("ratio_lower", Type::Double),
+        Column::required("ratio_upper", Type::Double),
+        Column::required("horizon", Type::Double),
+        Column::optional("exposed_draws", Type::Doubles),
+        Column::optional("comparator_draws", Type::Doubles),
+        Column::optional("ratio_draws", Type::Doubles),
+    ];
+    type Params = crate::risk_difference::Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        crate::risk_difference::Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
+    }
 }

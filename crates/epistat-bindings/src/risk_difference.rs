@@ -85,8 +85,10 @@ use epistat_survival::SurvData;
 use epistat_survival::aalen_johansen::{
     BootstrapOptions, CellRiskDifference, Draw as Drawn, RowWindows, cell_risk_differences,
 };
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::seed::slice_seed;
@@ -98,7 +100,7 @@ pub const OVERALL: &str = "overall";
 pub const ALL: &str = "all";
 
 /// How the cluster weights of a replicate are drawn for the cells.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Draw {
     /// One weight per cluster of the whole frame, read in every cell.
@@ -109,13 +111,14 @@ pub enum Draw {
 }
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The times at which the incidence is read, in the order wanted.
     pub ages: Vec<f64>,
     /// The cause whose incidence is estimated; every other positive code is
     /// a competing event.
+    #[serde(default = "crate::estimator::default_cause")]
     pub cause: u32,
     /// Bootstrap replicates; 0 for none.
     pub replicates: u32,
@@ -124,6 +127,7 @@ pub struct Params {
     #[serde(deserialize_with = "seed")]
     pub seed: u64,
     /// The coverage of the interval, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The subgroup axes, columns of the frame.
     #[serde(default)]
@@ -548,4 +552,44 @@ fn table(
         columns.push(("draws", Arc::new(draws.finish())));
     }
     RecordBatch::try_from_iter(columns).expect("columns of one length")
+}
+
+/// The estimator `risk_difference`.
+pub struct RiskDifference;
+
+impl Estimator for RiskDifference {
+    const KIND: &'static str = "risk_difference";
+    const SUMMARY: &'static str = "The risk difference in cumulative incidence, exposed minus comparator, by the Aalen-Johansen estimator, overall and per subgroup level, with a clustered bootstrap.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("time", Type::Double),
+            Column::required("event", Type::Integer),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::optional("<by>", Type::Level),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("axis", Type::Text),
+        Column::required("level", Type::Text),
+        Column::required("age", Type::Double),
+        Column::required("estimate", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("horizon", Type::Double),
+        Column::optional("draws", Type::Doubles),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
+    }
 }

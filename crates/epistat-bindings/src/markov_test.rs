@@ -69,15 +69,17 @@ use epistat_core::{Bootstrap, Seed};
 use epistat_rng::replicate_seed;
 use epistat_survival::markov::{self, MarkovOptions};
 use epistat_survival::multistate::Stays;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::seed::slice_seed;
 use crate::state_occupation::state_codes;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The state space.
@@ -355,5 +357,48 @@ impl Table {
             ("p_value", frame::optional_f64s(self.p_value)),
         ];
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `markov_test`.
+pub struct MarkovTest;
+
+impl Estimator for MarkovTest {
+    const KIND: &'static str = "markov_test";
+    const SUMMARY: &'static str = "The Titman-Putter test of the Markov property for transitions of a multi-state process, in each arm.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person and stay",
+        columns: &[
+            Column::required("id", Type::Integer),
+            Column::required("start", Type::Double),
+            Column::required("stop", Type::Double),
+            Column::required("from", Type::State),
+            Column::required("to", Type::State),
+            Column::required("exposed", Type::Boolean),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("arm", Type::Text),
+        Column::required("from", Type::Text),
+        Column::required("to", Type::Text),
+        Column::required("landmark", Type::Double),
+        Column::required("qualifying", Type::Text),
+        Column::required("trace", Type::Double),
+        Column::required("variance", Type::Double),
+        Column::required("normalised_trace", Type::Double),
+        Column::required("events_after", Type::Double),
+        Column::required("occupied", Type::Double),
+        Column::required("statistic", Type::Double),
+        Column::required("p_value", Type::Double),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

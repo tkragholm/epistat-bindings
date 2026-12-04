@@ -77,20 +77,23 @@ use epistat_inference::bootstrap::Replicated;
 use epistat_survival::aalen_johansen::{
     CaseMixData, CaseMixOptions, CaseMixRow, Standardisation, case_mix,
 };
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::interval;
 use crate::seed::slice_seed;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The times at which the incidences are read.
     pub ages: Vec<f64>,
     /// The cause whose incidence is estimated.
+    #[serde(default = "crate::estimator::default_cause")]
     pub cause: u32,
     /// Bootstrap replicates; 0 for none.
     pub replicates: u32,
@@ -98,6 +101,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draw takes.
     pub slice: Option<String>,
@@ -343,5 +347,84 @@ impl Table {
         }
         columns.push(("replicates".into(), ints(self.replicates)));
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `equity`.
+pub struct Equity;
+
+impl Estimator for Equity {
+    const KIND: &'static str = "equity";
+    const SUMMARY: &'static str = "Each level's risk difference against a reference level, directly and standardised to the reference's case mix, with its split into case mix and within-group parts.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("time", Type::Double),
+            Column::required("event", Type::Integer),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::required("<axis>", Type::Level),
+            Column::required("<mix>", Type::Level),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("level", Type::Text),
+        Column::required("reference", Type::Text),
+        Column::required("age", Type::Double),
+        Column::required("status", Type::Text),
+        Column::required("n_exposed", Type::Integer),
+        Column::required("n_comparator", Type::Integer),
+        Column::required("events_exposed", Type::Integer),
+        Column::required("events_comparator", Type::Integer),
+        Column::required("reference_events_exposed", Type::Integer),
+        Column::required("reference_events_comparator", Type::Integer),
+        Column::required("exposed", Type::Double),
+        Column::required("comparator", Type::Double),
+        Column::required("mix_groups", Type::Integer),
+        Column::required("difference", Type::Double),
+        Column::required("difference_lower", Type::Double),
+        Column::required("difference_upper", Type::Double),
+        Column::required("risk_ratio", Type::Double),
+        Column::required("risk_ratio_lower", Type::Double),
+        Column::required("risk_ratio_upper", Type::Double),
+        Column::required("own_mix_difference", Type::Double),
+        Column::required("own_mix_difference_lower", Type::Double),
+        Column::required("own_mix_difference_upper", Type::Double),
+        Column::required("standardised_difference", Type::Double),
+        Column::required("standardised_difference_lower", Type::Double),
+        Column::required("standardised_difference_upper", Type::Double),
+        Column::required("standardised_risk_ratio", Type::Double),
+        Column::required("standardised_risk_ratio_lower", Type::Double),
+        Column::required("standardised_risk_ratio_upper", Type::Double),
+        Column::required("gap", Type::Double),
+        Column::required("gap_lower", Type::Double),
+        Column::required("gap_upper", Type::Double),
+        Column::required("case_mix", Type::Double),
+        Column::required("case_mix_lower", Type::Double),
+        Column::required("case_mix_upper", Type::Double),
+        Column::required("within_group", Type::Double),
+        Column::required("within_group_lower", Type::Double),
+        Column::required("within_group_upper", Type::Double),
+        Column::required("case_mix_share", Type::Double),
+        Column::required("case_mix_share_lower", Type::Double),
+        Column::required("case_mix_share_upper", Type::Double),
+        Column::required("ratio_to_reference", Type::Double),
+        Column::required("ratio_to_reference_lower", Type::Double),
+        Column::required("ratio_to_reference_upper", Type::Double),
+        Column::required("standardised_ratio_to_reference", Type::Double),
+        Column::required("standardised_ratio_to_reference_lower", Type::Double),
+        Column::required("standardised_ratio_to_reference_upper", Type::Double),
+        Column::required("replicates", Type::Integer),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

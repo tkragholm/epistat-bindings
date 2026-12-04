@@ -56,15 +56,17 @@ use epistat_core::{Bootstrap, Level, Seed};
 use epistat_glm::within::{ALIAS_TOLERANCE, Centre, Within};
 use epistat_inference::Clusters;
 use epistat_stats::sum::decimal::FixedPoint;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::interval;
 use crate::seed::slice_seed;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The value column.
@@ -80,6 +82,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draws take.
     pub slice: Option<String>,
@@ -278,5 +281,43 @@ impl Table {
             ("replicates", ints(self.replicates)),
         ];
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `within_family`.
+pub struct WithinFamily;
+
+impl Estimator for WithinFamily {
+    const KIND: &'static str = "within_family";
+    const SUMMARY: &'static str = "A within-family linear model of a value on terms, with the family absorbed and a family cluster bootstrap.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("<value>", Type::Number),
+            Column::required("<terms>", Type::Number),
+            Column::optional("weight", Type::Double),
+            Column::required("family", Type::Cluster),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("term", Type::Text),
+        Column::required("estimate", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("people", Type::Integer),
+        Column::required("families", Type::Integer),
+        Column::required("discordant_families", Type::Integer),
+        Column::required("dropped", Type::Integer),
+        Column::required("replicates", Type::Integer),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

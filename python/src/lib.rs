@@ -1,11 +1,13 @@
-//! The Python layer: two functions over `epistat_bindings`, with frames
-//! crossing through the Arrow PyCapsule interface.
+//! The Python layer over `epistat_bindings`, with frames crossing through
+//! the Arrow PyCapsule interface.
 //!
 //! `read_spec` reads a specification and returns it as JSON, and `plan_spec`
-//! returns the calls it implies as JSON. `call` runs one coarse call on any object of the Arrow PyCapsule interface and returns an
-//! object of the same interface. The package depends on no frame library:
-//! the caller wraps the result in the one it uses. The Python package in
-//! `epistat/` wraps both functions.
+//! returns the calls it implies as JSON. `estimate` runs an estimator on
+//! objects of the Arrow PyCapsule interface and returns an object of the
+//! same interface; `kinds` and `describe` list the estimators and say what
+//! each reads and returns. The package depends on no frame library: the
+//! caller wraps the result in the one it uses. The Python package in
+//! `epistat/` wraps these functions.
 
 use std::ffi::CString;
 
@@ -15,7 +17,7 @@ use epistat_bindings::{Error, Kind, c_data, spec};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyCapsule;
+use pyo3::types::{PyCapsule, PyDict};
 
 create_exception!(
     _native,
@@ -72,22 +74,55 @@ fn plan_spec(py: Python<'_>, text: &str, arm: Option<&str>) -> PyResult<String> 
         .map_err(raised)
 }
 
-/// Runs the call `kind` on `frame` with the parameters `params`, a TOML table.
+/// Runs the estimator `kind` on `frames` with the parameters `params`, a
+/// TOML table.
 ///
-/// `frame` is any object of the Arrow PyCapsule interface: one with
-/// `__arrow_c_stream__`, or with `__arrow_c_array__` for a single batch.
+/// `frames` is a dict from frame names to objects of the Arrow PyCapsule
+/// interface, or one such object, which is passed as the estimator's first
+/// input. An object has `__arrow_c_stream__`, or `__arrow_c_array__` for a
+/// single batch.
 #[pyfunction]
-fn call(
+fn estimate(
     py: Python<'_>,
     kind: &str,
-    frame: &Bound<'_, PyAny>,
+    frames: &Bound<'_, PyAny>,
     params: &str,
 ) -> PyResult<ArrowFrame> {
-    let batch = import(py, frame)?;
+    let named: Vec<(String, RecordBatch)> = if let Ok(dict) = frames.cast::<PyDict>() {
+        dict.iter()
+            .map(|(name, frame)| Ok((name.extract::<String>()?, import(py, &frame)?)))
+            .collect::<PyResult<_>>()?
+    } else {
+        let description = epistat_bindings::describe(kind).map_err(raised)?;
+        let name = description
+            .inputs
+            .first()
+            .map_or("rows", |input| input.name);
+        vec![(name.to_owned(), import(py, frames)?)]
+    };
     let result = py
-        .detach(|| epistat_bindings::call(kind, &batch, params))
+        .detach(|| {
+            let borrowed: Vec<(&str, &RecordBatch)> = named
+                .iter()
+                .map(|(name, batch)| (name.as_str(), batch))
+                .collect();
+            epistat_bindings::estimate(kind, &borrowed, params)
+        })
         .map_err(raised)?;
     Ok(ArrowFrame { batch: result })
+}
+
+/// The kinds `estimate` runs.
+#[pyfunction]
+fn kinds() -> Vec<&'static str> {
+    epistat_bindings::KINDS.to_vec()
+}
+
+/// What the estimator `kind` reads and returns, as JSON.
+#[pyfunction]
+fn describe(kind: &str) -> PyResult<String> {
+    let description = epistat_bindings::describe(kind).map_err(raised)?;
+    serde_json::to_string(&description).map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
 #[expect(
@@ -206,11 +241,12 @@ impl ArrowFrame {
 fn native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_spec, m)?)?;
     m.add_function(wrap_pyfunction!(plan_spec, m)?)?;
-    m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_function(wrap_pyfunction!(estimate, m)?)?;
+    m.add_function(wrap_pyfunction!(kinds, m)?)?;
+    m.add_function(wrap_pyfunction!(describe, m)?)?;
     m.add_class::<ArrowFrame>()?;
     m.add("SpecError", m.py().get_type::<SpecError>())?;
     m.add("InputError", m.py().get_type::<InputError>())?;
     m.add("UnsupportedError", m.py().get_type::<UnsupportedError>())?;
-    m.add("KINDS", epistat_bindings::KINDS.to_vec())?;
     Ok(())
 }

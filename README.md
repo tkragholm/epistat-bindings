@@ -8,8 +8,11 @@ any object of the Arrow PyCapsule interface and depends on no frame library,
 and the R package takes a data frame. The packages also read and check a study
 specification, a TOML file that declares a study's design.
 
-Early work: one estimator so far, the Aalen-Johansen risk difference with a
-clustered bootstrap. `docs/design.md` sets out the design.
+Each package exports the same few functions: `estimate(kind, frames,
+params)` runs an estimator, `kinds()` lists them, `describe(kind)` gives an
+estimator's frames, columns, parameters and result, and `read_spec` and
+`plan` read a specification and list the calls it implies. `docs/design.md`
+sets out the design.
 
 ## Python
 
@@ -22,8 +25,10 @@ import polars as pl
 import epistat
 
 frame = pl.read_parquet("cohort.parquet")  # time, event, exposed, family
-result = epistat.risk_difference(frame, ages=[25, 30], replicates=500, seed=1, by=["sex"])
+params = {"ages": [25, 30], "replicates": 500, "seed": 1, "by": ["sex"]}
+result = epistat.estimate("risk_difference", frame, params)
 pl.DataFrame(result)  # or pyarrow.table(result)
+epistat.describe("risk_difference")["params"]  # what it takes
 spec = epistat.read_spec("spec.toml")
 for call in epistat.plan("spec.toml"):  # the calls the specification implies
     print(call["estimand"], call["kind"], call["params"])
@@ -54,7 +59,8 @@ added to the core crate is picked up without further changes; the package's
 
 ```r
 library(epistat)
-risk_difference(frame, ages = c(25, 30), replicates = 500, seed = 1, by = "sex")
+estimate("risk_difference", frame,
+         list(ages = c(25, 30), replicates = 500, seed = 1, by = "sex"))
 spec <- read_spec("spec.toml")
 calls <- plan("spec.toml")
 ```
@@ -66,6 +72,7 @@ cargo test -p epistat-bindings
 pytest python/tests
 Rscript -e 'testthat::test_local("r/epistat")'
 python compare/python_r.py   # Python and R, bit for bit
+tools/check-new-kind.sh      # a new estimator takes a module and a registry line
 ```
 
 ## Licence

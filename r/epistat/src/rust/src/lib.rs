@@ -1,5 +1,5 @@
-//! The R layer: functions over `epistat_bindings`, with frames crossing
-//! as nanoarrow array streams.
+//! The R layer over `epistat_bindings`, with frames crossing as nanoarrow
+//! array streams.
 //!
 //! Each returns a list. On success it holds `value`; on refusal it holds
 //! `error`, the message, and `kind`, which the R wrappers raise as a
@@ -64,24 +64,36 @@ fn stream_of(robj: &Robj, what: &str) -> std::result::Result<*mut FFI_ArrowArray
     Ok(address)
 }
 
-/// Runs the call `kind` on the stream `frame` with the parameters `params`, a
-/// TOML table, and writes the result into the empty stream `out`.
+/// Runs the estimator `kind` on the streams `frames`, named by `names`, with
+/// the parameters `params`, a TOML table, and writes the result into the
+/// empty stream `out`.
 /// @noRd
 #[extendr]
-fn estimate_stream(kind: &str, frame: Robj, params: &str, out: Robj) -> List {
+fn estimate_streams(kind: &str, names: Vec<String>, frames: List, params: &str, out: Robj) -> List {
     let run = || -> std::result::Result<(), Error> {
-        let input = stream_of(&frame, "the frame")?;
         let output = stream_of(&out, "the result")?;
+        let mut batches = Vec::with_capacity(names.len());
+        for (name, frame) in names.iter().zip(frames.values()) {
+            let input = stream_of(&frame, &format!("the frame {name}"))?;
+            #[expect(
+                unsafe_code,
+                reason = "the streams are nanoarrow's, owned by the R wrapper"
+            )]
+            // SAFETY: `input` is a live stream the R wrapper made for this
+            // call and does not read again; the import leaves it released.
+            let batch = unsafe { c_data::import_stream(input)? };
+            batches.push((name.as_str(), batch));
+        }
+        let borrowed: Vec<(&str, &arrow_array::RecordBatch)> =
+            batches.iter().map(|(name, batch)| (*name, batch)).collect();
+        let result = epistat_bindings::estimate(kind, &borrowed, params)?;
         #[expect(
             unsafe_code,
-            reason = "the streams are nanoarrow's, owned by the R wrapper"
+            reason = "the stream is nanoarrow's, owned by the R wrapper"
         )]
-        // SAFETY: `input` is a live stream the R wrapper made for this call
-        // and does not read again; the import leaves it released. `output`
-        // was allocated empty by the wrapper, so nothing live is overwritten.
+        // SAFETY: `output` was allocated empty by the wrapper, so nothing
+        // live is overwritten.
         unsafe {
-            let batch = c_data::import_stream(input)?;
-            let result = epistat_bindings::call(kind, &batch, params)?;
             c_data::export_stream_into(result, output)
         }
     };
@@ -91,20 +103,34 @@ fn estimate_stream(kind: &str, frame: Robj, params: &str, out: Robj) -> List {
     }
 }
 
-/// The kinds `estimate_stream` runs.
+/// The kinds `estimate_streams` runs.
 /// @noRd
 #[extendr]
-fn kinds() -> Vec<String> {
+fn kinds_list() -> Vec<String> {
     epistat_bindings::KINDS
         .iter()
         .map(|&k| k.to_owned())
         .collect()
 }
 
+/// What the estimator `kind` reads and returns, as JSON.
+/// @noRd
+#[extendr]
+fn describe_json(kind: &str) -> List {
+    let described = epistat_bindings::describe(kind).and_then(|description| {
+        serde_json::to_string(&description).map_err(|error| Error::input(error.to_string()))
+    });
+    match described {
+        Ok(json) => done(json),
+        Err(error) => refused(&error),
+    }
+}
+
 extendr_module! {
     mod epistat;
     fn spec_json;
     fn plan_json;
-    fn estimate_stream;
-    fn kinds;
+    fn estimate_streams;
+    fn kinds_list;
+    fn describe_json;
 }

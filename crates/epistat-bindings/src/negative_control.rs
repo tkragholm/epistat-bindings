@@ -74,8 +74,10 @@ use epistat_inference::bootstrap::weighted::ArmRows;
 use epistat_rng::replicate_seed;
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::decimal::FixedPoint;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::interval;
@@ -85,7 +87,7 @@ use crate::seed::slice_seed;
 pub const STANDARDISED: &str = "standardised";
 
 /// A pool of levels.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pool {
     /// The name of the pool, its row's scope.
@@ -95,7 +97,7 @@ pub struct Pool {
 }
 
 /// The difference of two pools.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Contrast {
     /// The name of the contrast, its row's scope.
@@ -107,7 +109,7 @@ pub struct Contrast {
 }
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The value column.
@@ -133,6 +135,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draws take.
     pub slice: Option<String>,
@@ -547,5 +550,47 @@ impl Table {
             ("replicates", ints(|r| r.replicates)),
         ];
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `negative_control`.
+pub struct NegativeControl;
+
+impl Estimator for NegativeControl {
+    const KIND: &'static str = "negative_control";
+    const SUMMARY: &'static str = "Differences in a negative control value between the arms within strata, per level, pooled and contrasted, with a family bootstrap.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("<value>", Type::Number),
+            Column::required("<by>", Type::Level),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("scope", Type::Text),
+        Column::required("kind", Type::Text),
+        Column::required("difference", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("exposed", Type::Double),
+        Column::required("comparator", Type::Double),
+        Column::required("n_exposed", Type::Integer),
+        Column::required("n_comparator", Type::Integer),
+        Column::required("reference_share", Type::Double),
+        Column::required("unsupported_share", Type::Double),
+        Column::required("replicates", Type::Integer),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

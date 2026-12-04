@@ -86,15 +86,17 @@ use epistat_rng::replicate_seed;
 use epistat_survival::SurvData;
 use epistat_survival::lowlevel;
 use epistat_survival::multistate::{self, MultistateOptions, Stays};
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::interval;
 use crate::seed::slice_seed;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The times at which the occupation is read, in the order wanted.
@@ -107,6 +109,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the interval, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seeds the draws take, see the module documentation.
     pub slice: Option<String>,
@@ -126,7 +129,7 @@ pub struct Params {
 
 /// How a return after a gap in follow-up, in another state than the one
 /// left, is read; see the module documentation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Gaps {
     /// The data are refused.
@@ -576,5 +579,47 @@ impl Table {
             columns.push(("draws", Arc::new(draws.finish())));
         }
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `state_occupation`.
+pub struct StateOccupation;
+
+impl Estimator for StateOccupation {
+    const KIND: &'static str = "state_occupation";
+    const SUMMARY: &'static str = "State occupation probabilities and the time in each state of a multi-state process, by the Aalen-Johansen estimator, in each arm, with a clustered bootstrap.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person and stay",
+        columns: &[
+            Column::required("id", Type::Integer),
+            Column::required("start", Type::Double),
+            Column::required("stop", Type::Double),
+            Column::required("from", Type::State),
+            Column::required("to", Type::State),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("arm", Type::Text),
+        Column::required("measure", Type::Text),
+        Column::required("age", Type::Double),
+        Column::required("state", Type::Text),
+        Column::required("estimate", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("at_risk", Type::Double),
+        Column::optional("draws", Type::Doubles),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

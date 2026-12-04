@@ -57,15 +57,17 @@ use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
 use epistat_core::Level;
 use epistat_inference::bootstrap::{Replicated, p_value};
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::{self, Cells, Draw, interval};
 use crate::risk_ratio::{CellArms, cell_arms};
 
 /// A scale of the comparison.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Scale {
     Difference,
@@ -73,12 +75,13 @@ pub enum Scale {
 }
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The times at which the incidences are read, in the order wanted.
     pub ages: Vec<f64>,
     /// The cause whose incidence is estimated.
+    #[serde(default = "crate::estimator::default_cause")]
     pub cause: u32,
     /// Bootstrap replicates; 0 for none.
     pub replicates: u32,
@@ -86,6 +89,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draw takes.
     pub slice: Option<String>,
@@ -373,4 +377,57 @@ fn table(params: &Params, arms: &[CellArms], level: Level) -> RecordBatch {
         }
     }
     RecordBatch::try_from_iter(columns).expect("columns of one length")
+}
+
+/// The estimator `heterogeneity`.
+pub struct Heterogeneity;
+
+impl Estimator for Heterogeneity {
+    const KIND: &'static str = "heterogeneity";
+    const SUMMARY: &'static str = "The contrast of two levels of a subgroup axis, on the difference and ratio scales, under one draw both levels share, with bootstrap p-values.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("time", Type::Double),
+            Column::required("event", Type::Integer),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::required("<axis>", Type::Level),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("age", Type::Double),
+        Column::optional("low_difference", Type::Double),
+        Column::optional("high_difference", Type::Double),
+        Column::optional("difference", Type::Double),
+        Column::optional("difference_lower", Type::Double),
+        Column::optional("difference_upper", Type::Double),
+        Column::optional("difference_p_value", Type::Double),
+        Column::optional("low_ratio", Type::Double),
+        Column::optional("low_ratio_lower", Type::Double),
+        Column::optional("low_ratio_upper", Type::Double),
+        Column::optional("high_ratio", Type::Double),
+        Column::optional("high_ratio_lower", Type::Double),
+        Column::optional("high_ratio_upper", Type::Double),
+        Column::optional("ratio", Type::Double),
+        Column::optional("ratio_lower", Type::Double),
+        Column::optional("ratio_upper", Type::Double),
+        Column::optional("ratio_p_value", Type::Double),
+        Column::required("horizon", Type::Double),
+        Column::required("replicates", Type::Integer),
+        Column::optional("difference_draws", Type::Doubles),
+        Column::optional("ratio_draws", Type::Doubles),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
+    }
 }

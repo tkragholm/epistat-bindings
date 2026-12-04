@@ -56,8 +56,10 @@ use epistat_survival::aalen_johansen::{
     BootstrapOptions, CellRiskDifference, Draw, RowWindows, StratumWeightOptions,
     cell_risk_differences, stratum_weight_bootstrap,
 };
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::interval;
@@ -68,12 +70,13 @@ use crate::seed::slice_seed;
 pub const PLACES: u32 = 15;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The ages at which the difference is read.
     pub ages: Vec<f64>,
     /// The cause whose incidence is compared.
+    #[serde(default = "crate::estimator::default_cause")]
     pub cause: u32,
     /// Bootstrap replicates.
     pub replicates: u32,
@@ -81,6 +84,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the interval, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draw takes.
     pub slice: Option<String>,
@@ -285,5 +289,48 @@ impl Out {
             }
         }
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `weights_recomputed`.
+pub struct WeightsRecomputed;
+
+impl Estimator for WeightsRecomputed {
+    const KIND: &'static str = "weights_recomputed";
+    const SUMMARY: &'static str = "The risk difference under the standardised design, with intervals from the bootstrap with fixed weights and with weights recomputed in each replicate.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("time", Type::Double),
+            Column::required("event", Type::Integer),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::required("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("age", Type::Double),
+        Column::required("estimate", Type::Double),
+        Column::required("horizon", Type::Double),
+        Column::required("fixed_lower", Type::Double),
+        Column::required("fixed_upper", Type::Double),
+        Column::required("fixed_se", Type::Double),
+        Column::required("recomputed_lower", Type::Double),
+        Column::required("recomputed_upper", Type::Double),
+        Column::required("recomputed_se", Type::Double),
+        Column::required("replicates", Type::Integer),
+        Column::optional("fixed_draws", Type::Doubles),
+        Column::optional("recomputed_draws", Type::Doubles),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

@@ -2,28 +2,35 @@
 % Please edit documentation in R/epistat.R
 \name{estimate}
 \alias{estimate}
-\title{Run one coarse call}
+\title{Run one estimator}
 \usage{
-estimate(kind, frame, params)
+estimate(kind, frames, params = list())
 }
 \arguments{
-\item{kind}{The call, named as the estimand kind of the specification,
-such as \code{"risk_difference"}.}
+\item{kind}{The estimator, one of \code{\link[=kinds]{kinds()}}, named as the estimand kind of
+the specification.}
 
-\item{frame}{A data frame, or anything
+\item{frames}{The frames the estimator reads: a named list of frames, by
+the names \code{\link[testthat:describe]{describe()}} gives them, or one frame, which is passed as the
+estimator's first frame. A frame is a data frame, or anything
 \code{\link[nanoarrow:as_nanoarrow_array_stream]{nanoarrow::as_nanoarrow_array_stream()}} accepts.}
 
-\item{params}{A named list of the call's parameters. A value of length
-one is a single value; a list is an array.}
+\item{params}{A named list of the estimator's parameters. A value of
+length one is a single value; a list is an array. A parameter left out
+takes its default, where it has one.}
 }
 \value{
 A data frame. Undefined values are \code{NA}.
 }
 \description{
-Run one coarse call
+Run one estimator
 }
 \details{
-A frame or parameter the call refuses raises an error of class
-\code{epistat_input_error}, and a call this version does not run one of class
-\code{epistat_unsupported_error}. Both inherit from \code{epistat_error}.
+A frame or parameter the estimator refuses raises an error of
+class \code{epistat_input_error}, and a kind this version does not run one of
+class \code{epistat_unsupported_error}. Both inherit from \code{epistat_error}.
+}
+\examples{
+kind <- kinds()[[1]]
+vapply(describe(kind)$inputs[[1]]$columns, function(x) x$name, "")
 }

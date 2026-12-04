@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 epistat-bindings = { path = "../crates/epistat-bindings" }
 arrow-array.workspace = true
 pyo3 = { version = "0.28", features = ["abi3-py312"] }
+serde_json.workspace = true
 
 [features]
 extension-module = ["pyo3/extension-module"]

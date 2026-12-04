@@ -101,11 +101,13 @@ use crate::error::Result;
 use crate::seed::slice_seed;
 use std::collections::BTreeMap;
 
+use crate::estimator::Presence;
 use crate::spec::Distance;
 use crate::spec::{
-    AlsoReport, Concordance, Equity, Estimand, Heterogeneity, Indicator, Interaction, Kitagawa,
-    MarkovTest, MeanDifference, NegativeControl, Of, Outcome, OutcomeKind, RankSets, ReportingSets,
-    RiskDifference, Scale, SchoolAbsence, SequenceTypology, Spec, WeightsRecomputed, WithinFamily,
+    AlsoReport, Concordance, Equity, Estimand, Generic, Heterogeneity, Indicator, Interaction,
+    Kitagawa, MarkovTest, MeanDifference, NegativeControl, Of, Outcome, OutcomeKind, RankSets,
+    ReportingSets, RiskDifference, Scale, SchoolAbsence, SequenceTypology, Spec, WeightsRecomputed,
+    WithinFamily,
 };
 
 /// One call of a plan.
@@ -158,36 +160,141 @@ pub fn plan(spec: &Spec, arm: Option<&str>) -> Result<Vec<Call>> {
     };
     let mut calls = Vec::new();
     for name in &names {
-        let estimand = &spec.estimands[name];
-        match estimand {
-            Estimand::RiskDifference(e) => risk_difference(&spec, name, e, &mut calls),
-            Estimand::StateOccupation(e) => {
-                for outcome in &e.outcomes {
-                    calls.push(state_occupation(
-                        &spec,
-                        name,
-                        outcome,
-                        e.replicates,
-                        e.also.contains(&AlsoReport::TimeInState),
-                    ));
-                }
-            }
-            Estimand::WeightsRecomputed(e) => weights_recomputed(&spec, name, e, &mut calls),
-            Estimand::RankSets(e) => rank_sets(&spec, name, e, &mut calls),
-            Estimand::Concordance(e) => concordance(&spec, name, e, &mut calls),
-            Estimand::MeanDifference(e) => mean_difference(&spec, name, e, &mut calls),
-            Estimand::Heterogeneity(e) => heterogeneity(&spec, name, e, &mut calls),
-            Estimand::EValue(e) => e_value(&spec, name, e, &mut calls),
-            Estimand::SchoolAbsence(e) => school_absence(&spec, name, e, &mut calls),
-            Estimand::Equity(e) => equity(&spec, name, e, &mut calls),
-            Estimand::MarkovTest(e) => markov_test(&spec, name, e, &mut calls),
-            Estimand::Kitagawa(e) => kitagawa(&spec, name, e, &mut calls),
-            Estimand::WithinFamily(e) => within_family(&spec, name, e, &mut calls),
-            Estimand::NegativeControl(e) => negative_control(&spec, name, e, &mut calls),
-            Estimand::SequenceTypology(e) => sequence_typology(&spec, name, e, &mut calls),
-        }
+        plan_one(&spec, name, &mut calls, 0)?;
     }
     Ok(calls)
+}
+
+/// The deepest chain of estimands reading each other's results.
+const DEEPEST: usize = 16;
+
+/// Adds the calls of estimand `name` to `calls`.
+fn plan_one(spec: &Spec, name: &str, calls: &mut Vec<Call>, depth: usize) -> Result<()> {
+    match &spec.estimands[name] {
+        Estimand::RiskDifference(e) => risk_difference(spec, name, e, calls),
+        Estimand::StateOccupation(e) => {
+            for outcome in &e.outcomes {
+                calls.push(state_occupation(
+                    spec,
+                    name,
+                    outcome,
+                    e.replicates,
+                    e.also.contains(&AlsoReport::TimeInState),
+                ));
+            }
+        }
+        Estimand::WeightsRecomputed(e) => weights_recomputed(spec, name, e, calls),
+        Estimand::RankSets(e) => rank_sets(spec, name, e, calls),
+        Estimand::Concordance(e) => concordance(spec, name, e, calls),
+        Estimand::MeanDifference(e) => mean_difference(spec, name, e, calls),
+        Estimand::Heterogeneity(e) => heterogeneity(spec, name, e, calls),
+        Estimand::EValue(e) => e_value(spec, name, e, calls),
+        Estimand::SchoolAbsence(e) => school_absence(spec, name, e, calls),
+        Estimand::Equity(e) => equity(spec, name, e, calls),
+        Estimand::MarkovTest(e) => markov_test(spec, name, e, calls),
+        Estimand::Kitagawa(e) => kitagawa(spec, name, e, calls),
+        Estimand::WithinFamily(e) => within_family(spec, name, e, calls),
+        Estimand::NegativeControl(e) => negative_control(spec, name, e, calls),
+        Estimand::SequenceTypology(e) => sequence_typology(spec, name, e, calls),
+        Estimand::Generic(e) => generic(spec, name, e, calls, depth)?,
+    }
+    Ok(())
+}
+
+/// The calls of an estimand of a kind with no section of its own: one per
+/// outcome, one per call of the estimand it reads (`of`), or one. Each takes
+/// the section's parameters, and of `[inference]` the replicates, seed and
+/// level when the kind takes them and the section does not give them, the
+/// estimand's `by` when the kind takes it, and a slice named by the estimand
+/// and the outcome or the slice it reads.
+fn generic(
+    spec: &Spec,
+    name: &str,
+    e: &Generic,
+    calls: &mut Vec<Call>,
+    depth: usize,
+) -> Result<()> {
+    let path = format!("estimands.{name}");
+    let description = crate::describe(&e.kind)?;
+    let takes = |key: &str| description.params.iter().any(|param| param.name == key);
+    let columns: Vec<String> = description.inputs.first().map_or_else(Vec::new, |input| {
+        input
+            .columns
+            .iter()
+            .filter(|column| column.presence == Presence::Required)
+            .map(|column| column.name.to_owned())
+            .collect()
+    });
+    let params = |slice: String| -> Result<toml::Table> {
+        let mut params = e.params.clone();
+        for (key, value) in inference(spec, e.replicates) {
+            if takes(&key) && !params.contains_key(&key) {
+                params.insert(key, value);
+            }
+        }
+        if takes("by") && !e.by.is_empty() {
+            params.insert("by".into(), values(&e.by));
+        }
+        if takes("slice") && !params.contains_key("slice") {
+            params.insert("slice".into(), toml::Value::String(slice));
+        }
+        crate::check_params(&e.kind, &params.to_string())
+            .map_err(|error| crate::Error::spec(&path, error.message))?;
+        Ok(params)
+    };
+    let call = |outcome: Option<String>, params: toml::Table| Call {
+        estimand: name.to_owned(),
+        kind: e.kind.clone(),
+        label: outcome.clone(),
+        outcome,
+        reporting_age: None,
+        axis: None,
+        columns: columns.clone(),
+        params: Some(params),
+        runs: true,
+        note: Some(description.summary.to_owned()),
+        reads: None,
+    };
+    if let Some(of) = &e.of {
+        if depth >= DEEPEST {
+            return Err(crate::Error::spec(
+                &crate::spec::at(&path, "of"),
+                "the estimands read each other's results in a cycle",
+            ));
+        }
+        let mut read = Vec::new();
+        plan_one(spec, of, &mut read, depth + 1)?;
+        for earlier in read.into_iter().filter(|c| c.runs) {
+            let Some(slice) = earlier
+                .params
+                .as_ref()
+                .and_then(|p| p.get("slice"))
+                .and_then(toml::Value::as_str)
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            let mut planned = call(earlier.outcome, params(format!("{name}|{slice}"))?);
+            planned.label = earlier.label;
+            planned.reporting_age = earlier.reporting_age;
+            planned.axis = earlier.axis;
+            planned.note = Some(format!(
+                "the frame is the result of the call of estimand {of} with slice {slice}"
+            ));
+            planned.reads = Some(slice);
+            calls.push(planned);
+        }
+    } else if e.outcomes.is_empty() {
+        calls.push(call(None, params(name.to_owned())?));
+    } else {
+        for outcome in &e.outcomes {
+            calls.push(call(
+                Some(outcome.clone()),
+                params(format!("{name}|{outcome}"))?,
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn not_run(estimand: &str, kind: String, note: String) -> Call {

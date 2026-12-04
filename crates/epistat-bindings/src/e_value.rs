@@ -51,13 +51,15 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Float64Array, RecordBatch, UInt32Array};
 use epistat_core::{Estimate, Scale};
 use epistat_epi::evalue::{EffectMeasure, evalues};
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The ages whose rows are kept; every row when empty.
@@ -208,4 +210,47 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         return Err(Error::input("the frame has no column to read"));
     }
     Ok(RecordBatch::try_from_iter(columns).expect("columns of one length"))
+}
+
+/// The estimator `e_value`.
+pub struct EValue;
+
+impl Estimator for EValue {
+    const KIND: &'static str = "e_value";
+    const SUMMARY: &'static str = "E-values of risk ratios and of the limits of their intervals.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per risk ratio, as a risk_ratio call returns them",
+        columns: &[
+            Column::required("ratio", Type::Double),
+            Column::required("ratio_lower", Type::Double),
+            Column::required("ratio_upper", Type::Double),
+            Column::optional("exposed", Type::Double),
+            Column::optional("comparator", Type::Double),
+            Column::optional("age", Type::Double),
+            Column::optional("axis", Type::Any),
+            Column::optional("level", Type::Any),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::optional("axis", Type::Any),
+        Column::optional("level", Type::Any),
+        Column::optional("age", Type::Double),
+        Column::required("ratio", Type::Double),
+        Column::required("ratio_lower", Type::Double),
+        Column::required("ratio_upper", Type::Double),
+        Column::required("e_value", Type::Double),
+        Column::required("e_value_limit", Type::Double),
+        Column::optional("complement_ratio", Type::Double),
+        Column::optional("e_value_complement", Type::Double),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
+    }
 }

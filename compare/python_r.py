@@ -39,6 +39,23 @@ sys.path.insert(0, str(Path(__file__).parent))
 import data  # noqa: E402
 
 
+def run_kind(kind: str, frame, **params):
+    """Run the estimator ``kind`` with the parameters given, leaving out those given as None.
+
+    ``pools`` and ``contrasts`` may be given as mappings, from a pool's name to its
+    levels and from a contrast's name to its two pools.
+    """
+    params = {key: value for key, value in params.items() if value is not None}
+    if isinstance(params.get("pools"), dict):
+        params["pools"] = [{"name": name, "levels": list(levels)} for name, levels in params["pools"].items()]
+    if isinstance(params.get("contrasts"), dict):
+        params["contrasts"] = [
+            {"name": name, "first": first, "second": second}
+            for name, (first, second) in params["contrasts"].items()
+        ]
+    return epistat.estimate(kind, frame, params)
+
+
 def bits(value: float | None) -> bytes | None:
     return None if value is None else struct.pack("<d", value)
 
@@ -73,7 +90,7 @@ def main(out: Path) -> int:
         p = data.read(out / f"{name}.params.arrows").to_pylist()[0]
         for draw, extra in data.DRAWS.items():
             start = time.perf_counter()
-            result = epistat.risk_difference(
+            result = run_kind("risk_difference",
                 frame,
                 ages=p["ages"],
                 replicates=p["replicates"],
@@ -87,7 +104,7 @@ def main(out: Path) -> int:
             print(f"{name} {draw}: Python {time.perf_counter() - start:.2f} s")
             data.write(pa.table(result), out / f"{name}.{draw}.python.arrows")
         start = time.perf_counter()
-        result = epistat.weights_recomputed(
+        result = run_kind("weights_recomputed",
             frame,
             ages=p["ages"],
             stratum=data.STRATUM,
@@ -101,7 +118,7 @@ def main(out: Path) -> int:
         print(f"{name} weights: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.weights.python.arrows")
         start = time.perf_counter()
-        result = epistat.rank_sets(
+        result = run_kind("rank_sets",
             frame,
             ages=p["ages"],
             axis="diagnosis_group",
@@ -115,7 +132,7 @@ def main(out: Path) -> int:
         print(f"{name} ranks: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.ranks.python.arrows")
         start = time.perf_counter()
-        result = epistat.prevalence_rank_sets(
+        result = run_kind("prevalence_rank_sets",
             frame.append_column("state", pc.less_equal(frame["time"], 7.0)),
             value="state",
             axis="diagnosis_group",
@@ -128,7 +145,7 @@ def main(out: Path) -> int:
         print(f"{name} prevalence: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.prevalence.python.arrows")
         start = time.perf_counter()
-        result = epistat.risk_ratio(
+        result = run_kind("risk_ratio",
             frame,
             ages=p["ages"],
             replicates=p["replicates"],
@@ -141,9 +158,9 @@ def main(out: Path) -> int:
         )
         print(f"{name} ratio: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.ratio.python.arrows")
-        data.write(pa.table(epistat.e_value(result)), out / f"{name}.evalue.python.arrows")
+        data.write(pa.table(run_kind("e_value", result)), out / f"{name}.evalue.python.arrows")
         start = time.perf_counter()
-        result = epistat.heterogeneity(
+        result = run_kind("heterogeneity",
             frame,
             ages=p["ages"],
             replicates=p["replicates"],
@@ -155,7 +172,7 @@ def main(out: Path) -> int:
         )
         print(f"{name} heterogeneity: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.heterogeneity.python.arrows")
-        result = epistat.equity(frame, ages=p["ages"], **data.EQUITY_PARAMS)
+        result = run_kind("equity", frame, ages=p["ages"], **data.EQUITY_PARAMS)
         data.write(pa.table(result), out / f"{name}.equity.python.arrows")
     for name, (_, ages) in data.STAY_DATASETS.items():
         frame = data.read(out / f"{name}.arrows")
@@ -164,7 +181,7 @@ def main(out: Path) -> int:
                                   {**data.STAY_PARAMS, "ages": ages, "gaps": data.STAY_GAPS[name]})
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
         data.write(pa.table(result), out / f"{name}.python.arrows")
-        result = epistat.markov_test(frame, **data.MARKOV_PARAMS)
+        result = run_kind("markov_test", frame, **data.MARKOV_PARAMS)
         data.write(pa.table(result), out / f"{name}.markov.python.arrows")
         p = data.STAY_PARAMS
         data.write(
@@ -186,40 +203,40 @@ def main(out: Path) -> int:
         frame = data.read(out / f"{name}.arrows")
         p = data.VALIDATION_PARAMS
         start = time.perf_counter()
-        result = epistat.concordance(
+        result = run_kind("concordance",
             frame, **p, by="group", slice="compare:concordance", min_sensitivity=0.9, min_kappa=0.8
         )
         data.write(pa.table(result), out / f"{name}.agreement.python.arrows")
-        result = epistat.outcome_gap(frame, **p, slice="compare:gap")
+        result = run_kind("outcome_gap", frame, **p, slice="compare:gap")
         data.write(pa.table(result), out / f"{name}.gap.python.arrows")
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
     for name in data.INCOME_DATASETS:
         frame = data.read(out / f"{name}.arrows")
         start = time.perf_counter()
-        result = epistat.mean_difference(frame, **data.INCOME_PARAMS, slice="compare:income")
+        result = run_kind("mean_difference", frame, **data.INCOME_PARAMS, slice="compare:income")
         data.write(pa.table(result), out / f"{name}.means.python.arrows")
-        result = epistat.mean_difference(frame, **data.CELL_PARAMS, slice="compare:cells")
+        result = run_kind("mean_difference", frame, **data.CELL_PARAMS, slice="compare:cells")
         data.write(pa.table(result), out / f"{name}.cells.python.arrows")
         labelled = frame.set_column(
             frame.schema.get_field_index("family"), "family",
             pa.array([f"household-{f}" for f in frame.column("family").to_pylist()], pa.string()),
         )
-        result = epistat.mean_difference(labelled, **data.MARGIN_PARAMS, slice="compare:margins")
+        result = run_kind("mean_difference", labelled, **data.MARGIN_PARAMS, slice="compare:margins")
         data.write(pa.table(result), out / f"{name}.margins.python.arrows")
-        result = epistat.kitagawa(frame, **data.KITAGAWA_PARAMS)
+        result = run_kind("kitagawa", frame, **data.KITAGAWA_PARAMS)
         data.write(pa.table(result), out / f"{name}.kitagawa.python.arrows")
-        result = epistat.within_family(frame, **data.WITHIN_PARAMS)
+        result = run_kind("within_family", frame, **data.WITHIN_PARAMS)
         data.write(pa.table(result), out / f"{name}.within.python.arrows")
-        result = epistat.negative_control(frame, **data.NEGATIVE_PARAMS)
+        result = run_kind("negative_control", frame, **data.NEGATIVE_PARAMS)
         data.write(pa.table(result), out / f"{name}.negative.python.arrows")
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
     for name in data.SEQUENCE_DATASETS:
         frame = data.read(out / f"{name}.arrows")
         start = time.perf_counter()
-        result = epistat.sequence_typology(frame, **data.TYPOLOGY_PARAMS)
+        result = run_kind("sequence_typology", frame, **data.TYPOLOGY_PARAMS)
         data.write(pa.table(result), out / f"{name}.typology.python.arrows")
         reference = data.read(out / f"{name}.reference.arrows")
-        result = epistat.sequence_typology(reference, **data.TYPOLOGY_CHECKS)
+        result = run_kind("sequence_typology", reference, **data.TYPOLOGY_CHECKS)
         data.write(pa.table(result), out / f"{name}.checks.python.arrows")
         print(f"{name}: Python {time.perf_counter() - start:.2f} s")
     subprocess.run(

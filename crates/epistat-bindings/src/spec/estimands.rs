@@ -29,6 +29,32 @@ pub enum Estimand {
     WeightsRecomputed(WeightsRecomputed),
     Heterogeneity(Heterogeneity),
     Equity(Equity),
+    /// An estimand of any other kind the registry runs, see [`Generic`].
+    #[serde(untagged)]
+    Generic(Generic),
+}
+
+/// An estimand of a kind that has no section of its own here: the keys
+/// every such section has, and the parameters of the kind's call, which the
+/// plan checks against the kind's parameters.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Generic {
+    /// The kind, one of [`crate::KINDS`].
+    pub kind: String,
+    /// The outcomes, each a call of its own; none for one call.
+    #[serde(default)]
+    pub outcomes: Vec<String>,
+    /// The estimand whose calls' results are this one's frames, one call per
+    /// call of that estimand.
+    pub of: Option<String>,
+    /// The subgroup axes, passed to a call that takes `by`.
+    #[serde(default)]
+    pub by: Vec<String>,
+    /// Replicates, when the estimand does not use `[inference] replicates`.
+    pub replicates: Option<u32>,
+    /// The call's own parameters.
+    #[serde(flatten)]
+    pub params: toml::Table,
 }
 
 /// The risk difference in cumulative incidence, on each scale asked for.
@@ -505,7 +531,8 @@ impl Estimand {
             | Self::EValue(_)
             | Self::Concordance(_)
             | Self::NegativeControl(_)
-            | Self::SchoolAbsence(_) => None,
+            | Self::SchoolAbsence(_)
+            | Self::Generic(_) => None,
         }
     }
 
@@ -554,6 +581,13 @@ pub(super) fn read(mut table: toml::Table, path: &str) -> Result<Estimand> {
         "weights_recomputed" => Estimand::WeightsRecomputed(typed(value, path)?),
         "heterogeneity" => Estimand::Heterogeneity(typed(value, path)?),
         "equity" => Estimand::Equity(typed(value, path)?),
+        known if crate::KINDS.contains(&known) => {
+            let toml::Value::Table(mut table) = value else {
+                unreachable!("an estimand is read from a table")
+            };
+            table.insert("kind".into(), toml::Value::String(kind.clone()));
+            Estimand::Generic(typed(toml::Value::Table(table), path)?)
+        }
         "event_study_did" | "cost_model" => {
             return Err(Error::unsupported(format!(
                 "{}: kind {kind} is named by specification v0, but its parameters are not \
@@ -677,10 +711,43 @@ pub(super) fn check(
                 check_increasing(&at(&path, "band_cuts_percent"), &e.band_cuts_percent)?;
                 check_increasing(&at(&path, "mark_cuts"), &e.mark_cuts)?;
             }
+            Estimand::Generic(e) => check_generic(&path, e, estimands, outcomes)?,
             _ => {}
         }
     }
     Ok(())
+}
+
+fn check_generic(
+    path: &str,
+    e: &Generic,
+    estimands: &BTreeMap<String, Estimand>,
+    outcomes: &BTreeMap<String, Outcome>,
+) -> Result<()> {
+    for (i, name) in e.outcomes.iter().enumerate() {
+        if !outcomes.contains_key(name) {
+            return Err(Error::spec(
+                &format!("{}[{i}]", at(path, "outcomes")),
+                format!("there is no outcome \"{name}\""),
+            ));
+        }
+    }
+    if let Some(of) = &e.of {
+        if !estimands.contains_key(of) {
+            return Err(Error::spec(
+                &at(path, "of"),
+                format!("there is no estimand \"{of}\""),
+            ));
+        }
+        if !e.outcomes.is_empty() {
+            return Err(Error::spec(
+                path,
+                "an estimand names either its outcomes or the estimand whose results it reads \
+                 (of), and not both",
+            ));
+        }
+    }
+    check_distinct(&at(path, "by"), &e.by)
 }
 
 fn check_mean_difference(path: &str, e: &MeanDifference, time: &Time) -> Result<()> {

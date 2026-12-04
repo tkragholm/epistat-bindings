@@ -13,6 +13,23 @@ import epistat
 pl = pytest.importorskip("polars")
 pa = pytest.importorskip("pyarrow")
 
+
+def call(kind: str, frame, **params):
+    """Run the estimator ``kind`` with the parameters given, leaving out those given as None.
+
+    ``pools`` and ``contrasts`` may be given as mappings, from a pool's name to its
+    levels and from a contrast's name to its two pools.
+    """
+    params = {key: value for key, value in params.items() if value is not None}
+    if isinstance(params.get("pools"), dict):
+        params["pools"] = [{"name": name, "levels": list(levels)} for name, levels in params["pools"].items()]
+    if isinstance(params.get("contrasts"), dict):
+        params["contrasts"] = [
+            {"name": name, "first": first, "second": second}
+            for name, (first, second) in params["contrasts"].items()
+        ]
+    return epistat.estimate(kind, frame, params)
+
 EXAMPLE = Path(__file__).parents[2] / "crates/epistat-bindings/tests/data/example.toml"
 ARGS = {"ages": [2, 4, 10], "replicates": 50, "seed": 1, "by": ["sex"], "draws": True}
 
@@ -45,7 +62,7 @@ def test_the_package_imports_no_frame_library():
 
 
 def test_frames_from_each_library_give_the_same_result():
-    reference = pa.table(epistat.risk_difference(frame(), **ARGS))
+    reference = pa.table(call("risk_difference", frame(), **ARGS))
     others = {
         "polars": pl.from_arrow(frame()),
         "pyarrow batch": frame().to_batches()[0],
@@ -57,11 +74,11 @@ def test_frames_from_each_library_give_the_same_result():
     cohort = frame()  # noqa: F841, read by name in the query
     others["duckdb"] = duckdb.sql("select * from cohort")
     for name, other in others.items():
-        assert pa.table(epistat.risk_difference(other, **ARGS)).equals(reference), name
+        assert pa.table(call("risk_difference", other, **ARGS)).equals(reference), name
 
 
 def test_the_result_is_an_arrow_frame_any_library_takes():
-    result = epistat.risk_difference(frame(), ages=[2, 4, 10], replicates=50, seed=1, by=["sex"])
+    result = call("risk_difference", frame(), ages=[2, 4, 10], replicates=50, seed=1, by=["sex"])
     assert isinstance(result, epistat.ArrowFrame)
     assert len(result) == 9
     assert result.column_names == ["axis", "level", "age", "estimate", "lower", "upper", "horizon"]
@@ -75,27 +92,27 @@ def test_the_result_is_an_arrow_frame_any_library_takes():
 
 
 def test_undefined_values_are_null():
-    result = pl.DataFrame(epistat.risk_difference(frame(), ages=[10], replicates=50, seed=1, by=["sex"]))
+    result = pl.DataFrame(call("risk_difference", frame(), ages=[10], replicates=50, seed=1, by=["sex"]))
     male = result.filter(pl.col("level") == "m").row(0, named=True)
     assert male["horizon"] == 5.0
     assert male["estimate"] is None and male["lower"] is None and male["upper"] is None
 
 
 def test_draws_come_as_a_list_column():
-    result = pa.table(epistat.risk_difference(frame(), ages=[2, 4], replicates=7, seed=3, draws=True))
+    result = pa.table(call("risk_difference", frame(), ages=[2, 4], replicates=7, seed=3, draws=True))
     assert result.schema.field("draws").type == pa.list_(pa.float64())
     assert [len(d) for d in result.column("draws").to_pylist()] == [7, 7]
 
 
 def test_a_seed_beyond_a_toml_integer_goes_as_digits():
-    result = pa.table(epistat.risk_difference(frame(), ages=[2], replicates=3, seed=2**64 - 1, draws=True))
+    result = pa.table(call("risk_difference", frame(), ages=[2], replicates=3, seed=2**64 - 1, draws=True))
     assert len(result.column("draws").to_pylist()[0]) == 3
 
 
 def test_refusals_raise_the_package_errors():
     times = pa.array([1.0, 2.0, None, 4.0, 5.0, 6.0, 2.5, 3.5])
     with pytest.raises(epistat.InputError, match="column time has a null in row 2"):
-        epistat.risk_difference(frame().set_column(0, "time", times), ages=[2], replicates=0, seed=1)
+        call("risk_difference", frame().set_column(0, "time", times), ages=[2], replicates=0, seed=1)
     with pytest.raises(epistat.InputError, match="unknown field `cells`"):
         epistat.estimate(
             "risk_difference",
@@ -105,7 +122,7 @@ def test_refusals_raise_the_package_errors():
     with pytest.raises(epistat.UnsupportedError):
         epistat.estimate("cox", frame(), {})
     with pytest.raises(TypeError, match="Arrow PyCapsule interface"):
-        epistat.risk_difference({"time": [1.0]}, ages=[1], replicates=0, seed=1)
+        call("risk_difference", {"time": [1.0]}, ages=[1], replicates=0, seed=1)
 
 
 def test_the_specification_reads_with_its_arms():
@@ -122,16 +139,16 @@ def test_the_specification_reads_with_its_arms():
 
 
 def test_a_per_cell_draw_and_a_slice_move_the_draws_only():
-    shared = pl.DataFrame(epistat.risk_difference(frame(), **ARGS))
-    per_cell = pl.DataFrame(epistat.risk_difference(frame(), **ARGS, draw="per_cell"))
+    shared = pl.DataFrame(call("risk_difference", frame(), **ARGS))
+    per_cell = pl.DataFrame(call("risk_difference", frame(), **ARGS, draw="per_cell"))
     sliced = pl.DataFrame(
-        epistat.risk_difference(frame(), **ARGS, draw="per_cell", slice="study:{axis}:outcome")
+        call("risk_difference", frame(), **ARGS, draw="per_cell", slice="study:{axis}:outcome")
     )
     assert shared["estimate"].to_list() == per_cell["estimate"].to_list()
     assert shared["draws"].to_list() != per_cell["draws"].to_list()
     assert per_cell["draws"].to_list() != sliced["draws"].to_list()
     levels = pl.DataFrame(
-        epistat.risk_difference(
+        call("risk_difference",
             frame(), **ARGS, draw="per_cell", slice="study:{axis}:outcome", overall=False
         )
     )
@@ -181,7 +198,7 @@ def stays() -> pa.Table:
 
 def test_the_state_occupation_reads_each_arm_at_each_age():
     result = pl.DataFrame(
-        epistat.state_occupation(
+        call("state_occupation",
             stays(), ages=[1, 2, 9], states=["a", "b", "dead"], replicates=20, seed=1,
             time_in_state=True, origin=0,
         )
@@ -192,7 +209,7 @@ def test_the_state_occupation_reads_each_arm_at_each_age():
     assert exposed["estimate"].to_list() == [0.5, 0.5, 0.0]
     assert occupation.filter(pl.col("age") == 9.0)["estimate"].null_count() == 6
     with pytest.raises(epistat.InputError, match="origin"):
-        epistat.state_occupation(stays(), ages=[1], states=["a", "b"], replicates=0, seed=1,
+        call("state_occupation", stays(), ages=[1], states=["a", "b"], replicates=0, seed=1,
                                  time_in_state=True)
 
 
@@ -205,8 +222,8 @@ def test_a_return_in_another_state_is_a_delayed_entry_on_request():
     gap = pa.table(gap)
     args = {"ages": [1, 3.5], "states": ["a", "b", "dead"], "replicates": 20, "seed": 1}
     with pytest.raises(epistat.InputError):
-        epistat.state_occupation(gap, **args)
-    result = pl.DataFrame(epistat.state_occupation(gap, gaps="delayed_entry", **args))
+        call("state_occupation", gap, **args)
+    result = pl.DataFrame(call("state_occupation", gap, gaps="delayed_entry", **args))
     assert result.height == 2 * 2 * 3
     assert result["estimate"].null_count() == 0
 
@@ -223,14 +240,14 @@ def test_the_weights_recomputed_read_both_intervals_from_one_draw():
         }
     )
     result = pl.DataFrame(
-        epistat.weights_recomputed(frame, ages=[2, 4], stratum=["sex"], replicates=50, seed=1, draws=True)
+        call("weights_recomputed", frame, ages=[2, 4], stratum=["sex"], replicates=50, seed=1, draws=True)
     )
     assert result["replicates"].to_list() == [50, 50]
     assert result["fixed_draws"].list.len().to_list() == [50, 50]
-    difference = pl.DataFrame(epistat.risk_difference(frame, ages=[2, 4], replicates=0, seed=1))
+    difference = pl.DataFrame(call("risk_difference", frame, ages=[2, 4], replicates=0, seed=1))
     assert result["estimate"].to_list() == difference["estimate"].to_list()
     with pytest.raises(epistat.InputError, match="stratum"):
-        epistat.weights_recomputed(frame, ages=[2], stratum=[], replicates=5, seed=1)
+        call("weights_recomputed", frame, ages=[2], stratum=[], replicates=5, seed=1)
 
 
 def test_a_standardised_level_takes_the_comparators_of_its_strata():
@@ -245,11 +262,11 @@ def test_a_standardised_level_takes_the_comparators_of_its_strata():
         }
     )
     result = pl.DataFrame(
-        epistat.risk_difference(
+        call("risk_difference",
             frame, ages=[3], replicates=0, seed=1, by=["group"], overall=False, stratum=["key"]
         )
     )
-    alone = pl.DataFrame(epistat.risk_difference(frame.take([0, 2]), ages=[3], replicates=0, seed=1))
+    alone = pl.DataFrame(call("risk_difference", frame.take([0, 2]), ages=[3], replicates=0, seed=1))
     assert result["level"].to_list() == ["x", "y"]
     assert result["estimate"][0] == alone["estimate"][0]
 
@@ -265,15 +282,15 @@ def test_the_rank_sets_rank_each_level_at_each_age():
             "group": [["a", "b", "c"][(i // 3) % 3] for i in range(n)],
         }
     )
-    result = pl.DataFrame(epistat.rank_sets(frame, ages=[3, 6], axis="group", replicates=60, seed=11))
+    result = pl.DataFrame(call("rank_sets", frame, ages=[3, 6], axis="group", replicates=60, seed=11))
     assert result.height == 6
     assert sorted(result.filter(pl.col("age") == 3.0)["rank"].to_list()) == [1, 2, 3]
     assert (result["rank_low"] <= result["rank"]).all() and (result["rank"] <= result["rank_high"]).all()
 
 
 def test_the_ratio_scale_holds_both_arms_and_their_ratio():
-    result = pl.DataFrame(epistat.risk_ratio(frame(), ages=[2, 4], replicates=40, seed=3, draws=True))
-    difference = pl.DataFrame(epistat.risk_difference(frame(), ages=[2, 4], replicates=40, seed=3))
+    result = pl.DataFrame(call("risk_ratio", frame(), ages=[2, 4], replicates=40, seed=3, draws=True))
+    difference = pl.DataFrame(call("risk_difference", frame(), ages=[2, 4], replicates=40, seed=3))
     assert result.columns[:4] == ["axis", "level", "age", "exposed"]
     for row, other in zip(result.iter_rows(named=True), difference.iter_rows(named=True), strict=True):
         assert row["exposed"] - row["comparator"] == other["estimate"]
@@ -299,7 +316,7 @@ def validation() -> pa.Table:
 
 def test_the_concordance_has_a_row_per_slice_and_classification():
     result = pl.DataFrame(
-        epistat.concordance(validation(), classifications=["short"], replicates=30, seed=1, by="group")
+        call("concordance", validation(), classifications=["short"], replicates=30, seed=1, by="group")
     )
     assert result["level"].to_list() == ["overall", "a", "b"]
     overall = result.row(0, named=True)
@@ -312,11 +329,11 @@ def test_the_concordance_has_a_row_per_slice_and_classification():
 def test_a_classification_is_adequate_at_its_thresholds():
     frame = validation()
     met = pl.DataFrame(
-        epistat.concordance(frame, classifications=["short"], replicates=30, seed=1, min_sensitivity=0.5)
+        call("concordance", frame, classifications=["short"], replicates=30, seed=1, min_sensitivity=0.5)
     )
     assert met["adequate"].to_list() == [True]
     grouped = pl.DataFrame(
-        epistat.concordance(
+        call("concordance",
             frame,
             classifications=["short"],
             replicates=30,
@@ -331,7 +348,7 @@ def test_a_classification_is_adequate_at_its_thresholds():
 
 
 def test_the_outcome_gap_leaves_out_unobserved_outcomes():
-    result = pl.DataFrame(epistat.outcome_gap(validation(), classifications=["short"], replicates=30, seed=1))
+    result = pl.DataFrame(call("outcome_gap", validation(), classifications=["short"], replicates=30, seed=1))
     row = result.row(0, named=True)
     cases = [i for i in range(30) if i % 3 != 2 and i % 5 != 2]
     assert row["n_missed"] + row["n_found"] == len(cases)
@@ -353,7 +370,7 @@ def panel() -> pa.Table:
 
 def test_the_mean_difference_sums_over_the_ages():
     result = pl.DataFrame(
-        epistat.mean_difference(
+        call("mean_difference",
             panel(), values=["pay"], ages=[20, 21], replicates=30, seed=1, quantiles=[0.5], cumulative=True
         )
     )
@@ -370,7 +387,7 @@ def test_the_margins_split_the_mean_difference():
         pl.when(pl.col("pay") > 0).then(pl.col("pay")).alias("pay_positive"),
     )
     result = pl.DataFrame(
-        epistat.mean_difference(
+        call("mean_difference",
             base, values=["pay_zero", "pay", "pay_positive"], ages=[20, 21], replicates=30, seed=1,
             margins="pay",
         )
@@ -387,10 +404,10 @@ def test_cluster_labels_are_numbered_in_order_of_first_appearance():
     codes = pl.DataFrame(panel())
     text = codes.with_columns(pl.Series("family", labels))
     categorical = codes.with_columns(pl.Series("family", labels, dtype=pl.Categorical))
-    expected = pl.DataFrame(epistat.mean_difference(codes, values=["pay"], ages=[20], replicates=30, seed=1,
+    expected = pl.DataFrame(call("mean_difference", codes, values=["pay"], ages=[20], replicates=30, seed=1,
                                                     draws=True))
     for frame in (text, categorical):
-        got = pl.DataFrame(epistat.mean_difference(frame, values=["pay"], ages=[20], replicates=30, seed=1,
+        got = pl.DataFrame(call("mean_difference", frame, values=["pay"], ages=[20], replicates=30, seed=1,
                                                    draws=True))
         assert got.equals(expected)
 
@@ -407,7 +424,7 @@ def test_prevalence_rank_sets_count_the_observed_values():
         }
     )
     result = pl.DataFrame(
-        epistat.prevalence_rank_sets(people, value="state", axis="group", replicates=40, seed=1)
+        call("prevalence_rank_sets", people, value="state", axis="group", replicates=40, seed=1)
     )
     assert result["level"].to_list() == ["a", "b", "c"]
     observed = [i for i in range(n) if i % 3 == 0 and i % 11 != 5 and (i // 5) % 3 == 0]
@@ -418,7 +435,7 @@ def test_prevalence_rank_sets_count_the_observed_values():
 def test_the_mean_difference_has_a_cell_per_level():
     halves = panel().append_column("half", pa.array(["a" if (i % 12) < 6 else "b" for i in range(24)]))
     result = pl.DataFrame(
-        epistat.mean_difference(halves, values=["pay"], replicates=30, seed=1, by=["half"], overall=False)
+        call("mean_difference", halves, values=["pay"], replicates=30, seed=1, by=["half"], overall=False)
     )
     assert result["level"].to_list() == ["a", "b"]
     assert result["age"].null_count() == 2
@@ -439,18 +456,18 @@ def cohort() -> pa.Table:
 
 def test_the_heterogeneity_compares_the_levels_effects():
     args = {"ages": [4, 5], "replicates": 40, "seed": 5, "slice": "h"}
-    result = pl.DataFrame(epistat.heterogeneity(cohort(), axis="group", low="a", high="b", **args))
-    levels = pl.DataFrame(epistat.risk_ratio(cohort(), by=["group"], overall=False, **args))
+    result = pl.DataFrame(call("heterogeneity", cohort(), axis="group", low="a", high="b", **args))
+    levels = pl.DataFrame(call("risk_ratio", cohort(), by=["group"], overall=False, **args))
     gap = (levels["exposed"] - levels["comparator"]).to_list()
     assert result["difference"].to_list() == [gap[0] - gap[2], gap[1] - gap[3]]
     assert result["low_ratio"].to_list() == levels["ratio"].to_list()[:2]
-    only = epistat.heterogeneity(cohort(), axis="group", low="a", high="b", scales=["ratio"], **args)
+    only = call("heterogeneity", cohort(), axis="group", low="a", high="b", scales=["ratio"], **args)
     assert "difference" not in only.column_names
 
 
 def test_the_e_values_read_a_risk_ratio_result():
-    ratios = epistat.risk_ratio(cohort(), ages=[4, 5], replicates=40, seed=5)
-    result = pl.DataFrame(epistat.e_value(ratios, ages=[5]))
+    ratios = call("risk_ratio", cohort(), ages=[4, 5], replicates=40, seed=5)
+    result = pl.DataFrame(call("e_value", ratios, ages=[5]))
     assert result["age"].to_list() == [5.0]
     ratio = result["ratio"][0]
     rr = 1 / ratio if ratio < 1 else ratio
@@ -474,7 +491,7 @@ def markov_stays() -> pa.Table:
 
 def test_the_markov_test_has_a_row_per_landmark_and_qualifying_state():
     result = pl.DataFrame(
-        epistat.markov_test(
+        call("markov_test",
             markov_stays(), states=["a", "b"], transitions=[("a", "b"), ("b", "a")],
             landmarks=[0.5, 1.5], replicates=20, seed=1, slice="m",
         )
@@ -485,7 +502,7 @@ def test_the_markov_test_has_a_row_per_landmark_and_qualifying_state():
     # Only the exposed move from b to a.
     assert result.filter(pl.col("from") == "b")["arm"].unique().to_list() == ["exposed"]
     with pytest.raises(epistat.InputError, match="to itself"):
-        epistat.markov_test(markov_stays(), states=["a", "b"], transitions=[("a", "a")],
+        call("markov_test", markov_stays(), states=["a", "b"], transitions=[("a", "a")],
                             landmarks=[1.0], replicates=0, seed=1)
 
 
@@ -498,13 +515,13 @@ def test_the_kitagawa_parts_add_to_the_gap():
             "family": pa.array([0, 0, 1, 2, 3, 4, 4, 5, 6], pa.int32()),
         }
     )
-    result = pl.DataFrame(epistat.kitagawa(people, value="value", by="school", replicates=50, seed=1))
+    result = pl.DataFrame(call("kitagawa", people, value="value", by="school", replicates=50, seed=1))
     assert result["reference"].to_list() == ["comparator", "exposed"]
     parts = result["composition"] + result["rate"] + result["unmatched"]
     assert all(abs(a - b) < 1e-12 for a, b in zip(parts, result["gap"], strict=True))
     assert result["unmatched_levels"].to_list() == [1, 1]
     with pytest.raises(epistat.InputError, match="cancellation"):
-        epistat.kitagawa(people, value="value", by="school", replicates=0, seed=1, cancellation=-1)
+        call("kitagawa", people, value="value", by="school", replicates=0, seed=1, cancellation=-1)
 
 
 def equity_people() -> pa.Table:
@@ -523,14 +540,14 @@ def equity_people() -> pa.Table:
 
 def test_the_equity_puts_the_reference_first():
     result = pl.DataFrame(
-        epistat.equity(equity_people(), ages=[4.0], replicates=20, seed=1, axis="region",
+        call("equity", equity_people(), ages=[4.0], replicates=20, seed=1, axis="region",
                        mix="condition", min_level_exposed=5, min_group_exposed=2, reference="west")
     )
     assert result["level"].to_list() == ["west", "east"]
     assert result["status"].to_list() == ["reference", "standardised"]
     assert result["gap"][0] is None
     with pytest.raises(epistat.InputError, match="also the axis"):
-        epistat.equity(equity_people(), ages=[4.0], replicates=0, seed=1, axis="region",
+        call("equity", equity_people(), ages=[4.0], replicates=0, seed=1, axis="region",
                        mix="region", min_level_exposed=5, min_group_exposed=2)
 
 
@@ -544,13 +561,13 @@ def test_the_within_family_model_keeps_families_of_two():
         }
     )
     result = pl.DataFrame(
-        epistat.within_family(siblings, value="value", terms=["exposed", "year"], replicates=20, seed=1)
+        call("within_family", siblings, value="value", terms=["exposed", "year"], replicates=20, seed=1)
     )
     assert result["term"].to_list() == ["exposed", "year"]
     assert result["people"].to_list() == [6, 6]
     assert result["dropped"].to_list() == [1, 1]
     with pytest.raises(epistat.InputError, match="also the value"):
-        epistat.within_family(siblings, value="value", terms=["value"], replicates=0, seed=1)
+        call("within_family", siblings, value="value", terms=["value"], replicates=0, seed=1)
 
 
 def test_the_negative_control_writes_levels_then_pools_then_contrasts():
@@ -564,7 +581,7 @@ def test_the_negative_control_writes_levels_then_pools_then_contrasts():
         }
     )
     result = pl.DataFrame(
-        epistat.negative_control(
+        call("negative_control",
             people, value="value", by="group", stratum=["sex"], shares={"a": 0.5, "b": 0.3, "c": 0.2},
             pools={"ab": ["a", "b"]}, contrasts={"ab_minus_all": ("ab", "standardised")},
             replicates=20, seed=1,
@@ -573,7 +590,7 @@ def test_the_negative_control_writes_levels_then_pools_then_contrasts():
     assert result["kind"].to_list() == ["level"] * 3 + ["pool"] * 2 + ["contrast"]
     assert result["scope"].to_list() == ["a", "b", "c", "standardised", "ab", "ab_minus_all"]
     with pytest.raises(epistat.InputError, match="is not a pool"):
-        epistat.negative_control(people, value="value", by="group", replicates=0, seed=1,
+        call("negative_control", people, value="value", by="group", replicates=0, seed=1,
                                  contrasts={"x": ("ab", "standardised")})
 
 
@@ -587,14 +604,14 @@ def test_the_sequence_typology_writes_types_then_stability():
         }
     )
     result = pl.DataFrame(
-        epistat.sequence_typology(people, k=3, distance="hamming", replicates=20, seed=1,
+        call("sequence_typology", people, k=3, distance="hamming", replicates=20, seed=1,
                                   stability_replicates=5)
     )
     assert result["part"].to_list() == ["type"] * 3 + ["stability"] * 3
     assert result.filter(pl.col("part") == "stability")["k"].to_list() == [2, 3, 4]
     assert result["medoid"].drop_nulls().n_unique() == 3
     with pytest.raises(epistat.InputError, match="parameter distance"):
-        epistat.sequence_typology(people, k=3, distance="lcs", replicates=0, seed=1)
+        call("sequence_typology", people, k=3, distance="lcs", replicates=0, seed=1)
 
 
 def test_the_typology_checks_null_models_refits_and_a_reference():
@@ -607,7 +624,7 @@ def test_the_typology_checks_null_models_refits_and_a_reference():
         }
     )
     result = pl.DataFrame(
-        epistat.sequence_typology(people, k=3, distance="dhd", replicates=0, seed=1,
+        call("sequence_typology", people, k=3, distance="dhd", replicates=0, seed=1,
                                   null_replicates=10, null_types=[3], quality_types=[2, 3],
                                   sensitivity_distance="om", assignments=True)
     )
@@ -627,8 +644,40 @@ def test_the_typology_checks_null_models_refits_and_a_reference():
         "reference", pa.array([None if i % 6 == 0 else t for i, t in enumerate(types)], pa.int64())
     )
     agreement = pl.DataFrame(
-        epistat.sequence_typology(with_reference, k=3, distance="dhd", replicates=0, seed=1)
+        call("sequence_typology", with_reference, k=3, distance="dhd", replicates=0, seed=1)
     ).filter(pl.col("part") == "agreement")
     assert agreement.select("adjusted_rand", "share_agreeing", "people").row(0) == (1.0, 1.0, 50)
     with pytest.raises(epistat.InputError, match="null_types"):
-        epistat.sequence_typology(people, k=3, distance="dhd", replicates=0, seed=1, null_types=[1])
+        call("sequence_typology", people, k=3, distance="dhd", replicates=0, seed=1, null_types=[1])
+
+
+def test_every_kind_is_described():
+    assert "combine" in epistat.kinds()
+    for kind in epistat.kinds():
+        description = epistat.describe(kind)
+        assert description["kind"] == kind
+        assert description["inputs"] and description["params"] and description["result"]
+    with pytest.raises(epistat.UnsupportedError):
+        epistat.describe("no_such_kind")
+
+
+def test_frames_pass_by_name():
+    draws = pa.array([[0.1, 0.2, 0.3, 0.4], [0.0, 0.1, None, 0.1]], pa.list_(pa.float64()))
+    earlier = pa.table({"key": ["a", "b"], "estimate": [0.25, 0.05], "draws": draws})
+    params = {"combinations": [{"key": "a-b", "rule": "difference", "of": ["a", "b"]}]}
+    by_name = pa.table(epistat.estimate("combine", {"estimates": earlier}, params))
+    single = pa.table(epistat.estimate("combine", pl.from_arrow(earlier), params))
+    assert by_name.equals(single)
+    row = by_name.to_pylist()[0]
+    assert row["estimate"] == 0.25 - 0.05
+    assert row["draws"] == [0.1 - 0.0, 0.2 - 0.1, None, 0.4 - 0.1]
+    assert row["replicates"] == 3
+    with pytest.raises(epistat.InputError, match="reads no frame named"):
+        epistat.estimate("combine", {"rows": earlier}, params)
+
+
+def test_parameters_may_come_as_toml_text():
+    text = "ages = [2.0, 4.0, 10.0]\nreplicates = 50\nseed = 1\nby = [\"sex\"]\n"
+    assert pa.table(epistat.estimate("risk_difference", frame(), text)).equals(
+        pa.table(epistat.estimate("risk_difference", frame(), {"ages": [2, 4, 10], "replicates": 50, "seed": 1, "by": ["sex"]}))
+    )

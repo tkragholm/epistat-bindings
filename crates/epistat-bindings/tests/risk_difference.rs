@@ -472,9 +472,9 @@ fn parameters_are_checked() {
     assert!(
         refused(
             &batch,
-            "ages = [1.0]\ncause = 1\nreplicates = 0\nseed = 1\n"
+            "ages = [1.0]\ncause = 1\nreplicates = 0\nlevel = 0.95\n"
         )
-        .contains("missing field `level`")
+        .contains("missing field `seed`")
     );
     assert!(refused(&batch, &format!("{PARAMS}cells = 3\n")).contains("unknown field `cells`"));
     assert!(refused(&batch, &PARAMS.replace("cause = 1", "cause = 0")).contains("0 is censoring"));

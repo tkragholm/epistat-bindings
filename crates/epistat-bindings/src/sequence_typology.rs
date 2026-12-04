@@ -133,15 +133,17 @@ use epistat_sequences::{
 };
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::decimal::FixedPoint;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::interval;
 use crate::seed::slice_seed;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The number of types.
@@ -155,6 +157,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the share bootstrap takes.
     pub slice: Option<String>,
@@ -745,5 +748,68 @@ impl Table {
             ("row", ints(|r| r.row)),
         ];
         RecordBatch::try_from_iter(columns).expect("columns of one length")
+    }
+}
+
+/// The estimator `sequence_typology`.
+pub struct SequenceTypology;
+
+impl Estimator for SequenceTypology {
+    const KIND: &'static str = "sequence_typology";
+    const SUMMARY: &'static str = "A typology of state sequences by k-medoids, the arms' shares of each type with a clustered bootstrap, and the checks of the typology.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("sequence", Type::Text),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::optional("reference", Type::Cluster),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("part", Type::Text),
+        Column::required("type", Type::Integer),
+        Column::required("medoid", Type::Text),
+        Column::required("weight", Type::Double),
+        Column::required("exposed_weight", Type::Double),
+        Column::required("comparator_weight", Type::Double),
+        Column::required("exposed_share", Type::Double),
+        Column::required("comparator_share", Type::Double),
+        Column::required("difference", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("replicates", Type::Integer),
+        Column::required("k", Type::Integer),
+        Column::required("silhouette", Type::Double),
+        Column::required("iterations", Type::Integer),
+        Column::required("converged", Type::Boolean),
+        Column::required("degenerate", Type::Integer),
+        Column::required("mean_adjusted_rand", Type::Double),
+        Column::required("min_adjusted_rand", Type::Double),
+        Column::required("mean_share_agreeing", Type::Double),
+        Column::required("null_model", Type::Text),
+        Column::required("null_mean", Type::Double),
+        Column::required("null_sd", Type::Double),
+        Column::required("null_max", Type::Double),
+        Column::required("p_value", Type::Double),
+        Column::required("exceeds_every_replicate", Type::Boolean),
+        Column::required("smallest_share", Type::Double),
+        Column::required("distance", Type::Text),
+        Column::required("distinct_sequences", Type::Integer),
+        Column::required("adjusted_rand", Type::Double),
+        Column::required("share_agreeing", Type::Double),
+        Column::required("people", Type::Integer),
+        Column::required("row", Type::Integer),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
     }
 }

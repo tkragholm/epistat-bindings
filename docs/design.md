@@ -25,11 +25,39 @@ of plain slices.
 
 ## Coarse calls
 
-A call is named by the estimand `kind` of the specification, takes a whole
-frame and a table of parameters, and returns one frame. `estimate(kind,
-frame, params)` is the one entry point, and a new estimator is a new kind in
-the core, not a new exported function. The typed functions of each package,
-such as `risk_difference`, are a few lines that build the parameters.
+A call is named by the estimand `kind` of the specification, takes whole
+frames by name and a table of parameters, and returns one frame.
+`estimate(kind, frames, params)` is the one entry point. Each package
+exports a fixed set of functions, `read_spec`, `plan`, `estimate`, `kinds`
+and `describe`, and names no estimator.
+
+An estimator is a type implementing the `Estimator` trait of the core: its
+kind, its parameters as a serde type, which is also its section of a
+specification, the named frames it reads with their columns, and the columns
+of its result. The registry in the core's `lib.rs` lists each estimator on
+one line and generates the dispatch, the list of kinds and `describe`, which
+reads the parameters' documentation from their JSON schema. A new estimator
+is therefore its module and one line in the registry, which
+`tools/check-new-kind.sh` checks in CI. A debug build checks each result
+against the columns its estimator declares, so the tests keep the
+declarations true.
+
+A specification section of a kind with no section type of its own is read
+generically: the keys every section has (`outcomes`, `of`, `by`,
+`replicates`) and the kind's parameters, which the plan checks against the
+kind's own type. The plan makes one call per outcome, or one per call of the
+estimand named by `of`, whose result is the frame, and adds the replicates,
+seed and level of `[inference]`, `by` and a slice where the kind takes them.
+The estimators that predate the trait keep their section types and plan
+functions.
+
+A result follows one convention, `long`: identity columns, then
+`estimate`, `lower` and `upper`, the counts, and `draws`, a list of the
+replicates by position, with null rather than NaN for an undefined value.
+`combine` follows it and forms intervals, differences, ratios, shares and
+weighted sums of earlier results' draws with epistat's `Replicated`. The
+estimators that predate the convention keep their own columns, which
+`describe` lists, until each moves.
 
 The parameters cross as TOML text. Python and R each write it from their own
 values, and the core reads it once, with the same checks and messages for
@@ -37,7 +65,10 @@ both. Numbers are written so that they read back as the same double: Python's
 shortest round-trip form and R's 17 significant digits.
 
 Considered and rejected: one exported function per estimator, whose count
-grows with the methods; and parameters converted from R lists and Python
+grows with the methods, and typed functions per estimator in each package,
+which put every estimator's parameters in three places; the trait in
+epistat itself, which would change epistat's public interface while the
+registry settles; and parameters converted from R lists and Python
 dicts by serde adapters in each crate, which would be two conversions that
 can differ, for example on whether an R vector of length one is a value or an
 array.

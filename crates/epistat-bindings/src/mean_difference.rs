@@ -121,15 +121,17 @@ use epistat_rng::replicate_seed;
 use epistat_stats::quantile::{QuantileSearch, WeightedRule, weighted_quantiles};
 use epistat_stats::sum::compensated;
 use epistat_stats::weighted::try_mean;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::{cells, interval};
 use crate::seed::slice_seed;
 
 /// The parameters of the call.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The value columns.
@@ -149,6 +151,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seed the draws take.
     pub slice: Option<String>,
@@ -712,4 +715,52 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         }
     }
     Ok(out.finish())
+}
+
+/// The estimator `mean_difference`.
+pub struct MeanDifference;
+
+impl Estimator for MeanDifference {
+    const KIND: &'static str = "mean_difference";
+    const SUMMARY: &'static str = "Weighted means and quantiles of values in each arm and their differences, overall and per subgroup level, at each age, with a clustered bootstrap.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person, or per person and age with ages",
+        columns: &[
+            Column::required("<values>", Type::Number),
+            Column::optional("age", Type::Number),
+            Column::optional("weight", Type::Double),
+            Column::required("exposed", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::optional("<by>", Type::Level),
+            Column::optional("<stratum>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("axis", Type::Text),
+        Column::required("level", Type::Text),
+        Column::required("value", Type::Text),
+        Column::required("statistic", Type::Text),
+        Column::required("probability", Type::Double),
+        Column::required("age", Type::Double),
+        Column::required("n_exposed", Type::Integer),
+        Column::required("n_comparator", Type::Integer),
+        Column::required("exposed", Type::Double),
+        Column::required("comparator", Type::Double),
+        Column::required("estimate", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("replicates", Type::Integer),
+        Column::required("ages", Type::Integer),
+        Column::optional("draws", Type::Doubles),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
+    }
 }

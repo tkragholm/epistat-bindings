@@ -78,11 +78,11 @@ use serde::{Deserialize, Serialize, Serializer};
 
 pub use estimands::{
     Absorbing, Adequacy, AlsoReport, Concordance, CumulativeIncidenceEstimator,
-    DefinitionComparison, Distance, Equity, Estimand, Heterogeneity, Indicator, Interaction,
-    Kitagawa, Margin, MarkovTest, MeanDifference, NegativeControl, NegativeControlMeasure, Of,
-    RankSets, RiskDifference, STANDARDISED_POOL, Scale, SchoolAbsence, SequenceTypology,
-    Specification, StateOccupation, StateOccupationEstimator, Statistic, WeightsRecomputed,
-    WithinFamily,
+    DefinitionComparison, Distance, Equity, Estimand, Generic, Heterogeneity, Indicator,
+    Interaction, Kitagawa, Margin, MarkovTest, MeanDifference, NegativeControl,
+    NegativeControlMeasure, Of, RankSets, RiskDifference, STANDARDISED_POOL, Scale, SchoolAbsence,
+    SequenceTypology, Specification, StateOccupation, StateOccupationEstimator, Statistic,
+    WeightsRecomputed, WithinFamily,
 };
 pub use outcomes::{
     Allocation, Builder, BuilderOptions, EnrolmentReference, Gaps, IncomeOptions, Outcome,

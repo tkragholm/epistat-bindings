@@ -82,15 +82,17 @@ use epistat_core::{Bootstrap, Level, Seed};
 use epistat_epi::agreement::{Classification, cluster_bootstrap};
 use epistat_inference::bootstrap::cluster_mean_difference;
 use epistat_rng::replicate_seed;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
 use crate::risk_difference::{OVERALL, interval};
 use crate::seed::slice_seed;
 
 /// The parameters of both calls.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     /// The classifications compared with the reference, columns of the frame.
@@ -101,6 +103,7 @@ pub struct Params {
     #[serde(deserialize_with = "crate::risk_difference::seed")]
     pub seed: u64,
     /// The coverage of the intervals, such as 0.95.
+    #[serde(default = "crate::estimator::default_level")]
     pub level: f64,
     /// The slice whose seeds the draws take, see the module documentation.
     pub slice: Option<String>,
@@ -445,4 +448,89 @@ pub fn run_gap(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         columns.push(("draws", Arc::new(draws.finish())));
     }
     Ok(RecordBatch::try_from_iter(columns).expect("columns of one length"))
+}
+
+/// The estimator `concordance`.
+pub struct Concordance;
+
+impl Estimator for Concordance {
+    const KIND: &'static str = "concordance";
+    const SUMMARY: &'static str = "The agreement of classifications with a reference, overall and per group, with a pairs cluster bootstrap of the sensitivity and kappa.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("reference", Type::Boolean),
+            Column::required("<classifications>", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::optional("<by>", Type::Level),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("level", Type::Text),
+        Column::required("classification", Type::Text),
+        Column::required("true_positives", Type::Integer),
+        Column::required("false_negatives", Type::Integer),
+        Column::required("false_positives", Type::Integer),
+        Column::required("true_negatives", Type::Integer),
+        Column::required("sensitivity", Type::Double),
+        Column::required("specificity", Type::Double),
+        Column::required("positive_predictive_value", Type::Double),
+        Column::required("negative_predictive_value", Type::Double),
+        Column::required("kappa", Type::Double),
+        Column::required("sensitivity_lower", Type::Double),
+        Column::required("sensitivity_upper", Type::Double),
+        Column::required("kappa_lower", Type::Double),
+        Column::required("kappa_upper", Type::Double),
+        Column::optional("adequate", Type::Boolean),
+        Column::optional("sensitivity_draws", Type::Doubles),
+        Column::optional("kappa_draws", Type::Doubles),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run(frames.rows()?, params)
+    }
+}
+/// The estimator `outcome_gap`.
+pub struct OutcomeGap;
+
+impl Estimator for OutcomeGap {
+    const KIND: &'static str = "outcome_gap";
+    const SUMMARY: &'static str = "The difference in mean outcome between the reference cases a classification misses and those it finds, with a pairs cluster bootstrap.";
+    const INPUTS: &'static [Input] = &[Input {
+        name: ROWS,
+        row: "one row per person",
+        columns: &[
+            Column::required("reference", Type::Boolean),
+            Column::required("<classifications>", Type::Boolean),
+            Column::required("family", Type::Cluster),
+            Column::required("outcome", Type::Number),
+        ],
+    }];
+    const RESULT: &'static [Column] = &[
+        Column::required("classification", Type::Text),
+        Column::required("n_missed", Type::Integer),
+        Column::required("n_found", Type::Integer),
+        Column::required("missed", Type::Double),
+        Column::required("found", Type::Double),
+        Column::required("estimate", Type::Double),
+        Column::required("lower", Type::Double),
+        Column::required("upper", Type::Double),
+        Column::required("replicates", Type::Integer),
+        Column::optional("draws", Type::Doubles),
+    ];
+    type Params = Params;
+
+    fn params(text: &str) -> Result<Self::Params> {
+        Params::from_toml(text)
+    }
+
+    fn estimate(frames: &Frames<'_>, params: &Self::Params) -> Result<RecordBatch> {
+        run_gap(frames.rows()?, params)
+    }
 }
