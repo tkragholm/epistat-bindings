@@ -29,6 +29,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: astral-sh/setup-uv@v6
       - uses: extractions/setup-just@v3
+      # pyo3's import library for python3.dll is made by llvm-dlltool, which
+      # the runner lacks.
+      - run: brew install llvm && echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
       - run: just wheel
       - uses: actions/upload-artifact@v4
         with:
