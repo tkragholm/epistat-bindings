@@ -12,7 +12,9 @@ concordance(
   level = 0.95,
   by = NULL,
   slice = NULL,
-  draws = FALSE
+  draws = FALSE,
+  min_sensitivity = NULL,
+  min_kappa = NULL
 )
 }
 \arguments{
@@ -33,6 +35,12 @@ take \code{"{slice}:overall"} and a group \code{"{slice}:{level}"}.}
 
 \item{draws}{Also return the defined replicates in \code{sensitivity_draws} and
 \code{kappa_draws}.}
+
+\item{min_sensitivity}{Optional: the least sensitivity of an adequate
+classification, from 0 to 1.}
+
+\item{min_kappa}{Optional: the least kappa of an adequate classification,
+from -1 to 1.}
 }
 \value{
 A data frame with one row per slice and classification: \code{level}
@@ -41,7 +49,10 @@ A data frame with one row per slice and classification: \code{level}
 \code{true_negatives}, \code{sensitivity}, \code{specificity},
 \code{positive_predictive_value}, \code{negative_predictive_value} and \code{kappa},
 each \code{NA} where undefined, and the percentile intervals of the
-sensitivity and kappa in \verb{_lower} and \verb{_upper} columns.
+sensitivity and kappa in \verb{_lower} and \verb{_upper} columns. With
+\code{min_sensitivity} or \code{min_kappa}, \code{adequate} follows: whether the
+sensitivity and kappa are at least those thresholds, \code{FALSE} where a
+measure checked is \code{NA}.
 }
 \description{
 The 2 x 2 table of each classification against the reference, with

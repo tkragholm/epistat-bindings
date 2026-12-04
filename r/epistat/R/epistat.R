@@ -86,13 +86,20 @@ estimate <- function(kind, frame, params) {
 #'   take `"{slice}:overall"` and a group `"{slice}:{level}"`.
 #' @param draws Also return the defined replicates in `sensitivity_draws` and
 #'   `kappa_draws`.
+#' @param min_sensitivity Optional: the least sensitivity of an adequate
+#'   classification, from 0 to 1.
+#' @param min_kappa Optional: the least kappa of an adequate classification,
+#'   from -1 to 1.
 #' @return A data frame with one row per slice and classification: `level`
 #'   (`"overall"` for all rows), `classification`, the cells
 #'   `true_positives`, `false_negatives`, `false_positives` and
 #'   `true_negatives`, `sensitivity`, `specificity`,
 #'   `positive_predictive_value`, `negative_predictive_value` and `kappa`,
 #'   each `NA` where undefined, and the percentile intervals of the
-#'   sensitivity and kappa in `_lower` and `_upper` columns.
+#'   sensitivity and kappa in `_lower` and `_upper` columns. With
+#'   `min_sensitivity` or `min_kappa`, `adequate` follows: whether the
+#'   sensitivity and kappa are at least those thresholds, `FALSE` where a
+#'   measure checked is `NA`.
 #' @examples
 #' people <- data.frame(
 #'   reference = rep(c(TRUE, TRUE, FALSE), 10),
@@ -103,7 +110,8 @@ estimate <- function(kind, frame, params) {
 #' @export
 concordance <- function(frame, classifications, replicates, seed,
                         level = 0.95, by = NULL, slice = NULL,
-                        draws = FALSE) {
+                        draws = FALSE, min_sensitivity = NULL,
+                        min_kappa = NULL) {
   params <- list(
     classifications = as.list(as.character(classifications)),
     replicates = replicates,
@@ -113,6 +121,8 @@ concordance <- function(frame, classifications, replicates, seed,
   )
   if (!is.null(by)) params$by <- by
   if (!is.null(slice)) params$slice <- slice
+  if (!is.null(min_sensitivity)) params$min_sensitivity <- min_sensitivity
+  if (!is.null(min_kappa)) params$min_kappa <- min_kappa
   estimate("concordance", frame, params)
 }
 

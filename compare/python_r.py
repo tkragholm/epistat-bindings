@@ -6,8 +6,8 @@ under each draw of ``data.DRAWS``, ``weights_recomputed`` with the draws,
 ``risk_ratio`` with the draws, ``e_value`` of its result and
 ``heterogeneity`` with the draws and ``equity`` on the same frames,
 ``state_occupation`` with the draws and ``markov_test`` on the stay
-datasets, ``concordance`` and ``outcome_gap`` with the draws on the
-validation datasets, ``mean_difference`` with the draws on the income
+datasets, ``concordance`` with the draws and the adequacy thresholds and
+``outcome_gap`` with the draws on the validation datasets, ``mean_difference`` with the draws on the income
 panels, by age, by group and split into its parts with the families as
 labels, and ``kitagawa``, ``within_family`` and
 ``negative_control`` on them, and ``sequence_typology`` on the sequence
@@ -186,7 +186,9 @@ def main(out: Path) -> int:
         frame = data.read(out / f"{name}.arrows")
         p = data.VALIDATION_PARAMS
         start = time.perf_counter()
-        result = epistat.concordance(frame, **p, by="group", slice="compare:concordance")
+        result = epistat.concordance(
+            frame, **p, by="group", slice="compare:concordance", min_sensitivity=0.9, min_kappa=0.8
+        )
         data.write(pa.table(result), out / f"{name}.agreement.python.arrows")
         result = epistat.outcome_gap(frame, **p, slice="compare:gap")
         data.write(pa.table(result), out / f"{name}.gap.python.arrows")

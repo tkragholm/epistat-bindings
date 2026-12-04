@@ -58,8 +58,11 @@
 //! has one class), and `sensitivity_lower`, `sensitivity_upper`,
 //! `kappa_lower` and `kappa_upper`, the percentile intervals, type 7 of
 //! Hyndman and Fan at `level`, of the replicates in which each is defined,
-//! null with fewer than three. With `draws` those replicates follow in
-//! `sensitivity_draws` and `kappa_draws`.
+//! null with fewer than three. With `min_sensitivity` or `min_kappa`,
+//! `adequate` follows: whether the sensitivity and kappa are at least those
+//! thresholds, false where a measure checked is null. With `draws` the
+//! replicates of the intervals follow in `sensitivity_draws` and
+//! `kappa_draws`.
 //!
 //! # The result of `outcome_gap`
 //!
@@ -74,7 +77,7 @@
 use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
-use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, Level, Seed};
 use epistat_epi::agreement::{Classification, cluster_bootstrap};
 use epistat_inference::bootstrap::cluster_mean_difference;
@@ -106,6 +109,12 @@ pub struct Params {
     /// Whether the result holds the draws.
     #[serde(default)]
     pub draws: bool,
+    /// The least sensitivity at which `concordance` calls a classification
+    /// adequate.
+    pub min_sensitivity: Option<f64>,
+    /// The least kappa at which `concordance` calls a classification
+    /// adequate.
+    pub min_kappa: Option<f64>,
 }
 
 impl Params {
@@ -114,7 +123,9 @@ impl Params {
     /// # Errors
     ///
     /// For text that does not parse, an unknown or missing key, no
-    /// classification or one named twice, and a level outside (0, 1).
+    /// classification or one named twice, a level outside (0, 1), a
+    /// sensitivity threshold outside [0, 1] and a kappa threshold outside
+    /// [-1, 1].
     pub fn from_toml(text: &str) -> Result<Self> {
         let value: toml::Table = toml::from_str(text)
             .map_err(|error| Error::input(format!("the parameters are not valid TOML: {error}")))?;
@@ -132,7 +143,30 @@ impl Params {
         }
         Level::confidence(params.level)
             .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        for (name, threshold, low) in [
+            ("min_sensitivity", params.min_sensitivity, 0.0),
+            ("min_kappa", params.min_kappa, -1.0),
+        ] {
+            if let Some(value) = threshold
+                && !(low..=1.0).contains(&value)
+            {
+                return Err(Error::input(format!(
+                    "parameter {name}: {value} is not a number from {low} to 1"
+                )));
+            }
+        }
         Ok(params)
+    }
+
+    /// Whether `concordance` writes the `adequate` column.
+    fn checks_adequacy(&self) -> bool {
+        self.min_sensitivity.is_some() || self.min_kappa.is_some()
+    }
+
+    /// Whether `value` is at least `threshold`, true without a threshold and
+    /// false for a null value.
+    fn at_least(threshold: Option<f64>, value: Option<f64>) -> bool {
+        threshold.is_none_or(|least| value.is_some_and(|value| value >= least))
     }
 
     fn confidence(&self) -> Result<Level> {
@@ -168,6 +202,7 @@ struct Agreement {
     classification: Vec<String>,
     cells: [Vec<i64>; 4],
     measures: [Vec<Option<f64>>; 9],
+    adequate: Vec<bool>,
     draws: [ListBuilder<Float64Builder>; 2],
 }
 
@@ -236,6 +271,10 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             }
             let (sensitivity_low, sensitivity_high) = interval(&sensitivity, level);
             let (kappa_low, kappa_high) = interval(&kappa, level);
+            out.adequate.push(
+                Params::at_least(params.min_sensitivity, table.sensitivity())
+                    && Params::at_least(params.min_kappa, table.cohens_kappa()),
+            );
             for (slot, value) in out.measures.iter_mut().zip([
                 table.sensitivity(),
                 table.specificity(),
@@ -291,6 +330,9 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     {
         columns.push((name, frame::optional_f64s(values)));
     }
+    if params.checks_adequacy() {
+        columns.push(("adequate", Arc::new(BooleanArray::from(out.adequate))));
+    }
     if params.draws {
         for (name, mut builder) in ["sensitivity_draws", "kappa_draws"]
             .into_iter()
@@ -316,6 +358,11 @@ pub fn run_gap(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     if params.by.is_some() {
         return Err(Error::input(
             "parameter by: the outcome gap is computed over all reference cases",
+        ));
+    }
+    if params.checks_adequacy() {
+        return Err(Error::input(
+            "parameters min_sensitivity and min_kappa: the outcome gap has no adequacy",
         ));
     }
     let reference = frame::bools(batch, "reference")?;

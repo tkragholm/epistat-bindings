@@ -82,7 +82,8 @@ for (name in args[-1]) {
     seconds <- system.time({
       result <- concordance(frame, classifications = classifications,
                             replicates = 200, seed = 161803, by = "group",
-                            slice = "compare:concordance", draws = TRUE)
+                            slice = "compare:concordance", draws = TRUE,
+                            min_sensitivity = 0.9, min_kappa = 0.8)
       write_result(result, file.path(dir, paste0(name, ".agreement.r.arrows")))
       result <- outcome_gap(frame, classifications = classifications,
                             replicates = 200, seed = 161803,

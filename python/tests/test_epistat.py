@@ -307,6 +307,27 @@ def test_the_concordance_has_a_row_per_slice_and_classification():
     assert result["kappa"].to_list()[1:] == [None, None]
 
 
+def test_a_classification_is_adequate_at_its_thresholds():
+    frame = validation()
+    met = pl.DataFrame(
+        epistat.concordance(frame, classifications=["short"], replicates=30, seed=1, min_sensitivity=0.5)
+    )
+    assert met["adequate"].to_list() == [True]
+    grouped = pl.DataFrame(
+        epistat.concordance(
+            frame,
+            classifications=["short"],
+            replicates=30,
+            seed=1,
+            by="group",
+            min_sensitivity=0.5,
+            min_kappa=-1.0,
+        )
+    )
+    # Kappa is undefined within a group, so no group is adequate.
+    assert grouped["adequate"].to_list() == [True, False, False]
+
+
 def test_the_outcome_gap_leaves_out_unobserved_outcomes():
     result = pl.DataFrame(epistat.outcome_gap(validation(), classifications=["short"], replicates=30, seed=1))
     row = result.row(0, named=True)

@@ -221,6 +221,17 @@ test_that("the concordance has a row per slice and classification", {
   expect_true(all(is.na(result$kappa[2:3])))
 })
 
+test_that("a classification is adequate at its thresholds", {
+  met <- concordance(people, classifications = "short", replicates = 30,
+                     seed = 1, min_sensitivity = 0.5)
+  expect_identical(met$adequate, TRUE)
+  grouped <- concordance(people, classifications = "short", replicates = 30,
+                         seed = 1, by = "group", min_sensitivity = 0.5,
+                         min_kappa = -1)
+  # Kappa is undefined within a group, so no group is adequate.
+  expect_identical(grouped$adequate, c(TRUE, FALSE, FALSE))
+})
+
 test_that("the outcome gap leaves out unobserved outcomes", {
   result <- outcome_gap(people, classifications = "short", replicates = 30, seed = 1)
   expect_equal(result$n_missed + result$n_found,

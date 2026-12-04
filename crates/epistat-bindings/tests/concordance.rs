@@ -170,3 +170,34 @@ fn a_null_outside_the_group_and_outcome_columns_is_refused() {
         error.message
     );
 }
+
+#[test]
+fn a_classification_is_adequate_where_it_meets_both_thresholds() {
+    let batch = frame();
+    let plain = call("concordance", &batch, &format!("{PARAMS}by = \"group\"\n")).unwrap();
+    assert!(plain.column_by_name("adequate").is_none());
+    let params = format!("{PARAMS}by = \"group\"\nmin_sensitivity = 0.7\nmin_kappa = 0.5\n");
+    let result = call("concordance", &batch, &params).unwrap();
+    let sensitivity = column::<Float64Array>(&result, "sensitivity");
+    let kappa = column::<Float64Array>(&result, "kappa");
+    let adequate = column::<BooleanArray>(&result, "adequate");
+    for row in 0..result.num_rows() {
+        let expected = !sensitivity.is_null(row)
+            && !kappa.is_null(row)
+            && sensitivity.value(row) >= 0.7
+            && kappa.value(row) >= 0.5;
+        assert_eq!(adequate.value(row), expected, "row {row}");
+    }
+    // The long look-back is adequate overall and the short one is not; in a
+    // group of cases only, kappa is undefined and nothing is adequate.
+    assert!(adequate.value(1) && !adequate.value(0));
+    assert!(!adequate.value(2) && !adequate.value(3));
+    let error = call("concordance", &batch, &format!("{PARAMS}min_kappa = 1.5\n")).unwrap_err();
+    assert!(
+        error.message.starts_with("parameter min_kappa"),
+        "{}",
+        error.message
+    );
+    let error = call("outcome_gap", &batch, &format!("{PARAMS}min_kappa = 0.5\n")).unwrap_err();
+    assert!(error.message.contains("min_kappa"), "{}", error.message);
+}

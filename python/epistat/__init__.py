@@ -150,6 +150,8 @@ def concordance(
     by: str | None = None,
     slice: str | None = None,
     draws: bool = False,
+    min_sensitivity: float | None = None,
+    min_kappa: float | None = None,
 ) -> ArrowFrame:
     """Agreement of classifications with a reference, with a pairs cluster bootstrap.
 
@@ -166,7 +168,9 @@ def concordance(
     ``positive_predictive_value``, ``negative_predictive_value`` and
     ``kappa``, each null where undefined, and the percentile intervals of the
     sensitivity and kappa in ``_lower`` and ``_upper`` columns, over the
-    replicates in which each is defined.
+    replicates in which each is defined. With ``min_sensitivity`` or
+    ``min_kappa``, ``adequate`` follows: whether the sensitivity and kappa
+    are at least those thresholds, false where a measure checked is null.
 
     Parameters
     ----------
@@ -188,6 +192,10 @@ def concordance(
     draws : bool, default False
         Also return the defined replicates in ``sensitivity_draws`` and
         ``kappa_draws``.
+    min_sensitivity : float, optional
+        The least sensitivity of an adequate classification, from 0 to 1.
+    min_kappa : float, optional
+        The least kappa of an adequate classification, from -1 to 1.
     """
     params: dict[str, Any] = {
         "classifications": list(classifications),
@@ -200,6 +208,10 @@ def concordance(
         params["by"] = by
     if slice is not None:
         params["slice"] = slice
+    if min_sensitivity is not None:
+        params["min_sensitivity"] = min_sensitivity
+    if min_kappa is not None:
+        params["min_kappa"] = min_kappa
     return estimate("concordance", frame, params)
 
 
