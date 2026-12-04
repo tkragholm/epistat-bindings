@@ -2,8 +2,18 @@ name: r
 
 on:
   push:
+    branches: [main]
+    paths: ["r/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/r.yaml"]
   pull_request:
+    paths: ["r/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/r.yaml"]
+  schedule:
+    - cron: "41 2 * * *"
   workflow_dispatch:
+
+# A newer push to the same branch makes an older run's result moot.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   _R_CHECK_FORCE_SUGGESTS_: "false"
