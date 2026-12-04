@@ -445,11 +445,11 @@ fn the_version_is_checked_first() {
     let m = refused(&with("version = \"0.5\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 5"),
+        m.contains("reads major version 0 up to minor version 6"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.5\"", "version = \"0.6\""), Kind::Spec),
+        &refused(&with("version = \"0.5\"", "version = \"0.7\""), Kind::Spec),
         "spec.version",
     );
     starts(
@@ -464,6 +464,29 @@ fn the_version_is_checked_first() {
         &refused(&with("[spec]\nversion = \"0.5\"\n", ""), Kind::Spec),
         "spec.version",
     );
+}
+
+#[test]
+fn ages_that_fan_out_a_generic_estimand_need_version_0_6() {
+    let section =
+        "\n[estimands.shares]\nkind = \"mean_contrasts\"\nvalues = [\"y\"]\nages = [25.0, 30.0]\n";
+    let m = refused(&format!("{EXAMPLE}{section}"), Kind::Spec);
+    starts(&m, "estimands.shares.ages");
+    assert!(m.contains("needs specification version 0.6"), "{m}");
+    let text = format!(
+        "{}{section}",
+        with("version = \"0.5\"", "version = \"0.6\"")
+    );
+    let calls = epistat_bindings::plan(&spec::read(&text).unwrap(), None).unwrap();
+    let ages: Vec<Option<f64>> = calls
+        .iter()
+        .filter(|c| c.estimand == "shares")
+        .map(|c| c.reporting_age)
+        .collect();
+    assert_eq!(ages, [Some(25.0), Some(30.0)]);
+    // A kind that takes ages itself is given them, in any version.
+    let ratio = "\n[estimands.ratio_only]\nkind = \"risk_ratio\"\nages = [18.0]\n";
+    assert!(spec::read(&format!("{EXAMPLE}{ratio}")).is_ok());
 }
 
 #[test]

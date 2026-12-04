@@ -129,6 +129,14 @@ amount is not observed, and so draw fewer clusters than a frame of observed
 rows; and a draw of each part from the replicates of both means, which would
 give another interval than the one the parts have been reported with.
 
+`mean_contrasts` gives the weighted mean or share of each arm in windows of
+rows, such as ages or bands of ages that may overlap, with sums over pools of
+windows and contrasts of two windows. `mean_difference` reads one column of
+ages and its cells do not overlap; here the caller names the windows, and
+every statistic of the call reads the same replicate weights, so shares of
+the levels of one category sum to one in every replicate. Its sums are
+correctly rounded, so the order of the rows does not matter.
+
 `heterogeneity` compares the effect at two levels of one axis: the
 difference of their risk differences and the ratio of their risk ratios.
 The two levels' arms are those of `risk_ratio` under the shared draw, and a
@@ -372,6 +380,12 @@ where 0.4 left the caller to derive it:
   `definition_comparison`;
 - the builder `income.faik`, family income, an amount builder that takes
   the options of `income.ind`.
+
+Version 0.6 added `ages` on an estimand of a kind that has no section of its
+own in the specification. A kind that takes `ages` is given them; for another
+kind each age is a call of its own with that reporting age, and each axis of
+`by` likewise. The frame of one age can then be built from the cohorts
+observed in full to it, without the kind knowing about cohorts.
 
 ## The plan
 

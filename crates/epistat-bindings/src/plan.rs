@@ -235,6 +235,12 @@ fn generic(
         if takes("by") && !e.by.is_empty() {
             params.insert("by".into(), values(&e.by));
         }
+        if takes("ages") && !e.ages.is_empty() {
+            params.insert(
+                "ages".into(),
+                toml::Value::Array(e.ages.iter().copied().map(toml::Value::Float).collect()),
+            );
+        }
         if takes("slice") && !params.contains_key("slice") {
             params.insert("slice".into(), toml::Value::String(slice));
         }
@@ -284,14 +290,43 @@ fn generic(
             planned.reads = Some(slice);
             calls.push(planned);
         }
-    } else if e.outcomes.is_empty() {
-        calls.push(call(None, params(name.to_owned())?));
     } else {
-        for outcome in &e.outcomes {
-            calls.push(call(
-                Some(outcome.clone()),
-                params(format!("{name}|{outcome}"))?,
-            ));
+        // One call per outcome, age and axis: an axis is a call of its own
+        // only for a kind that does not take `by`.
+        let outcomes: Vec<Option<&String>> = if e.outcomes.is_empty() {
+            vec![None]
+        } else {
+            e.outcomes.iter().map(Some).collect()
+        };
+        let ages: Vec<Option<f64>> = if takes("ages") || e.ages.is_empty() {
+            vec![None]
+        } else {
+            e.ages.iter().copied().map(Some).collect()
+        };
+        let subgroups: Vec<Option<&String>> = if takes("by") || e.by.is_empty() {
+            vec![None]
+        } else {
+            e.by.iter().map(Some).collect()
+        };
+        for outcome in &outcomes {
+            for age in &ages {
+                for axis in &subgroups {
+                    let mut slice = name.to_owned();
+                    if let Some(outcome) = outcome {
+                        slice = format!("{slice}|{outcome}");
+                    }
+                    if let Some(age) = age {
+                        slice = format!("{slice}|{age}");
+                    }
+                    if let Some(axis) = axis {
+                        slice = format!("{slice}|{axis}");
+                    }
+                    let mut planned = call(outcome.cloned(), params(slice)?);
+                    planned.reporting_age = *age;
+                    planned.axis = axis.cloned();
+                    calls.push(planned);
+                }
+            }
         }
     }
     Ok(())

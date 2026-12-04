@@ -47,9 +47,15 @@ pub struct Generic {
     /// The estimand whose calls' results are this one's frames, one call per
     /// call of that estimand.
     pub of: Option<String>,
-    /// The subgroup axes, passed to a call that takes `by`.
+    /// The subgroup axes, passed to a call that takes `by`; for a kind that
+    /// does not, each axis is a call of its own.
     #[serde(default)]
     pub by: Vec<String>,
+    /// The ages, passed to a call that takes `ages`; for a kind that does
+    /// not, each age is a call of its own with that reporting age (version
+    /// 0.6).
+    #[serde(default)]
+    pub ages: Vec<f64>,
     /// Replicates, when the estimand does not use `[inference] replicates`.
     pub replicates: Option<u32>,
     /// The call's own parameters.
@@ -556,6 +562,35 @@ impl Estimand {
     }
 }
 
+/// The kinds whose estimands have a section of their own here.
+const OWN_SECTIONS: &[&str] = &[
+    "risk_difference",
+    "state_occupation",
+    "mean_difference",
+    "within_family",
+    "rank_sets",
+    "kitagawa",
+    "e_value",
+    "sequence_typology",
+    "markov_test",
+    "concordance",
+    "negative_control",
+    "school_absence",
+    "weights_recomputed",
+    "heterogeneity",
+    "equity",
+];
+
+/// Whether an estimand of `kind` is read as a [`Generic`].
+pub(super) fn is_generic(kind: &str) -> bool {
+    crate::KINDS.contains(&kind) && !OWN_SECTIONS.contains(&kind)
+}
+
+/// Whether the call of `kind` takes the parameter `key`.
+pub(crate) fn takes(kind: &str, key: &str) -> bool {
+    crate::describe(kind).is_ok_and(|d| d.params.iter().any(|param| param.name == key))
+}
+
 /// Reads one estimand table, at `path`.
 pub(super) fn read(mut table: toml::Table, path: &str) -> Result<Estimand> {
     let Some(kind) = table.remove("kind") else {
@@ -581,7 +616,7 @@ pub(super) fn read(mut table: toml::Table, path: &str) -> Result<Estimand> {
         "weights_recomputed" => Estimand::WeightsRecomputed(typed(value, path)?),
         "heterogeneity" => Estimand::Heterogeneity(typed(value, path)?),
         "equity" => Estimand::Equity(typed(value, path)?),
-        known if crate::KINDS.contains(&known) => {
+        known if is_generic(known) => {
             let toml::Value::Table(mut table) = value else {
                 unreachable!("an estimand is read from a table")
             };
@@ -744,6 +779,14 @@ fn check_generic(
                 path,
                 "an estimand names either its outcomes or the estimand whose results it reads \
                  (of), and not both",
+            ));
+        }
+    }
+    for (i, age) in e.ages.iter().enumerate() {
+        if !age.is_finite() || e.ages[..i].contains(age) {
+            return Err(Error::spec(
+                &format!("{}[{i}]", at(path, "ages")),
+                format!("{age} is not finite or is named twice"),
             ));
         }
     }

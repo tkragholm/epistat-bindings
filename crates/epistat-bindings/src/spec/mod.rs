@@ -65,6 +65,9 @@
 //!   a second comparison of other case definitions with the same reference;
 //! - the builder `income.faik`, family income, an amount builder with the
 //!   options of `income.ind`.
+//!
+//! Version 0.6 adds `ages` on an estimand of a kind that has no section of
+//! its own here, each age a call of its own with that reporting age.
 
 mod estimands;
 mod outcomes;
@@ -103,7 +106,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 5;
+pub const MINOR: u32 = 6;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -471,6 +474,11 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
             }
         }
         let kind = estimand.get("kind").and_then(toml::Value::as_str);
+        if kind.is_some_and(|k| estimands::is_generic(k) && !estimands::takes(k, "ages"))
+            && estimand.contains_key("ages")
+        {
+            found.push((at(&path, "ages"), 6));
+        }
         let later: &[&str] = match kind {
             Some("risk_difference") => &["interactions"],
             Some("within_family") => &["indicators"],
