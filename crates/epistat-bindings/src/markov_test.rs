@@ -310,9 +310,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                     table.qualifying.push(params.states[state as usize].clone());
                     table.trace.push(Some(result.trace[slot]));
                     table.variance.push(Some(variance));
-                    table
-                        .normalised
-                        .push((variance > 0.0).then(|| result.trace[slot] / variance.sqrt()));
+                    table.normalised.push(result.normalised_trace[slot]);
                     table.events_after.push(Some(result.n_events_after[l]));
                     table.occupied.push(Some(result.n_occupied[slot]));
                     table.statistic.push(result.statistic[q]);

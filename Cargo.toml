@@ -13,16 +13,18 @@ authors = ["Tobias Kragholm"]
 publish = false
 
 [workspace.dependencies]
-# epistat from its repository until the methods used here are published;
-# with a release the git source goes and the versions stay.
-epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77" }
-epistat-epi = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77" }
-epistat-glm = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77", default-features = false }
-epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77", default-features = false }
-epistat-rng = { version = "0.2.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77" }
-epistat-sequences = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77" }
-epistat-stats = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77", default-features = false }
-epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", rev = "3818078f992d927dcd7dd00d5e452cf71d48df77", default-features = false }
+# epistat from the head of its GitHub main branch, as the studies that use
+# these packages read it; Cargo.lock fixes the commit, and
+# `cargo update -p epistat-core` moves every epistat crate together. With a
+# release the git source goes and the versions stay.
+epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-epi = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-glm = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
+epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
+epistat-rng = { version = "0.2.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-sequences = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-stats = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
+epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
