@@ -4,12 +4,28 @@ build-backend = "maturin"
 
 [project]
 name = "epistat"
-version = "0.0.1"
+version = "0.1.0"
 description = "Epidemiological methods from the epistat Rust crates, one call per estimator, Arrow frames in and out"
 requires-python = ">=3.12"
 license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "Tobias Kragholm" }]
+readme = "README.md"
+keywords = ["epidemiology", "statistics", "bootstrap", "survival-analysis", "arrow"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Rust",
+  "Topic :: Scientific/Engineering :: Medical Science Apps.",
+  "Typing :: Typed",
+]
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/tkragholm/epistat-bindings"
+Issues = "https://github.com/tkragholm/epistat-bindings/issues"
 
 [project.optional-dependencies]
 # The frame libraries the tests check the package against.
@@ -17,4 +33,5 @@ test = ["pytest>=8", "polars>=1.20", "pyarrow>=17", "pandas>=2.2", "duckdb>=1.1"
 
 [tool.maturin]
 module-name = "epistat._native"
+exclude = ["**/__pycache__/**"]
 features = ["extension-module"]

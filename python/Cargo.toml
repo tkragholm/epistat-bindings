@@ -14,8 +14,18 @@ crate-type = ["cdylib"]
 [dependencies]
 epistat-bindings = { path = "../crates/epistat-bindings" }
 arrow-array.workspace = true
-pyo3 = { version = "0.28", features = ["abi3-py312"] }
+# `generate-import-lib` writes the import library of python3.dll, so the
+# abi3 wheel for Windows builds on a machine without a Windows Python.
+pyo3 = { version = "0.28", features = ["abi3-py312", "generate-import-lib"] }
 serde_json.workspace = true
+
+# The Windows process heap is shared by every thread, and threads waiting on
+# it stall a multithreaded estimator without showing as CPU time; mimalloc
+# gives each thread its own heap. Windows only: on macOS mimalloc keeps its
+# thread state in a fixed thread-local slot, so a second extension in the
+# same process that also links it, as a study platform may, corrupts both.
+[target.'cfg(windows)'.dependencies]
+mimalloc.workspace = true
 
 [features]
 extension-module = ["pyo3/extension-module"]
