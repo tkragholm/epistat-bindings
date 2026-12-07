@@ -83,6 +83,18 @@ pub struct RiskDifference {
     /// Contrasts of two levels of one axis, from version 0.5.
     #[serde(default)]
     pub interactions: Vec<Interaction>,
+    /// The ages every reporting set is read at, from version 0.7, in place of
+    /// the set's own age and the curve grid. Interactions stay at the set's
+    /// own age.
+    #[serde(default)]
+    pub ages: Vec<f64>,
+    /// The slice of the calls' seeds, from version 0.7, with `{label}`,
+    /// `{outcome}` and `{axis}` replaced by the call's own.
+    pub slice: Option<String>,
+    /// Samples of people the caller selects and weighs, from version 0.7,
+    /// each bootstrapped on its own and read in place of the whole frame.
+    #[serde(default)]
+    pub samples: Vec<String>,
     pub replicates: Option<u32>,
 }
 
@@ -507,7 +519,9 @@ pub struct Equity {
     /// be kept; the others are pooled.
     pub min_group_exposed: u32,
     /// State outcomes whose groups of `states` are compared at `ages`, as the
-    /// share of people in any of a group's states.
+    /// share of people in any of a group's states. Without `states`, from
+    /// version 0.7, the event outcomes of `of` the estimand keeps, and `ages`
+    /// the ages every reporting set is read at in place of its own.
     #[serde(default)]
     pub outcomes: Vec<String>,
     #[serde(default)]
@@ -515,6 +529,13 @@ pub struct Equity {
     #[serde(default)]
     pub ages: Vec<f64>,
     pub replicates: Option<u32>,
+}
+
+impl Equity {
+    /// Whether the estimand reads groups of states beside the events of `of`.
+    pub(crate) fn reads_states(&self) -> bool {
+        !self.states.is_empty()
+    }
 }
 
 impl Estimand {
@@ -528,7 +549,7 @@ impl Estimand {
             Self::SequenceTypology(e) => Some((&e.outcomes, OutcomeKind::State)),
             Self::MarkovTest(e) => Some((&e.outcomes, OutcomeKind::State)),
             Self::MeanDifference(e) => Some((&e.outcomes, OutcomeKind::Amount)),
-            Self::Equity(e) if !e.outcomes.is_empty() => Some((&e.outcomes, OutcomeKind::State)),
+            Self::Equity(e) if e.reads_states() => Some((&e.outcomes, OutcomeKind::State)),
             Self::RankSets(_)
             | Self::Heterogeneity(_)
             | Self::Equity(_)
@@ -678,6 +699,7 @@ pub(super) fn check(
                     ));
                 }
                 check_interactions(&path, e)?;
+                check_risk_difference(&path, e, time)?;
             }
             Estimand::SequenceTypology(e) => {
                 check_ages(&at(&path, "ages"), e.ages)?;
@@ -737,7 +759,7 @@ pub(super) fn check(
                     ));
                 }
             }
-            Estimand::Equity(e) => check_equity(&path, e, outcomes, time)?,
+            Estimand::Equity(e) => check_equity(&path, e, estimands, outcomes, time)?,
             Estimand::SchoolAbsence(e) => {
                 check_distinct(&at(&path, "by"), &e.by)?;
                 check_percent(&at(&path, "coverage_percent"), &[e.coverage_percent])?;
@@ -983,6 +1005,7 @@ fn check_heterogeneity(
 fn check_equity(
     path: &str,
     e: &Equity,
+    estimands: &BTreeMap<String, Estimand>,
     outcomes: &BTreeMap<String, Outcome>,
     time: &Time,
 ) -> Result<()> {
@@ -1017,7 +1040,42 @@ fn check_equity(
             return Err(Error::spec(&at(path, name), "must be 1 or more"));
         }
     }
-    check_groups(path, &e.outcomes, &e.states, &e.ages, outcomes, time)
+    if e.reads_states() {
+        return check_groups(path, &e.outcomes, &e.states, &e.ages, outcomes, time);
+    }
+    let key = at(path, "outcomes");
+    check_distinct(&key, &e.outcomes)?;
+    if let Some(Estimand::RiskDifference(target)) = estimands.get(&e.of) {
+        for (i, name) in e.outcomes.iter().enumerate() {
+            if outcomes
+                .get(name)
+                .is_some_and(|o| o.kind == OutcomeKind::State)
+            {
+                return Err(Error::spec(
+                    &at(path, "states"),
+                    "a state outcome is read by groups of its states, and none is named",
+                ));
+            }
+            if !target.outcomes.contains(name) {
+                return Err(Error::spec(
+                    &format!("{key}[{i}]"),
+                    format!("\"{name}\" is not an outcome of \"{}\"", e.of),
+                ));
+            }
+        }
+    }
+    check_read_at(&at(path, "ages"), &e.ages, time)
+}
+
+/// Checks ages an estimand is read at: on the time axis, none twice.
+fn check_read_at(key: &str, ages: &[f64], time: &Time) -> Result<()> {
+    if let Some(i) = (1..ages.len()).find(|&i| ages[..i].contains(&ages[i])) {
+        return Err(Error::spec(
+            &format!("{key}[{i}]"),
+            format!("{} is named twice", ages[i]),
+        ));
+    }
+    check_on_axis(key, ages, time)
 }
 
 fn check_markov(
@@ -1386,6 +1444,74 @@ fn check_within_family(
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// The placeholders of a risk difference's `slice`.
+const SLICE_NAMES: [&str; 3] = ["{label}", "{outcome}", "{axis}"];
+
+fn check_risk_difference(path: &str, e: &RiskDifference, time: &Time) -> Result<()> {
+    check_read_at(&at(path, "ages"), &e.ages, time)?;
+    if !e.samples.is_empty() {
+        let key = at(path, "samples");
+        if e.of.is_some() || !e.by.is_empty() {
+            return Err(Error::spec(
+                &key,
+                "a sample is read whole, and the estimand also names levels (of, by)",
+            ));
+        }
+        if e.scales.contains(&Scale::Ratio) {
+            return Err(Error::spec(
+                &key,
+                "the samples are compared on the difference scale only",
+            ));
+        }
+        check_distinct(&key, &e.samples)?;
+        if let Some(i) = e.samples.iter().position(String::is_empty) {
+            return Err(Error::spec(&format!("{key}[{i}]"), "names no sample"));
+        }
+    }
+    let Some(slice) = &e.slice else {
+        return Ok(());
+    };
+    let key = at(path, "slice");
+    if e.scales.contains(&Scale::Ratio) {
+        return Err(Error::spec(
+            &key,
+            "names the seeds of the difference, and the ratio scale has seeds of its own",
+        ));
+    }
+    if e.interaction {
+        return Err(Error::spec(
+            &key,
+            "names the seeds of the levels, and interaction draws them under another",
+        ));
+    }
+    let left = SLICE_NAMES
+        .iter()
+        .fold(slice.clone(), |text, name| text.replace(name, ""));
+    if slice.is_empty() || left.contains(['{', '}']) {
+        return Err(Error::spec(
+            &key,
+            format!(
+                "\"{slice}\" is not a slice; its placeholders are {}",
+                SLICE_NAMES.join(", ")
+            ),
+        ));
+    }
+    let names_outcome = slice.contains("{label}") || slice.contains("{outcome}");
+    if (e.of.is_some() || e.outcomes.len() > 1) && !names_outcome {
+        return Err(Error::spec(
+            &key,
+            "the outcomes would share seeds; name {label} or {outcome} in it",
+        ));
+    }
+    if e.by.len() > 1 && !slice.contains("{axis}") {
+        return Err(Error::spec(
+            &key,
+            "the axes of by can share a level and would share its seed; name {axis} in it",
+        ));
     }
     Ok(())
 }

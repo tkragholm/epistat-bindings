@@ -88,7 +88,9 @@ as an entry assumes, as for censoring, that the missing year says nothing
 about the process. The rule belongs to how an outcome's stays are recorded,
 so a state outcome declares it and the plan passes it to the call.
 
-`risk_ratio` is the ratio scale of `risk_difference`, with the same cells,
+`risk_difference` returns with each difference what a reader needs to judge
+it: the two arms' incidences, their rows, their events by the age and the
+number of replicates. `risk_ratio` is its ratio scale, with the same cells,
 draws and seeds. It returns each arm's incidence and their ratio, and forms
 the ratio of a replicate from the two arms of that replicate, so the
 interval is that of the ratio. A ratio is undefined where the comparator's
@@ -386,6 +388,27 @@ own in the specification. A kind that takes `ages` is given them; for another
 kind each age is a call of its own with that reporting age, and each axis of
 `by` likewise. The frame of one age can then be built from the cohorts
 observed in full to it, without the kind knowing about cohorts.
+
+Version 0.7 added what a `risk_difference` needs to state a study's
+sensitivity analyses:
+
+- `samples`, the names of groups of people, such as those with complete
+  covariates. The caller selects and weighs each group, since the rule can
+  change the weights or even the events, and stacks the groups in one frame
+  with the column `sample`. Each is a cell with a draw of its own, so a
+  person in two samples is in two independent analyses, as when each is run
+  on its own frame;
+- `ages`, the ages every reporting set is read at, where a table shows each
+  outcome at the same ages;
+- `slice`, the name of the seeds, with `{label}`, `{outcome}` and `{axis}`,
+  so that two estimands over the same outcomes do not share a stream.
+
+An `equity` without `states` takes `outcomes`, the event outcomes it keeps of
+the estimand it refines, and `ages` in the same way.
+
+Considered and rejected: a filter language for the samples, which would have
+to express reweighting, and one estimand per sample, which repeats a section
+for each restriction.
 
 ## The plan
 

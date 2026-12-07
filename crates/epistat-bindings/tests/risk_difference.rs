@@ -179,6 +179,52 @@ fn a_cell_past_its_horizon_has_no_estimate() {
     assert_eq!(floats(&result, "upper")[row], None);
 }
 
+fn whole(batch: &RecordBatch, name: &str) -> Vec<i64> {
+    let column = batch.column_by_name(name).unwrap();
+    let values = column.as_any().downcast_ref::<Int64Array>().unwrap();
+    values.values().to_vec()
+}
+
+#[test]
+fn each_row_has_the_arms_their_sizes_and_their_events_by_the_age() {
+    let params = format!("{PARAMS}by = [\"sex\"]\n");
+    let result = call("risk_difference", &frame(base()), &params).unwrap();
+    let (exposed, comparator) = (floats(&result, "exposed"), floats(&result, "comparator"));
+    for (i, estimate) in floats(&result, "estimate").into_iter().enumerate() {
+        let difference = exposed[i].zip(comparator[i]).map(|(e, c)| e - c);
+        assert_eq!(difference.map(f64::to_bits), estimate.map(f64::to_bits));
+    }
+    // Rows are counted whatever their weight: the whole frame, then f and m.
+    assert_eq!(whole(&result, "n_exposed"), [4, 4, 4, 2, 2, 2, 2, 2, 2]);
+    assert_eq!(whole(&result, "n_comparator"), [4, 4, 4, 2, 2, 2, 2, 2, 2]);
+    assert_eq!(
+        whole(&result, "events_exposed"),
+        [1, 2, 2, 0, 1, 1, 1, 1, 1]
+    );
+    assert_eq!(
+        whole(&result, "events_comparator"),
+        [0, 1, 2, 0, 0, 1, 0, 1, 1]
+    );
+    assert_eq!(whole(&result, "replicates"), [50; 9]);
+}
+
+#[test]
+fn a_cell_without_an_arm_has_its_counts_and_no_replicate() {
+    let mut columns = base();
+    columns[5] = (
+        "sex",
+        Arc::new(StringArray::from(vec![
+            "m", "m", "m", "m", "m", "m", "m", "f",
+        ])),
+    );
+    let params = format!("{PARAMS}by = [\"sex\"]\noverall = false\n");
+    let result = call("risk_difference", &frame(columns), &params).unwrap();
+    assert_eq!(whole(&result, "n_exposed")[..3], [0; 3]);
+    assert_eq!(whole(&result, "n_comparator")[..3], [1; 3]);
+    assert_eq!(whole(&result, "replicates")[..3], [0; 3]);
+    assert_eq!(floats(&result, "comparator")[..3], [None; 3]);
+}
+
 #[test]
 fn the_same_seed_gives_the_same_draws_and_another_seed_others() {
     let params = format!("{PARAMS}draws = true\n");

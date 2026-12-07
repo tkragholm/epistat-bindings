@@ -11,7 +11,8 @@
 //!
 //! - `ages` are the outcome's `reported_at`. A risk difference over
 //!   outcomes, and its ratio scale, are curves: they are also read at every
-//!   point of `[time] curve_grid`. A mean difference reads every age of its
+//!   point of `[time] curve_grid`. A risk difference with `ages` is read at
+//!   those instead. A mean difference reads every age of its
 //!   `profile_ages`.
 //! - `replicates` are the estimand's own when it sets them, and
 //!   `[inference] replicates` otherwise; `level` is `[inference] level`.
@@ -43,6 +44,7 @@
 //! | `risk_difference` refining another (`of`) | one per reporting set of that estimand and `by` axis | `subgroup:<axis>:<label>`, then `:<level>` per level |
 //! | the same with `interaction = true` | one per reporting set and axis, with the draws | `interaction:<label>:<axis>` |
 //! | the same with `interactions` | a `heterogeneity` call per reporting set and interaction, on the difference scale | `interaction:<label>:<axis>` |
+//! | `risk_difference` with `samples` | one per reporting set, each sample a level of the column `sample` | `primary:<label>`, then `:<sample>` |
 //! | `state_occupation` | one per outcome | `<outcome>`, then `:exposed` or `:comparator`, and for the time in state `:expectancy:` before the arm |
 //! | `weights_recomputed` | one per reporting set | `weights_recomputed:<label>` |
 //! | `rank_sets` | one per reporting set | `rank_sets:<label>:<axis>` |
@@ -62,6 +64,10 @@
 //! | `within_family` | one per value, age and specification; a specification with `values` only at those | `sibling_lpm:<specification>:<value>:<age>` |
 //! | `negative_control` | one per value | `negative_control:<value>` |
 //! | `sequence_typology` | one, and one more on the shorter window with `sensitivity_window_end` | `trajectory_types`, and `typology_stability` with the replicate for the stability check; the null models draw from the root seed itself; the window's `typology_window_comparison` |
+//!
+//! The `slice` of a `risk_difference` replaces `primary:<label>`,
+//! `primary:<axis>:<label>` and `subgroup:<axis>:<label>` in the table, with
+//! `{label}`, `{outcome}` and `{axis}` in it replaced.
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -440,6 +446,9 @@ fn time_to_event_columns(by: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The column naming the sample of a row, for an estimand with `samples`.
+const SAMPLE: &str = "sample";
+
 fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<Call>) {
     let (base, axes) = match &e.of {
         Some(of) => match &spec.estimands[of] {
@@ -452,7 +461,13 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
         for set in sets(spec, outcome, &spec.outcomes[outcome]) {
             let curve = with_grid(spec, &set.ages);
             let call = |by: &[String], slice: String, overall: bool, draws: bool| {
-                let read_at = if axes.is_none() { &curve } else { &set.ages };
+                let read_at = if !e.ages.is_empty() {
+                    &e.ages
+                } else if axes.is_none() {
+                    &curve
+                } else {
+                    &set.ages
+                };
                 let mut params = toml::Table::new();
                 params.insert("ages".into(), values(read_at));
                 params.insert("cause".into(), toml::Value::Integer(1));
@@ -492,13 +507,31 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                     reads: None,
                 }
             };
+            // `{axis}` is left to the call, which replaces it per cell.
+            let named = |default: &str| {
+                e.slice
+                    .as_deref()
+                    .unwrap_or(default)
+                    .replace("{label}", &set.label)
+                    .replace("{outcome}", &set.outcome)
+            };
             match axes {
+                None if !e.samples.is_empty() => {
+                    let mut samples =
+                        call(&[SAMPLE.to_owned()], named("primary:{label}"), false, false);
+                    samples.note = Some(format!(
+                        "the frame stacks the samples {}, named in the column {SAMPLE}, each \
+                         with the weights of its own people",
+                        e.samples.join(", ")
+                    ));
+                    calls.push(samples);
+                }
                 None => {
-                    let slice = if e.by.is_empty() {
-                        format!("primary:{}", set.label)
+                    let slice = named(if e.by.is_empty() {
+                        "primary:{label}"
                     } else {
-                        format!("primary:{{axis}}:{}", set.label)
-                    };
+                        "primary:{axis}:{label}"
+                    });
                     calls.push(call(&e.by, slice, true, false));
                     if e.scales.contains(&Scale::Ratio) {
                         let mut ratio = call(&[], format!("bands:{}", set.label), true, true);
@@ -512,8 +545,8 @@ fn risk_difference(spec: &Spec, name: &str, e: &RiskDifference, calls: &mut Vec<
                 Some(axes) => {
                     for axis in axes {
                         let one = std::slice::from_ref(axis);
-                        let mut levels =
-                            call(one, format!("subgroup:{axis}:{}", set.label), false, false);
+                        let slice = named("subgroup:{axis}:{label}").replace("{axis}", axis);
+                        let mut levels = call(one, slice, false, false);
                         levels.axis = Some(axis.clone());
                         calls.push(levels);
                         if e.interaction {
@@ -1019,7 +1052,17 @@ fn equity(spec: &Spec, name: &str, e: &Equity, calls: &mut Vec<Call>) {
         );
         columns
     };
-    for set in sets_of(spec, &e.of, &[]) {
+    let (kept, read_at): (&[String], &[f64]) = if e.reads_states() {
+        (&[], &[])
+    } else {
+        (&e.outcomes, &e.ages)
+    };
+    for set in sets_of(spec, &e.of, kept) {
+        let ages = if read_at.is_empty() {
+            &set.ages
+        } else {
+            read_at
+        };
         for axis in &e.by {
             calls.push(Call {
                 estimand: name.to_owned(),
@@ -1029,17 +1072,14 @@ fn equity(spec: &Spec, name: &str, e: &Equity, calls: &mut Vec<Call>) {
                 reporting_age: set.reporting_age,
                 axis: Some(axis.clone()),
                 columns: columns(axis),
-                params: Some(params(
-                    axis,
-                    &set.ages,
-                    format!("equity:{}:{axis}", set.label),
-                )),
+                params: Some(params(axis, ages, format!("equity:{}:{axis}", set.label))),
                 runs: true,
                 note: None,
                 reads: None,
             });
         }
     }
+    // Without states there is no group, and the loop gives no call.
     for outcome in &e.outcomes {
         for (group, states) in &e.states {
             for &age in &e.ages {

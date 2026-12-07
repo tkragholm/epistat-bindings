@@ -81,7 +81,10 @@ def test_the_result_is_an_arrow_frame_any_library_takes():
     result = call("risk_difference", frame(), ages=[2, 4, 10], replicates=50, seed=1, by=["sex"])
     assert isinstance(result, epistat.ArrowFrame)
     assert len(result) == 9
-    assert result.column_names == ["axis", "level", "age", "estimate", "lower", "upper", "horizon"]
+    assert result.column_names == [
+        *["axis", "level", "age", "estimate", "lower", "upper", "horizon", "exposed", "comparator"],
+        *["n_exposed", "n_comparator", "events_exposed", "events_comparator", "replicates"],
+    ]
     # Each import shares the same buffers, so the result can be taken more than once.
     as_polars = pl.DataFrame(result)
     as_table = pa.table(result)

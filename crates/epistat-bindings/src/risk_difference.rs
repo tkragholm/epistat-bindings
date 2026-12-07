@@ -3,8 +3,8 @@
 //! each subgroup axis, with a clustered bootstrap.
 //!
 //! The estimate and the draws are those of
-//! [`epistat_survival::aalen_johansen::cell_risk_differences`]. The draw is
-//! one of two:
+//! [`epistat_survival::aalen_johansen::cell_risk_differences`], formed from
+//! the two arms of [`cell_incidences`]. The draw is one of two:
 //!
 //! - `shared`, the default: in each replicate one weight per cluster of the
 //!   whole frame is drawn and applied to every cell, so the draws of
@@ -61,7 +61,9 @@
 //! One row per cell and age: the whole frame first, as axis and level
 //! `overall`, then each level of each `by` column in the column's order. The
 //! columns are `axis`, `level`, `age`, `estimate`, `lower`, `upper`,
-//! `horizon`, and `draws` when asked for.
+//! `horizon`, `exposed`, `comparator`, `n_exposed`, `n_comparator`,
+//! `events_exposed`, `events_comparator`, `replicates`, and `draws` when asked
+//! for.
 //!
 //! - `estimate` is null past the cell's horizon, and at every age when an arm
 //!   of the cell has no row or no row has the cause.
@@ -71,19 +73,25 @@
 //!   Hyndman and Fan, at `level`. They are null where the estimate is, and
 //!   with fewer than three replicates, a minimum that keeps one or two draws
 //!   from passing for an interval.
-//! - `draws` holds the replicates' differences, null for a cell whose arm is
-//!   empty under the bootstrap's rule.
+//! - `exposed` and `comparator` are the two arms' incidences, null where the
+//!   estimate is.
+//! - `n_exposed` and `n_comparator` are the rows of each arm of the cell, and
+//!   `events_exposed` and `events_comparator` those with the cause at or
+//!   before the age. Both count rows, not weights.
+//! - `replicates` is the number of draws, 0 for a cell whose arm is empty
+//!   under the bootstrap's rule.
+//! - `draws` holds the replicates' differences, null for such a cell.
 
 use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
-use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
+use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_rng::replicate_seed;
 use epistat_survival::SurvData;
 use epistat_survival::aalen_johansen::{
-    BootstrapOptions, CellRiskDifference, Draw as Drawn, RowWindows, cell_risk_differences,
+    BootstrapOptions, CellIncidence, Draw as Drawn, RowWindows, cell_incidences,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -369,7 +377,7 @@ fn one_cell(
     rows: &[u32],
     seed: u64,
     params: &Params,
-) -> Result<CellRiskDifference> {
+) -> Result<CellIncidence> {
     let pick = |values: &[f64]| -> Vec<f64> { rows.iter().map(|&r| values[r as usize]).collect() };
     let time = pick(columns.time);
     let event: Vec<i32> = rows.iter().map(|&r| columns.event[r as usize]).collect();
@@ -386,7 +394,7 @@ fn one_cell(
     let data = builder.build()?;
     let n = u32::try_from(rows.len()).expect("a cell is rows of the frame");
     let window = RowWindows::new((0..n).collect(), vec![0, n], rows.len(), "cell")?;
-    let mut result = cell_risk_differences(
+    let mut result = cell_incidences(
         &data,
         &exposed,
         &window,
@@ -403,7 +411,7 @@ fn one_cell(
 /// # Errors
 ///
 /// For a frame the columns' readers refuse, see [`frame`], and data that
-/// [`cell_risk_differences`] refuses: a negative event code, a time or weight
+/// [`cell_incidences`] refuses: a negative event code, a time or weight
 /// that is not finite, a negative weight.
 pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let time = frame::f64s(batch, "time")?;
@@ -441,7 +449,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 batch.num_rows(),
                 "cell",
             )?;
-            cell_risk_differences(
+            cell_incidences(
                 &data,
                 &exposed,
                 &windows,
@@ -475,14 +483,40 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     };
     let level = Level::confidence(params.level)
         .map_err(|error| Error::input(format!("parameter level: {error}")))?;
-    Ok(table(
-        &cells.axis,
-        &cells.level,
-        &params.ages,
-        &results,
-        level,
-        params.draws,
-    ))
+    let counts: Vec<Counts> = (0..cells.axis.len())
+        .map(|c| {
+            let rows = &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
+            Counts::of(rows, &time, &event, &exposed, params)
+        })
+        .collect();
+    Ok(table(&cells, params, &results, &counts, level))
+}
+
+/// The rows of each arm of one cell, the exposed first, and those with the
+/// cause at or before each age.
+struct Counts {
+    rows: [i64; 2],
+    events: Vec<[i64; 2]>,
+}
+
+impl Counts {
+    fn of(rows: &[u32], time: &[f64], event: &[i32], exposed: &[bool], params: &Params) -> Self {
+        let mut out = Self {
+            rows: [0; 2],
+            events: vec![[0; 2]; params.ages.len()],
+        };
+        for &row in rows {
+            let row = row as usize;
+            let arm = usize::from(!exposed[row]);
+            out.rows[arm] += 1;
+            if u32::try_from(event[row]).is_ok_and(|code| code == params.cause) {
+                for (count, &age) in out.events.iter_mut().zip(&params.ages) {
+                    count[arm] += i64::from(time[row] <= age);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The percentile interval of `draws`, or nulls when it is undefined.
@@ -497,41 +531,56 @@ pub(crate) fn interval(draws: &[f64], level: Level) -> (Option<f64>, Option<f64>
 }
 
 fn table(
-    cell_axes: &[String],
-    cell_levels: &[String],
-    points: &[f64],
-    results: &[CellRiskDifference],
+    cells: &Cells,
+    params: &Params,
+    results: &[CellIncidence],
+    counts: &[Counts],
     level: Level,
-    with_draws: bool,
 ) -> RecordBatch {
-    let rows = results.len() * points.len();
-    let mut axis = Vec::with_capacity(rows);
-    let mut level_out = Vec::with_capacity(rows);
-    let mut age = Vec::with_capacity(rows);
-    let mut estimate = Vec::with_capacity(rows);
-    let mut lower = Vec::with_capacity(rows);
-    let mut upper = Vec::with_capacity(rows);
-    let mut horizon = Vec::with_capacity(rows);
+    let mut axis = Vec::new();
+    let mut level_out = Vec::new();
+    let mut age = Vec::new();
+    let mut values: [Vec<Option<f64>>; 6] = Default::default();
+    let mut whole: [Vec<i64>; 5] = Default::default();
     let mut draws = ListBuilder::new(Float64Builder::new());
-    for (cell, result) in results.iter().enumerate() {
-        for (a, &at) in points.iter().enumerate() {
-            axis.push(cell_axes[cell].as_str());
-            level_out.push(cell_levels[cell].as_str());
+    for (cell, (result, count)) in results.iter().zip(counts).enumerate() {
+        for (a, &at) in params.ages.iter().enumerate() {
+            axis.push(cells.axis[cell].as_str());
+            level_out.push(cells.level[cell].as_str());
             age.push(at);
-            let point = result.estimates[a];
-            estimate.push(point);
-            horizon.push(result.horizon);
-            let replicates = result.draws.get(a).map(Vec::as_slice);
-            let (low, high) = match (point, replicates) {
+            let arms = result.arms[a].filter(|_| result.horizon.is_some_and(|h| at <= h));
+            let replicates: Option<Vec<f64>> = result.draws[0]
+                .get(a)
+                .zip(result.draws[1].get(a))
+                .map(|(on, off)| on.iter().zip(off).map(|(e, c)| e - c).collect());
+            let (low, high) = match (arms, &replicates) {
                 (Some(_), Some(values)) => interval(values, level),
                 _ => (None, None),
             };
-            lower.push(low);
-            upper.push(high);
-            if with_draws {
+            for (column, value) in values.iter_mut().zip([
+                arms.map(|[exposed, comparator]| exposed - comparator),
+                low,
+                high,
+                result.horizon,
+                arms.map(|[exposed, _]| exposed),
+                arms.map(|[_, comparator]| comparator),
+            ]) {
+                column.push(value);
+            }
+            let n_replicates = replicates.as_ref().map_or(0, Vec::len);
+            for (column, value) in whole.iter_mut().zip([
+                count.rows[0],
+                count.rows[1],
+                count.events[a][0],
+                count.events[a][1],
+                i64::try_from(n_replicates).expect("the replicates are a u32"),
+            ]) {
+                column.push(value);
+            }
+            if params.draws {
                 match replicates {
                     Some(values) => {
-                        draws.values().append_slice(values);
+                        draws.values().append_slice(&values);
                         draws.append(true);
                     }
                     None => draws.append(false),
@@ -543,12 +592,26 @@ fn table(
         ("axis", Arc::new(StringArray::from(axis))),
         ("level", Arc::new(StringArray::from(level_out))),
         ("age", Arc::new(Float64Array::from(age))),
-        ("estimate", frame::optional_f64s(estimate)),
-        ("lower", frame::optional_f64s(lower)),
-        ("upper", frame::optional_f64s(upper)),
-        ("horizon", frame::optional_f64s(horizon)),
     ];
-    if with_draws {
+    for (name, column) in ["estimate", "lower", "upper", "horizon", "exposed", "comparator"]
+        .into_iter()
+        .zip(values)
+    {
+        columns.push((name, frame::optional_f64s(column)));
+    }
+    for (name, column) in [
+        "n_exposed",
+        "n_comparator",
+        "events_exposed",
+        "events_comparator",
+        "replicates",
+    ]
+    .into_iter()
+    .zip(whole)
+    {
+        columns.push((name, Arc::new(Int64Array::from(column))));
+    }
+    if params.draws {
         columns.push(("draws", Arc::new(draws.finish())));
     }
     RecordBatch::try_from_iter(columns).expect("columns of one length")
@@ -581,6 +644,13 @@ impl Estimator for RiskDifference {
         Column::required("lower", Type::Double),
         Column::required("upper", Type::Double),
         Column::required("horizon", Type::Double),
+        Column::required("exposed", Type::Double),
+        Column::required("comparator", Type::Double),
+        Column::required("n_exposed", Type::Integer),
+        Column::required("n_comparator", Type::Integer),
+        Column::required("events_exposed", Type::Integer),
+        Column::required("events_comparator", Type::Integer),
+        Column::required("replicates", Type::Integer),
         Column::optional("draws", Type::Doubles),
     ];
     type Params = Params;

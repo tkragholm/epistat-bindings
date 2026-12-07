@@ -10,7 +10,9 @@ test_that("the result has a row per cell and age", {
   result <- call_kind("risk_difference", frame, ages = c(2, 4, 10), replicates = 50, seed = 1,
                             by = "sex")
   expect_named(result, c("axis", "level", "age", "estimate", "lower", "upper",
-                         "horizon"))
+                         "horizon", "exposed", "comparator", "n_exposed",
+                         "n_comparator", "events_exposed", "events_comparator",
+                         "replicates"))
   expect_equal(result$level, rep(c("overall", "f", "m"), each = 3))
   male <- result[result$level == "m" & result$age == 10, ]
   expect_equal(male$horizon, 5)

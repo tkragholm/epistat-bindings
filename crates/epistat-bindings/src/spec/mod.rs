@@ -68,6 +68,16 @@
 //!
 //! Version 0.6 adds `ages` on an estimand of a kind that has no section of
 //! its own here, each age a call of its own with that reporting age.
+//!
+//! Version 0.7 adds on a `risk_difference`:
+//!
+//! - `ages`, the ages every reporting set is read at;
+//! - `slice`, the name of its calls' seeds;
+//! - `samples`, groups of people the caller selects and weighs, each a cell
+//!   of one frame with a column `sample`;
+//!
+//! and on an `equity` without `states`, `outcomes`, the event outcomes it
+//! keeps of the estimand it refines, and `ages`.
 
 mod estimands;
 mod outcomes;
@@ -106,7 +116,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 6;
+pub const MINOR: u32 = 7;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,6 +488,16 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
             && estimand.contains_key("ages")
         {
             found.push((at(&path, "ages"), 6));
+        }
+        let latest: &[&str] = match kind {
+            Some("risk_difference") => &["ages", "slice", "samples"],
+            Some("equity") if !estimand.contains_key("states") => &["outcomes", "ages"],
+            _ => &[],
+        };
+        for key in latest {
+            if estimand.contains_key(*key) {
+                found.push((at(&path, key), 7));
+            }
         }
         let later: &[&str] = match kind {
             Some("risk_difference") => &["interactions"],

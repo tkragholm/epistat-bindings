@@ -445,11 +445,11 @@ fn the_version_is_checked_first() {
     let m = refused(&with("version = \"0.5\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 6"),
+        m.contains("reads major version 0 up to minor version 7"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.5\"", "version = \"0.7\""), Kind::Spec),
+        &refused(&with("version = \"0.5\"", "version = \"0.8\""), Kind::Spec),
         "spec.version",
     );
     starts(
@@ -487,6 +487,80 @@ fn ages_that_fan_out_a_generic_estimand_need_version_0_6() {
     // A kind that takes ages itself is given them, in any version.
     let ratio = "\n[estimands.ratio_only]\nkind = \"risk_ratio\"\nages = [18.0]\n";
     assert!(spec::read(&format!("{EXAMPLE}{ratio}")).is_ok());
+}
+
+/// The example as version 0.7 with `section` added.
+fn as_version_0_7(section: &str) -> String {
+    format!(
+        "{}\n{section}",
+        with("version = \"0.5\"", "version = \"0.7\"")
+    )
+}
+
+#[test]
+fn the_keys_of_version_0_7_are_refused_in_an_older_file() {
+    let samples = "[estimands.checks]\nkind = \"risk_difference\"\n\
+                   outcomes = [\"school_completion\"]\n";
+    let mix = "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\n\
+               mix = \"cause\"\nmin_level_exposed = 5\nmin_group_exposed = 2\n";
+    for (section, key, value) in [
+        (samples, "checks.ages", "ages = [20]"),
+        (samples, "checks.slice", "slice = \"check:{label}\""),
+        (samples, "checks.samples", "samples = [\"resident\"]"),
+        (mix, "mix.outcomes", "outcomes = [\"school_completion\"]"),
+        (mix, "mix.ages", "ages = [20]"),
+    ] {
+        let section = format!("{section}{value}\n");
+        let m = refused(&format!("{EXAMPLE}\n{section}"), Kind::Spec);
+        starts(&m, &format!("estimands.{key}"));
+        assert!(m.contains("needs specification version 0.7"), "{m}");
+        assert!(spec::read(&as_version_0_7(&section)).is_ok(), "{section}");
+    }
+}
+
+#[test]
+fn the_rules_of_version_0_7_are_checked() {
+    let risk = "[estimands.checks]\nkind = \"risk_difference\"\n";
+    let one = "outcomes = [\"school_completion\"]\n";
+    let two = "outcomes = [\"school_completion\", \"first_idle_year\"]\n";
+    let refining = "of = \"main_risk\"\nby = [\"sex\", \"region\"]\n";
+    for (rest, value, key) in [
+        (one, "ages = [20, 20]", "ages[1]"),
+        (one, "ages = [40]", "ages"),
+        (one, "samples = [\"a\", \"a\"]", "samples[1]"),
+        (one, "samples = [\"\"]", "samples[0]"),
+        (one, "samples = [\"a\"]\nby = [\"sex\"]", "samples"),
+        (one, "samples = [\"a\"]\nscales = [\"ratio\"]", "samples"),
+        (refining, "samples = [\"a\"]", "samples"),
+        (one, "slice = \"\"", "slice"),
+        (one, "slice = \"check:{level}\"", "slice"),
+        (one, "slice = \"check\"\nscales = [\"ratio\"]", "slice"),
+        (two, "slice = \"check\"", "slice"),
+        (refining, "slice = \"check:{axis}\"", "slice"),
+        (refining, "slice = \"check:{label}\"", "slice"),
+        (
+            refining,
+            "slice = \"check:{axis}:{label}\"\ninteraction = true",
+            "slice",
+        ),
+    ] {
+        let m = refused(
+            &as_version_0_7(&format!("{risk}{rest}{value}\n")),
+            Kind::Spec,
+        );
+        starts(&m, &format!("estimands.checks.{key}"));
+    }
+    let mix = "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\n\
+               mix = \"cause\"\nmin_level_exposed = 5\nmin_group_exposed = 2\n";
+    for (value, key) in [
+        ("outcomes = [\"earnings\"]", "outcomes[0]"),
+        ("outcomes = [\"activity\"]", "states"),
+        ("ages = [20, 20]", "ages[1]"),
+        ("ages = [40]", "ages"),
+    ] {
+        let m = refused(&as_version_0_7(&format!("{mix}{value}\n")), Kind::Spec);
+        starts(&m, &format!("estimands.mix.{key}"));
+    }
 }
 
 #[test]

@@ -653,3 +653,89 @@ fn the_school_absence_contrasts_are_mean_differences_by_cell() {
     let decomposition = attendance.last().unwrap();
     assert!(!decomposition.runs);
 }
+
+/// The calls of estimand `name` in the example as version 0.7, with reporting
+/// sets and `section` added.
+fn planned_0_7(name: &str, section: &str) -> Vec<Call> {
+    let text = EXAMPLE
+        .replacen("version = \"0.5\"", "version = \"0.7\"", 1)
+        .replacen("\"all_cohorts\"", "\"observed_in_full\"", 1);
+    let spec = spec::read(&format!("{text}\n{section}")).unwrap();
+    plan(&spec, None)
+        .unwrap()
+        .into_iter()
+        .filter(|c| c.estimand == name)
+        .collect()
+}
+
+#[test]
+fn samples_are_the_levels_of_one_call_per_reporting_set() {
+    let calls = planned_0_7(
+        "checks",
+        "[estimands.checks]\nkind = \"risk_difference\"\noutcomes = [\"school_completion\"]\n\
+         samples = [\"resident\", \"complete\"]\nages = [20, 24]\nslice = \"check:{outcome}:{label}\"\n",
+    );
+    let slices: Vec<String> = calls.iter().map(|c| text(c, "slice")).collect();
+    assert_eq!(
+        slices,
+        [
+            "check:school_completion:school_completion",
+            "check:school_completion:school_completion_age_24_set"
+        ]
+    );
+    for (call, age) in calls.iter().zip([20.0, 24.0]) {
+        assert_eq!(call.reporting_age, Some(age));
+        assert_eq!(call.axis, None);
+        assert_eq!(call.columns.last().map(String::as_str), Some("sample"));
+        let params = Params::from_toml(&call.params_toml().unwrap()).unwrap();
+        assert_eq!(params.ages, [20.0, 24.0]);
+        assert_eq!(params.by, ["sample"]);
+        assert!(!params.overall && params.stratum.is_empty());
+        assert_eq!(text(call, "draw"), "per_cell");
+        assert!(call.note.as_ref().unwrap().contains("resident, complete"));
+    }
+}
+
+#[test]
+fn ages_and_a_slice_replace_those_of_a_refining_risk_difference() {
+    let calls = planned_0_7(
+        "levels",
+        "[estimands.levels]\nkind = \"risk_difference\"\nof = \"main_risk\"\nby = [\"sex\"]\n\
+         interactions = [{ by = \"sex\", low = \"a\", high = \"b\" }]\nages = [20, 24]\n\
+         slice = \"check:{axis}:{label}\"\n",
+    );
+    let levels = calls.iter().find(|c| c.kind == "risk_difference").unwrap();
+    assert_eq!(text(levels, "slice"), "check:sex:school_completion");
+    let ages = |call: &Call| call.params.as_ref().unwrap()["ages"].to_string();
+    assert_eq!(ages(levels), "[20.0, 24.0]");
+    // The interaction keeps its own slice and the set's own age.
+    let interaction = calls.iter().find(|c| c.kind == "heterogeneity").unwrap();
+    assert_eq!(
+        text(interaction, "slice"),
+        "interaction:school_completion:sex"
+    );
+    assert_eq!(ages(interaction), "[20.0]");
+}
+
+#[test]
+fn an_equity_without_states_keeps_the_outcomes_it_names_at_its_ages() {
+    let calls = planned_0_7(
+        "mix",
+        "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\nmix = \"cause\"\n\
+         min_level_exposed = 5\nmin_group_exposed = 2\noutcomes = [\"school_completion\"]\nages = [20, 24]\n",
+    );
+    let slices: Vec<String> = calls.iter().map(|c| text(c, "slice")).collect();
+    assert_eq!(
+        slices,
+        [
+            "equity:school_completion:region",
+            "equity:school_completion_age_24_set:region"
+        ]
+    );
+    for call in &calls {
+        assert_eq!(
+            call.params.as_ref().unwrap()["ages"].to_string(),
+            "[20.0, 24.0]"
+        );
+    }
+}
