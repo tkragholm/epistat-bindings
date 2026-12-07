@@ -5,9 +5,10 @@
 //! birth cohorts 10 a year. The estimate and the limits of its interval are
 //! each multiplied by the number of people and divided by the number of units.
 //! Without `people` the estimate is taken to be a total already, as a call of
-//! [`crate::totals`] gives it. Both numbers are held fixed, and a positive factor keeps the order of the draws, so
-//! the limits stay the percentiles they were. The sign is the estimate's. The
-//! totals restate the contrast and attribute nothing to the exposure beyond it.
+//! [`crate::totals`] gives it. Both numbers are held fixed, and a positive
+//! factor keeps the order of the draws, so the limits stay the percentiles they
+//! were. The sign is the estimate's. The totals restate the contrast and
+//! attribute nothing to the exposure beyond it.
 //!
 //! # The frame
 //!
