@@ -178,7 +178,7 @@ fn differences(people: [i64; 2], cohorts: [i64; 2]) -> RecordBatch {
 #[test]
 fn a_difference_is_restated_as_people_and_people_per_cohort() {
     let batch = differences([64, 64], [4, 4]);
-    let params = "people = \"exposed_people\"\nunits = \"cohorts\"\n";
+    let params = "people = \"exposed_people\"\nunits = \"cohorts\"\nkeep = [\"age\"]\n";
     let result = estimate("rescale", &[("rows", &batch)], params).unwrap();
     for (name, value) in [
         ("estimate", -0.25),
@@ -206,8 +206,16 @@ fn a_difference_is_restated_as_people_and_people_per_cohort() {
     let of_totals = estimate("rescale", &[("rows", &batch)], "units = \"cohorts\"\n").unwrap();
     assert_eq!(doubles(&of_totals, "total")[0], Some(-0.25));
     assert_eq!(doubles(&of_totals, "per_unit_upper")[0], Some(0.03125));
-    let error = estimate("rescale", &[("rows", &batch)], "").unwrap_err();
-    assert!(error.message.contains("at least one"), "{}", error.message);
+    for (params, message) in [
+        ("", "at least one"),
+        (
+            "units = \"cohorts\"\nkeep = [\"lower\"]",
+            "a column of the result itself",
+        ),
+    ] {
+        let error = estimate("rescale", &[("rows", &batch)], params).unwrap_err();
+        assert!(error.message.contains(message), "{}", error.message);
+    }
 }
 
 #[test]

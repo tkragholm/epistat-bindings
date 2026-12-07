@@ -19,11 +19,11 @@
 //! | `estimate`, `lower`, `upper` | double | the estimate per person and its limits; a null is undefined |
 //! | the `people` column | double or integer, with `people` | the number of people of the row, not negative |
 //! | the `units` column | double or integer, with `units` | the number of units those people make up, positive |
-//! | `axis`, `level`, `age`, `key`, `part`, `value` | any, optional | the identity of the row, passed on |
+//! | each of `keep` | any | passed on, such as the age of the row or its number of events |
 //!
 //! # The result
 //!
-//! One row per row of the frame, in its order: the identity columns it has,
+//! One row per row of the frame, in its order: the columns of `keep`,
 //! `estimate`, `lower` and `upper` as they were, `people` and `units`, then
 //! `total`, `total_lower` and `total_upper`, and `per_unit`,
 //! `per_unit_lower` and `per_unit_upper`. `people` is null without the
@@ -36,6 +36,7 @@ use arrow_array::{ArrayRef, RecordBatch};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::descriptives::distinct;
 use crate::error::{Error, Result};
 use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type, read_params};
 use crate::frame;
@@ -50,7 +51,25 @@ pub struct Params {
     /// The column of the number of units, such as birth cohorts, the total is
     /// divided by.
     pub units: Option<String>,
+    /// The columns passed on as they are, to name the rows and to judge them.
+    #[serde(default)]
+    pub keep: Vec<String>,
 }
+
+/// The columns the call itself writes.
+const WRITTEN: [&str; 11] = [
+    "estimate",
+    "lower",
+    "upper",
+    "people",
+    "units",
+    "total",
+    "total_lower",
+    "total_upper",
+    "per_unit",
+    "per_unit_lower",
+    "per_unit_upper",
+];
 
 /// The estimator `rescale`.
 pub struct Rescale;
@@ -68,21 +87,11 @@ impl Estimator for Rescale {
             Column::required("upper", Type::Double),
             Column::required("<people>", Type::Number),
             Column::required("<units>", Type::Number),
-            Column::optional("axis", Type::Any),
-            Column::optional("level", Type::Any),
-            Column::optional("age", Type::Any),
-            Column::optional("key", Type::Any),
-            Column::optional("part", Type::Any),
-            Column::optional("value", Type::Any),
+            Column::required("<keep>", Type::Any),
         ],
     }];
     const RESULT: &'static [Column] = &[
-        Column::optional("axis", Type::Any),
-        Column::optional("level", Type::Any),
-        Column::optional("age", Type::Any),
-        Column::optional("key", Type::Any),
-        Column::optional("part", Type::Any),
-        Column::optional("value", Type::Any),
+        Column::optional("<keep>", Type::Any),
         Column::required("estimate", Type::Double),
         Column::required("lower", Type::Double),
         Column::required("upper", Type::Double),
@@ -103,6 +112,12 @@ impl Estimator for Rescale {
             return Err(Error::input(
                 "parameters people and units: name at least one of the two",
             ));
+        }
+        distinct("keep", &params.keep)?;
+        if let Some(name) = params.keep.iter().find(|n| WRITTEN.contains(&n.as_str())) {
+            return Err(Error::input(format!(
+                "parameter keep: {name} is a column of the result itself"
+            )));
         }
         Ok(params)
     }
@@ -149,10 +164,11 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         ("lower", "total_lower", "per_unit_lower"),
         ("upper", "total_upper", "per_unit_upper"),
     ];
-    let mut columns: Vec<(&str, ArrayRef)> = ["axis", "level", "age", "key", "part", "value"]
-        .into_iter()
-        .filter_map(|name| Some((name, Arc::clone(batch.column_by_name(name)?))))
-        .collect();
+    let mut columns: Vec<(&str, ArrayRef)> = params
+        .keep
+        .iter()
+        .map(|name| Ok((name.as_str(), Arc::clone(frame::column(batch, name)?))))
+        .collect::<Result<_>>()?;
     let mut totals: Vec<(&str, ArrayRef)> = Vec::new();
     let mut per_unit: Vec<(&str, ArrayRef)> = Vec::new();
     for (name, total_name, unit_name) in estimates {
