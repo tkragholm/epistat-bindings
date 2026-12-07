@@ -503,12 +503,15 @@ fn the_keys_of_version_0_7_are_refused_in_an_older_file() {
                    outcomes = [\"school_completion\"]\n";
     let mix = "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\n\
                mix = \"cause\"\nmin_level_exposed = 5\nmin_group_exposed = 2\n";
+    let means = "[estimands.fixed]\nkind = \"mean_difference\"\noutcomes = [\"earnings\"]\n";
     for (section, key, value) in [
         (samples, "checks.ages", "ages = [20]"),
         (samples, "checks.slice", "slice = \"check:{label}\""),
         (samples, "checks.samples", "samples = [\"resident\"]"),
         (mix, "mix.outcomes", "outcomes = [\"school_completion\"]"),
         (mix, "mix.ages", "ages = [20]"),
+        (means, "fixed.ages", "ages = [20]"),
+        (means, "fixed.slice", "slice = \"fixed:{label}\""),
     ] {
         let section = format!("{section}{value}\n");
         let m = refused(&format!("{EXAMPLE}\n{section}"), Kind::Spec);
@@ -560,6 +563,20 @@ fn the_rules_of_version_0_7_are_checked() {
     ] {
         let m = refused(&as_version_0_7(&format!("{mix}{value}\n")), Kind::Spec);
         starts(&m, &format!("estimands.mix.{key}"));
+    }
+    let means = "[estimands.fixed]\nkind = \"mean_difference\"\noutcomes = [\"earnings\"]\n";
+    for (value, key) in [
+        ("ages = [20, 20]", "ages[1]"),
+        ("ages = [20]\nprofile_ages = { from = 20, to = 24 }", "ages"),
+        ("slice = \"fixed\"", "slice"),
+        ("slice = \"fixed:{label}:{axis}\"", "slice"),
+        (
+            "slice = \"fixed:{label}\"\nmargins = [\"any_wage\"]",
+            "slice",
+        ),
+    ] {
+        let m = refused(&as_version_0_7(&format!("{means}{value}\n")), Kind::Spec);
+        starts(&m, &format!("estimands.fixed.{key}"));
     }
 }
 

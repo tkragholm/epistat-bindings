@@ -718,6 +718,24 @@ fn ages_and_a_slice_replace_those_of_a_refining_risk_difference() {
 }
 
 #[test]
+fn ages_and_a_slice_replace_those_of_a_mean_difference() {
+    let calls = planned_0_7(
+        "fixed",
+        "[estimands.fixed]\nkind = \"mean_difference\"\noutcomes = [\"earnings\"]\n\
+         statistics = [\"mean\"]\nages = [20, 24]\nslice = \"fixed:{outcome}:{label}\"\n",
+    );
+    let [call] = calls.as_slice() else {
+        panic!("one call for the one measure");
+    };
+    let label = call.label.as_ref().unwrap();
+    assert_eq!(text(call, "slice"), format!("fixed:earnings:{label}"));
+    assert_eq!(
+        call.params.as_ref().unwrap()["ages"].to_string(),
+        "[20.0, 24.0]"
+    );
+}
+
+#[test]
 fn an_equity_without_states_keeps_the_outcomes_it_names_at_its_ages() {
     let calls = planned_0_7(
         "mix",

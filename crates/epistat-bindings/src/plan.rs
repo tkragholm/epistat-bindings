@@ -67,7 +67,9 @@
 //!
 //! The `slice` of a `risk_difference` replaces `primary:<label>`,
 //! `primary:<axis>:<label>` and `subgroup:<axis>:<label>` in the table, with
-//! `{label}`, `{outcome}` and `{axis}` in it replaced.
+//! `{label}`, `{outcome}` and `{axis}` in it replaced. That of a
+//! `mean_difference` replaces `primary:<measure>:all`, with `{label}`, the
+//! measure, and `{outcome}` replaced.
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -835,7 +837,13 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
     for outcome in &e.outcomes {
         let declared = &spec.outcomes[outcome];
         let ages: Vec<f64> = e.profile_ages.map_or_else(
-            || declared.reported_at.clone(),
+            || {
+                if e.ages.is_empty() {
+                    declared.reported_at.clone()
+                } else {
+                    e.ages.clone()
+                }
+            },
             |range| {
                 crate::spec::Grid {
                     from: range.from,
@@ -855,7 +863,13 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
             }
             params.insert(
                 "slice".into(),
-                toml::Value::String(format!("primary:{measure}:all")),
+                toml::Value::String(
+                    e.slice
+                        .as_deref()
+                        .unwrap_or("primary:{label}:all")
+                        .replace("{label}", measure)
+                        .replace("{outcome}", outcome),
+                ),
             );
             calls.push(Call {
                 estimand: name.to_owned(),

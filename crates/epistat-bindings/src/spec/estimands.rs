@@ -175,6 +175,13 @@ pub struct MeanDifference {
     /// from version 0.2.
     #[serde(default)]
     pub cumulative: bool,
+    /// The ages compared, from version 0.7, in place of the outcome's
+    /// `reported_at`; not with `profile_ages`.
+    #[serde(default)]
+    pub ages: Vec<f64>,
+    /// The slice of the calls' seeds, from version 0.7, with `{label}`, the
+    /// measure, and `{outcome}` replaced by the call's own.
+    pub slice: Option<String>,
 }
 
 fn every_statistic() -> Vec<Statistic> {
@@ -844,6 +851,30 @@ fn check_mean_difference(path: &str, e: &MeanDifference, time: &Time) -> Result<
             ));
         }
         check_on_axis(&key, &[ages.from, ages.to], time)?;
+        if !e.ages.is_empty() {
+            return Err(Error::spec(
+                &at(path, "ages"),
+                "names the ages compared, and profile_ages names others",
+            ));
+        }
+    }
+    check_read_at(&at(path, "ages"), &e.ages, time)?;
+    let Some(slice) = &e.slice else {
+        return Ok(());
+    };
+    let key = at(path, "slice");
+    if !e.margins.is_empty() {
+        return Err(Error::spec(
+            &key,
+            "names the seeds of the measures, and the margins have seeds of their own",
+        ));
+    }
+    check_slice(&key, slice, &["{label}", "{outcome}"])?;
+    if !slice.contains("{label}") {
+        return Err(Error::spec(
+            &key,
+            "the measures would share seeds; name {label} in it",
+        ));
     }
     Ok(())
 }
@@ -1448,8 +1479,22 @@ fn check_within_family(
     Ok(())
 }
 
-/// The placeholders of a risk difference's `slice`.
-const SLICE_NAMES: [&str; 3] = ["{label}", "{outcome}", "{axis}"];
+/// Refuse a slice that is empty or has a placeholder not among `names`.
+fn check_slice(key: &str, slice: &str, names: &[&str]) -> Result<()> {
+    let left = names
+        .iter()
+        .fold(slice.to_owned(), |text, name| text.replace(name, ""));
+    if slice.is_empty() || left.contains(['{', '}']) {
+        return Err(Error::spec(
+            key,
+            format!(
+                "\"{slice}\" is not a slice; its placeholders are {}",
+                names.join(", ")
+            ),
+        ));
+    }
+    Ok(())
+}
 
 fn check_risk_difference(path: &str, e: &RiskDifference, time: &Time) -> Result<()> {
     check_read_at(&at(path, "ages"), &e.ages, time)?;
@@ -1488,18 +1533,7 @@ fn check_risk_difference(path: &str, e: &RiskDifference, time: &Time) -> Result<
             "names the seeds of the levels, and interaction draws them under another",
         ));
     }
-    let left = SLICE_NAMES
-        .iter()
-        .fold(slice.clone(), |text, name| text.replace(name, ""));
-    if slice.is_empty() || left.contains(['{', '}']) {
-        return Err(Error::spec(
-            &key,
-            format!(
-                "\"{slice}\" is not a slice; its placeholders are {}",
-                SLICE_NAMES.join(", ")
-            ),
-        ));
-    }
+    check_slice(&key, slice, &["{label}", "{outcome}", "{axis}"])?;
     let names_outcome = slice.contains("{label}") || slice.contains("{outcome}");
     if (e.of.is_some() || e.outcomes.len() > 1) && !names_outcome {
         return Err(Error::spec(

@@ -77,7 +77,8 @@
 //!   of one frame with a column `sample`;
 //!
 //! and on an `equity` without `states`, `outcomes`, the event outcomes it
-//! keeps of the estimand it refines, and `ages`.
+//! keeps of the estimand it refines, and `ages`; and on a `mean_difference`,
+//! `ages`, in place of the outcome's `reported_at`, and `slice`.
 
 mod estimands;
 mod outcomes;
@@ -491,6 +492,7 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         }
         let latest: &[&str] = match kind {
             Some("risk_difference") => &["ages", "slice", "samples"],
+            Some("mean_difference") => &["ages", "slice"],
             Some("equity") if !estimand.contains_key("states") => &["outcomes", "ages"],
             _ => &[],
         };

@@ -404,7 +404,9 @@ sensitivity analyses:
   so that two estimands over the same outcomes do not share a stream.
 
 An `equity` without `states` takes `outcomes`, the event outcomes it keeps of
-the estimand it refines, and `ages` in the same way.
+the estimand it refines, and `ages` in the same way. A `mean_difference`
+takes `ages` and `slice`, with `{label}` the measure, so that a profile can be
+read again at chosen ages in other people.
 
 Considered and rejected: a filter language for the samples, which would have
 to express reweighting, and one estimand per sample, which repeats a section
