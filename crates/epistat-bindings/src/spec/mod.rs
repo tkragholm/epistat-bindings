@@ -97,6 +97,9 @@
 //! own.
 //!
 //! Version 0.9 adds the kind `hazard_ratio`.
+//!
+//! Version 0.10 adds the kind `missed_exposure`. The minor version is a number
+//! of its own, so 0.10 comes after 0.9 and is not 0.1.
 
 mod estimands;
 mod outcomes;
@@ -135,7 +138,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 9;
+pub const MINOR: u32 = 10;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -539,6 +542,9 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         }
         if kind == Some("hazard_ratio") {
             found.push((at(&path, "kind"), 9));
+        }
+        if kind == Some("missed_exposure") {
+            found.push((at(&path, "kind"), 10));
         }
         let newest: &[&str] = match kind {
             Some("state_occupation") => &["ages", "slice", "time_in_state_slice"],

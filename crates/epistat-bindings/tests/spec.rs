@@ -445,11 +445,11 @@ fn the_version_is_checked_first() {
     let m = refused(&with("version = \"0.5\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 9"),
+        m.contains("reads major version 0 up to minor version 10"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.5\"", "version = \"0.10\""), Kind::Spec),
+        &refused(&with("version = \"0.5\"", "version = \"0.11\""), Kind::Spec),
         "spec.version",
     );
     starts(

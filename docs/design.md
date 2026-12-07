@@ -256,6 +256,18 @@ share a call. It has no covariates, since a comparison group is weighted or
 matched before it, and no bootstrap, since the family-robust standard error
 serves a log hazard ratio.
 
+`missed_exposure` reads risk differences and corrects them for exposed people
+the records missed, who are counted among the comparators. The sensitivity is
+estimated elsewhere, so each row brings its own sample of it, such as the
+replicates of a `concordance`, and the limits carry its error beside that of the
+difference. The caller pairs each difference with a sensitivity and a prevalence
+of the same people, and decides whether the correction may be shown, since both
+are choices of the study. A sensitivity that implies more exposed people than
+there are gives no correction: the point is null, and such draws are counted in
+`discarded`. Considered and rejected: a seed per row or per call. The rows of
+such a table are read against each other, and with shared draws they do not
+differ by chance.
+
 `incidence_curves` gives the curves a `risk_difference` reads at its ages, with
 the weight and the people at risk at every exit time. A figure draws them, and a
 disclosure rule reads from the people at risk how far each may be drawn. It has
@@ -496,6 +508,9 @@ Version 0.8 added what a study needs to read one outcome twice:
   a disclosure rule ask how many.
 
 Version 0.9 added the kind `hazard_ratio`.
+
+Version 0.10 added the kind `missed_exposure`. The parts of a version are
+numbers, so 0.10 follows 0.9.
 
 Considered and rejected for version 0.7: a filter language for the samples, which would have
 to express reweighting, and one estimand per sample, which repeats a section

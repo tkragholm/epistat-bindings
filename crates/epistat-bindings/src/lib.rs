@@ -46,6 +46,7 @@ estimator::registry! {
     markov_test: [MarkovTest],
     mean_contrasts: [MeanContrasts],
     mean_difference: [MeanDifference],
+    missed_exposure: [MissedExposure],
     negative_control: [NegativeControl],
     rank_sets: [RankSets, PrevalenceRankSets],
     rescale: [Rescale],
