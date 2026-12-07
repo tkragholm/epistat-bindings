@@ -43,6 +43,7 @@
 //! | `weight` | double, optional | case weight, finite and not negative; 1 when absent |
 //! | `exposed` | Boolean | the arm |
 //! | `family` | integer or text | the cluster of the bootstrap: a code from 0, or a label |
+//! | the `unit` column | integer or text, with `unit` | whom the row is of, when one person has several rows in a window: a code from 0, or a label |
 //!
 //! A row whose value is not observed enters no statistic of that value, and
 //! its cluster still takes part in the draw. A row whose weight is 0 counts
@@ -61,9 +62,13 @@
 //! arm, the smallest among a pool's windows; `n_usable_exposed` and
 //! `n_usable_comparator`, those with a positive weight too, and
 //! `n_nonzero_exposed` and `n_nonzero_comparator`, those whose value is not
-//! zero, null on a pool; and `replicates`, the defined draws of the
+//! zero, null on a pool; `n_units_exposed` and `n_units_comparator`, the
+//! distinct units among the observed rows of a window, null without `unit` and
+//! on a pool; and `replicates`, the defined draws of the
 //! difference, on every row. A contrast's counts other than `replicates` are
 //! null. `draws` holds the draws of a `difference` row with `draws = true`.
+
+use std::collections::HashSet;
 
 use arrow_array::RecordBatch;
 use epistat_core::Level;
@@ -115,6 +120,9 @@ pub struct Params {
     pub seed: u64,
     /// The slice whose seed the draws take.
     pub slice: Option<String>,
+    /// The column of the units whose number each window also gives, such as the
+    /// people behind the years of life the rows are.
+    pub unit: Option<String>,
     /// How each replicate's seed comes from the slice.
     #[serde(default)]
     pub seeding: Seeding,
@@ -335,6 +343,39 @@ fn windows(batch: &RecordBatch, params: &Params) -> Result<Vec<Vec<u32>>> {
         .collect())
 }
 
+/// The distinct units of each arm with an observed value, per value column and
+/// window, or no number without `unit`.
+fn unit_counts(
+    batch: &RecordBatch,
+    params: &Params,
+    exposed: &[bool],
+    columns: &[Vec<f64>],
+    windows: &[Vec<u32>],
+) -> Result<Vec<[Option<i64>; 2]>> {
+    let Some(name) = &params.unit else {
+        return Ok(vec![[None; 2]; columns.len() * windows.len()]);
+    };
+    let units = frame::clusters(batch, name)?;
+    let of = |column: &Vec<f64>| -> Vec<[Option<i64>; 2]> {
+        let distinct = |rows: &Vec<u32>| {
+            let mut seen: [HashSet<u32>; 2] = Default::default();
+            for row in rows.iter().map(|&row| row as usize) {
+                if !column[row].is_nan() {
+                    seen[usize::from(!exposed[row])].insert(units[row]);
+                }
+            }
+            seen.map(|units| count(units.len()))
+        };
+        windows.iter().map(distinct).collect()
+    };
+    // The levels of a category are observed in the same rows.
+    if params.category.is_some() {
+        let first = columns.first().map_or_default(of);
+        return Ok(first.repeat(columns.len()));
+    }
+    Ok(columns.iter().flat_map(of).collect())
+}
+
 fn count(n: usize) -> Option<i64> {
     i64::try_from(n).ok()
 }
@@ -357,6 +398,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let window_views: Vec<&[u32]> = windows.iter().map(Vec::as_slice).collect();
     let statistics = exact_mean_contrasts(&arm_rows, &views, &window_views, &seeds)
         .map_err(|error| Error::input(error.to_string()))?;
+    let units = unit_counts(batch, params, &rows.exposed, &columns, &windows)?;
     let keys = params.window_keys();
     let position = |key: &str| keys.iter().position(|k| *k == key).unwrap_or(0);
     let names = params.names();
@@ -370,6 +412,8 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             "n_usable_comparator",
             "n_nonzero_exposed",
             "n_nonzero_comparator",
+            "n_units_exposed",
+            "n_units_comparator",
             "replicates",
         ],
     );
@@ -379,7 +423,8 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                     key: &str,
                     difference: &Replicated,
                     arms: Option<[Option<f64>; 2]>,
-                    counts: [Option<i64>; 6]| {
+                    counts: [Option<i64>; 6],
+                    units: [Option<i64>; 2]| {
         let defined: Vec<f64> = difference.defined().collect();
         let (lower, upper) = match difference.point() {
             Some(_) => interval(&defined, level),
@@ -395,6 +440,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             ]
         };
         let mut all_counts = counts.to_vec();
+        all_counts.extend(units);
         all_counts.push(replicates);
         out.push(LongRow {
             identity: identity("difference"),
@@ -437,6 +483,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                     count(e.nonzero),
                     count(c.nonzero),
                 ],
+                units[v * n_windows + w],
             );
         }
         for pool in &params.pools {
@@ -457,6 +504,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                     None,
                     None,
                 ],
+                [None; 2],
             );
         }
         for contrast in &params.contrasts {
@@ -464,7 +512,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 .difference
                 .difference(&of(position(&contrast.of[1])).difference)
                 .map_err(|error| Error::input(error.to_string()))?;
-            push(value, "contrast", &contrast.key, &difference, None, [None; 6]);
+            push(value, "contrast", &contrast.key, &difference, None, [None; 6], [None; 2]);
         }
     }
     Ok(out.finish())
@@ -488,6 +536,7 @@ impl Estimator for MeanContrasts {
             Column::optional("weight", Type::Double),
             Column::required("exposed", Type::Boolean),
             Column::required("family", Type::Cluster),
+            Column::required("<unit>", Type::Cluster),
         ],
     }];
     const RESULT: &'static [Column] = &[
@@ -504,6 +553,8 @@ impl Estimator for MeanContrasts {
         Column::required("n_usable_comparator", Type::Integer),
         Column::required("n_nonzero_exposed", Type::Integer),
         Column::required("n_nonzero_comparator", Type::Integer),
+        Column::required("n_units_exposed", Type::Integer),
+        Column::required("n_units_comparator", Type::Integer),
         Column::required("replicates", Type::Integer),
         Column::required("draws", Type::Doubles),
     ];

@@ -278,6 +278,50 @@ draws = true
 }
 
 #[test]
+fn a_unit_with_several_rows_in_a_window_counts_once() {
+    let panel = panel();
+    let params = "category = \"status\"\nlevels = [\"employed\", \"neet\"]\n\
+        windows = [{ key = \"all\", from = 18, to = 21 }, { key = \"18\", from = 18 }]\n\
+        pools = [{ key = \"both\", of = [\"all\", \"18\"] }]\nreplicates = 0\nseed = 1\n";
+    let without = estimate("mean_contrasts", &[("rows", &panel)], params).unwrap();
+    assert!(
+        counts(&without, "n_units_exposed")
+            .iter()
+            .all(Option::is_none)
+    );
+    // Two rows to a family, which is the unit here.
+    let with = format!("{params}unit = \"family\"\n");
+    let result = estimate("mean_contrasts", &[("rows", &panel)], &with).unwrap();
+    assert_eq!(doubles(&result, "estimate"), doubles(&without, "estimate"));
+    let of = |level: &str, window: &str, name: &str| {
+        counts(&result, name)[row(&result, level, window, "difference")]
+    };
+    let families = |keep: &dyn Fn(usize) -> bool| {
+        let found: std::collections::BTreeSet<usize> = (0..400)
+            .filter(|i| i % 9 != 0 && keep(*i))
+            .map(|i| i / 2)
+            .collect();
+        Some(i64::try_from(found.len()).unwrap())
+    };
+    for level in ["employed", "neet"] {
+        assert_eq!(
+            of(level, "all", "n_units_exposed"),
+            families(&|i| i % 3 == 0)
+        );
+        assert_eq!(
+            of(level, "all", "n_units_comparator"),
+            families(&|i| i % 3 != 0)
+        );
+        assert_eq!(
+            of(level, "18", "n_units_comparator"),
+            families(&|i| i % 3 != 0 && i % 4 == 0)
+        );
+        assert_eq!(of(level, "both", "n_units_exposed"), None);
+    }
+    assert!(of("neet", "all", "n_units_comparator") < of("neet", "all", "n_comparator"));
+}
+
+#[test]
 fn bad_parameters_are_refused() {
     let batch = panel();
     for (params, says) in [

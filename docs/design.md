@@ -459,7 +459,10 @@ Version 0.8 added what a study needs to read one outcome twice:
   not be a state at an age: a band of school marks is a column of the people.
   Each column and age is a call of its own;
 - the kind `balance`, and `weight` on a `descriptives`, for the tables that set
-  a comparison group beside the people it is weighted to.
+  a comparison group beside the people it is weighted to;
+- `unit` on a `mean_contrasts`, the number of people behind rows that are years
+  of life. A share over person-years may rest on few people, and its reader and
+  a disclosure rule ask how many.
 
 Considered and rejected for version 0.7: a filter language for the samples, which would have
 to express reweighting, and one estimand per sample, which repeats a section

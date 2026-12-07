@@ -536,6 +536,7 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
             Some("state_occupation") => &["ages", "slice", "time_in_state_slice"],
             Some("kitagawa") => &["mediator_columns", "ages"],
             Some("descriptives") => &["weight"],
+            Some("mean_contrasts") => &["unit"],
             _ => &[],
         };
         for key in newest {
