@@ -212,20 +212,29 @@ fn plan_one(spec: &Spec, name: &str, calls: &mut Vec<Call>, depth: usize) -> Res
 }
 
 /// The columns a described column stands for: `<value>` is the column, or the
-/// columns, that the parameter `value` names, and any other name is itself.
+/// columns, that the parameter `value` names, as a string, a list or the
+/// values of a table, and none without the parameter. Any other name is
+/// itself.
 fn named_by(column: &str, params: &toml::Table) -> Vec<String> {
-    let value = column
+    let Some(param) = column
         .strip_prefix('<')
         .and_then(|rest| rest.strip_suffix('>'))
-        .and_then(|param| params.get(param));
-    match value {
+    else {
+        return vec![column.to_owned()];
+    };
+    match params.get(param) {
         Some(toml::Value::String(name)) => vec![name.clone()],
+        Some(toml::Value::Table(names)) => names
+            .values()
+            .filter_map(toml::Value::as_str)
+            .map(str::to_owned)
+            .collect(),
         Some(toml::Value::Array(names)) => names
             .iter()
             .filter_map(toml::Value::as_str)
             .map(str::to_owned)
             .collect(),
-        _ => vec![column.to_owned()],
+        _ => Vec::new(),
     }
 }
 

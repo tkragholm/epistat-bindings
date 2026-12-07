@@ -561,6 +561,20 @@ pub fn observed_f64s(batch: &RecordBatch, name: &str) -> Result<Vec<Option<f64>>
     Ok(scatter(&keep, &values))
 }
 
+/// A Boolean column whose null marks a value that is not observed, with
+/// `None` for a null.
+///
+/// # Errors
+///
+/// For a missing column or another type.
+pub fn observed_bools(batch: &RecordBatch, name: &str) -> Result<Vec<Option<bool>>> {
+    let array = column(batch, name)?;
+    match array.data_type() {
+        DataType::Boolean => Ok(array.as_boolean().iter().collect()),
+        other => Err(wrong_type(name, other, "a Boolean column")),
+    }
+}
+
 /// A grouping column whose null puts a row in no group: the levels of the
 /// rows that have one, as [`levels`] orders them, and each row's code.
 ///

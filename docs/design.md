@@ -228,6 +228,19 @@ its `assignment` rows give. Like the share bootstrap with its `slice`, the
 null models draw from the root seed unless given `null_slice`. The result stacks these parts in one frame, marked by `part`, because they
 all come from one fit and a second call would refit it.
 
+`descriptives` and `flow` hold no estimator. `descriptives` gives the counts,
+shares, means and standard deviations of a baseline table by the levels of
+named columns, and `flow` the people left after each of a sequence of
+criteria. They are here so that a study's descriptive tables come from the
+same specification, frames and runs as its estimates. A share is read over
+the people in whom the column is observed, or with `among` over those with
+another flag, since most shares of a descriptive table have a denominator of
+their own. `descriptives` takes no weights: a weighted mean of one arm is a row of
+`mean_contrasts`, which also gives its interval. `flow` reads a criterion only
+for the people who reach it, because what decides a later criterion is often
+not looked up for the people an earlier one excluded, and a row may stand for
+several people, so that a frame can hold a group known only by its size.
+
 ## Clusters
 
 Every bootstrap draws one weight per cluster, from the `family` column. A

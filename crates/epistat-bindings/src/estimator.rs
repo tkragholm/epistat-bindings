@@ -303,9 +303,15 @@ fn declared(columns: &[Column], result: &RecordBatch) -> bool {
     let schema = result.schema();
     let mut next = 0;
     for field in schema.fields() {
+        // A column's own name comes before a pattern that also matches it.
         let Some(at) = columns[next..]
             .iter()
-            .position(|column| column.matches(field.name()))
+            .position(|column| column.name == field.name())
+            .or_else(|| {
+                columns[next..]
+                    .iter()
+                    .position(|column| column.matches(field.name()))
+            })
         else {
             return false;
         };

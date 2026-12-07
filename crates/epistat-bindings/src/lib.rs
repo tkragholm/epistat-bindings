@@ -34,8 +34,10 @@ pub mod spec;
 estimator::registry! {
     combine: [Combine],
     concordance: [Concordance, OutcomeGap],
+    descriptives: [Descriptives],
     e_value: [EValue],
     equity: [Equity],
+    flow: [Flow],
     heterogeneity: [Heterogeneity],
     kitagawa: [Kitagawa],
     markov_test: [MarkovTest],
