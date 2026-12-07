@@ -348,28 +348,37 @@ dependencies = [
 [[package]]
 name = "epistat-core"
 version = "0.1.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
+dependencies = [
+ "epistat-simd",
+]
 
 [[package]]
 name = "epistat-epi"
 version = "0.1.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-linalg",
+ "epistat-optim",
  "epistat-rng",
  "epistat-stats",
+ "rayon",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "epistat-glm"
 version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
  "epistat-inference",
  "epistat-linalg",
+ "epistat-optim",
+ "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
@@ -378,11 +387,12 @@ dependencies = [
 [[package]]
 name = "epistat-inference"
 version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
  "epistat-linalg",
  "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
@@ -391,10 +401,11 @@ dependencies = [
 [[package]]
 name = "epistat-linalg"
 version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "dyn-stack",
  "epistat-core",
+ "epistat-simd",
  "epistat-stats",
  "faer",
  "thiserror 2.0.21",
@@ -403,10 +414,11 @@ dependencies = [
 [[package]]
 name = "epistat-optim"
 version = "0.2.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
  "epistat-rng",
+ "epistat-simd",
  "rayon",
 ]
 
@@ -423,30 +435,42 @@ dependencies = [
 [[package]]
 name = "epistat-rng"
 version = "0.2.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
+ "epistat-simd",
 ]
 
 [[package]]
 name = "epistat-sequences"
 version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
  "epistat-optim",
  "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
 ]
 
 [[package]]
+name = "epistat-simd"
+version = "0.1.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
+dependencies = [
+ "fearless_simd",
+]
+
+[[package]]
 name = "epistat-stats"
 version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
+ "epistat-optim",
+ "epistat-simd",
  "rayon",
  "thiserror 2.0.21",
 ]
@@ -454,7 +478,7 @@ dependencies = [
 [[package]]
 name = "epistat-survival"
 version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#b80e662ffee1c7e1101b5a6ddb3a9f799c847bea"
+source = "git+https://github.com/tkragholm/epistat?branch=main#d0672e497708b0df9fff81dc33eff5337cda57f1"
 dependencies = [
  "epistat-core",
  "epistat-glm",
@@ -462,6 +486,7 @@ dependencies = [
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
@@ -576,6 +601,12 @@ dependencies = [
  "qd",
  "reborrow",
 ]
+
+[[package]]
+name = "fearless_simd"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "629c9d6b6f30b5604089e0980f4d924a013aacb1654a6cdf5d3d852224f68651"
 
 [[package]]
 name = "find-msvc-tools"

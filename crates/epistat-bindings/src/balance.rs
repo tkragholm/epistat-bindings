@@ -21,7 +21,7 @@
 //!
 //! [`epistat_epi::balance::smd`]. The reference sample gives every sample the
 //! same `sd`, so that a difference between samples is one of the means and not
-//! of how much the covariate varies after matching or weighting [1]. The variance ratio is that of
+//! of how much the covariate varies after matching or weighting (reference 1). The variance ratio is that of
 //! the arms of the sample itself, with its weights as reliability weights,
 //! [`epistat_stats::weighted::try_variance`].
 //!
