@@ -746,6 +746,8 @@ fn a_generic_slice_names_the_outcome_and_age_of_each_call() {
         slices,
         ["kin:school_completion:20", "kin:school_completion:24"]
     );
+    // The value column is the one the parameter names.
+    assert_eq!(calls[0].columns, ["done", "exposed", "family"]);
 }
 
 #[test]

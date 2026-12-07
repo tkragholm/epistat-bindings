@@ -210,6 +210,24 @@ fn plan_one(spec: &Spec, name: &str, calls: &mut Vec<Call>, depth: usize) -> Res
     Ok(())
 }
 
+/// The columns a described column stands for: `<value>` is the column, or the
+/// columns, that the parameter `value` names, and any other name is itself.
+fn named_by(column: &str, params: &toml::Table) -> Vec<String> {
+    let value = column
+        .strip_prefix('<')
+        .and_then(|rest| rest.strip_suffix('>'))
+        .and_then(|param| params.get(param));
+    match value {
+        Some(toml::Value::String(name)) => vec![name.clone()],
+        Some(toml::Value::Array(names)) => names
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        _ => vec![column.to_owned()],
+    }
+}
+
 /// The calls of an estimand of a kind with no section of its own: one per
 /// outcome, one per call of the estimand it reads (`of`), or one. Each takes
 /// the section's parameters, and of `[inference]` the replicates, seed and
@@ -265,7 +283,10 @@ fn generic(
         outcome,
         reporting_age: None,
         axis: None,
-        columns: columns.clone(),
+        columns: columns
+            .iter()
+            .flat_map(|column| named_by(column, &params))
+            .collect(),
         params: Some(params),
         runs: true,
         note: Some(description.summary.to_owned()),
