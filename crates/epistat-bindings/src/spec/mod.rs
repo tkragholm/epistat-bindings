@@ -84,6 +84,17 @@
 //! builder `population.exits`, death and emigration, an event builder. And in
 //! the `slice` of an estimand of a kind that has no section of its own,
 //! `{outcome}` and `{age}` are replaced by those of each call.
+//!
+//! Version 0.8 adds on a `state_occupation`:
+//!
+//! - `ages`, the ages read in place of the outcome's `reported_at`;
+//! - `slice` and `time_in_state_slice`, the names of the seeds of the
+//!   occupation and of the time in state, so that two estimands over one
+//!   outcome draw streams of their own;
+//!
+//! and on a `kitagawa`, `mediator_columns`, columns of the frame split over
+//! in place of a state outcome at an age, and `ages`, each a split of its
+//! own.
 
 mod estimands;
 mod outcomes;
@@ -122,7 +133,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 7;
+pub const MINOR: u32 = 8;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -516,6 +527,16 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         for key in latest {
             if estimand.contains_key(*key) {
                 found.push((at(&path, key), 7));
+            }
+        }
+        let newest: &[&str] = match kind {
+            Some("state_occupation") => &["ages", "slice", "time_in_state_slice"],
+            Some("kitagawa") => &["mediator_columns", "ages"],
+            _ => &[],
+        };
+        for key in newest {
+            if estimand.contains_key(*key) {
+                found.push((at(&path, key), 8));
             }
         }
         let later: &[&str] = match kind {

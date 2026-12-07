@@ -654,11 +654,54 @@ fn the_school_absence_contrasts_are_mean_differences_by_cell() {
     assert!(!decomposition.runs);
 }
 
-/// The calls of estimand `name` in the example as version 0.7, with reporting
+#[test]
+fn a_kitagawa_splits_over_each_column_at_each_age() {
+    let calls = planned(
+        "split",
+        "[estimands.split]\nkind = \"kitagawa\"\noutcomes = [\"school_completion\"]\n\
+         mediator_columns = [\"absence\", \"marks\"]\nages = [20, 24]\nreplicates = 0\n",
+    );
+    let slices: Vec<String> = calls.iter().map(|c| text(c, "slice")).collect();
+    assert_eq!(
+        slices,
+        [
+            "gap_decomposition|school_completion|absence|20",
+            "gap_decomposition|school_completion|marks|20",
+            "gap_decomposition|school_completion|absence|24",
+            "gap_decomposition|school_completion|marks|24",
+        ]
+    );
+    assert_eq!(calls[1].axis.as_deref(), Some("marks"));
+    assert_eq!(calls[2].reporting_age, Some(24.0));
+    assert_eq!(calls[1].columns[..2], ["school_completion", "marks"]);
+    assert_eq!(text(&calls[1], "by"), "marks");
+}
+
+#[test]
+fn a_state_occupation_takes_ages_and_slices_of_its_own() {
+    let calls = planned(
+        "finer",
+        "[estimands.finer]\nkind = \"state_occupation\"\noutcomes = [\"activity\"]\n\
+         also = [\"time_in_state\"]\nages = [20]\nslice = \"finer:{outcome}\"\n\
+         time_in_state_slice = \"years:{outcome}\"\n",
+    );
+    assert_eq!(calls.len(), 1);
+    let params =
+        epistat_bindings::state_occupation::Params::from_toml(&calls[0].params_toml().unwrap())
+            .unwrap();
+    assert_eq!(params.ages, [20.0]);
+    assert_eq!(params.slice.as_deref(), Some("finer:activity"));
+    assert_eq!(
+        params.time_in_state_slice.as_deref(),
+        Some("years:activity")
+    );
+}
+
+/// The calls of estimand `name` in the example as version 0.8, with reporting
 /// sets and `section` added.
-fn planned_0_7(name: &str, section: &str) -> Vec<Call> {
+fn planned(name: &str, section: &str) -> Vec<Call> {
     let text = EXAMPLE
-        .replacen("version = \"0.5\"", "version = \"0.7\"", 1)
+        .replacen("version = \"0.5\"", "version = \"0.8\"", 1)
         .replacen("\"all_cohorts\"", "\"observed_in_full\"", 1);
     let spec = spec::read(&format!("{text}\n{section}")).unwrap();
     plan(&spec, None)
@@ -670,7 +713,7 @@ fn planned_0_7(name: &str, section: &str) -> Vec<Call> {
 
 #[test]
 fn samples_are_the_levels_of_one_call_per_reporting_set() {
-    let calls = planned_0_7(
+    let calls = planned(
         "checks",
         "[estimands.checks]\nkind = \"risk_difference\"\noutcomes = [\"school_completion\"]\n\
          samples = [\"resident\", \"complete\"]\nages = [20, 24]\nslice = \"check:{outcome}:{label}\"\n",
@@ -698,7 +741,7 @@ fn samples_are_the_levels_of_one_call_per_reporting_set() {
 
 #[test]
 fn ages_and_a_slice_replace_those_of_a_refining_risk_difference() {
-    let calls = planned_0_7(
+    let calls = planned(
         "levels",
         "[estimands.levels]\nkind = \"risk_difference\"\nof = \"main_risk\"\nby = [\"sex\"]\n\
          interactions = [{ by = \"sex\", low = \"a\", high = \"b\" }]\nages = [20, 24]\n\
@@ -719,7 +762,7 @@ fn ages_and_a_slice_replace_those_of_a_refining_risk_difference() {
 
 #[test]
 fn ages_and_a_slice_replace_those_of_a_mean_difference() {
-    let calls = planned_0_7(
+    let calls = planned(
         "fixed",
         "[estimands.fixed]\nkind = \"mean_difference\"\noutcomes = [\"earnings\"]\n\
          statistics = [\"mean\"]\nages = [20, 24]\nslice = \"fixed:{outcome}:{label}\"\n",
@@ -740,7 +783,7 @@ fn a_generic_slice_names_the_outcome_and_age_of_each_call() {
     let section = "[estimands.kin]\nkind = \"resampled_mean_difference\"\n\
                    outcomes = [\"school_completion\"]\nages = [20, 24]\nvalue = \"done\"\n\
                    slice = \"kin:{outcome}:{age}\"\n";
-    let calls = planned_0_7("kin", section);
+    let calls = planned("kin", section);
     let slices: Vec<String> = calls.iter().map(|c| text(c, "slice")).collect();
     assert_eq!(
         slices,
@@ -752,7 +795,7 @@ fn a_generic_slice_names_the_outcome_and_age_of_each_call() {
 
 #[test]
 fn an_equity_without_states_keeps_the_outcomes_it_names_at_its_ages() {
-    let calls = planned_0_7(
+    let calls = planned(
         "mix",
         "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\nmix = \"cause\"\n\
          min_level_exposed = 5\nmin_group_exposed = 2\noutcomes = [\"school_completion\"]\nages = [20, 24]\n",

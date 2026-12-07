@@ -135,6 +135,16 @@ pub struct StateOccupation {
     #[serde(default)]
     pub by: Vec<String>,
     pub replicates: Option<u32>,
+    /// The ages read, from version 0.8, in place of the outcome's
+    /// `reported_at`.
+    #[serde(default)]
+    pub ages: Vec<f64>,
+    /// The slice of the calls' seeds, from version 0.8, with `{outcome}`
+    /// replaced. Without it the slice is the outcome's name.
+    pub slice: Option<String>,
+    /// The slice of the seeds of the time in state, from version 0.8, with
+    /// `{outcome}` replaced. Without it the slice follows from `slice`.
+    pub time_in_state_slice: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -391,6 +401,14 @@ pub struct Kitagawa {
     pub mediator: Option<String>,
     pub mediator_age: Option<f64>,
     pub replicates: Option<u32>,
+    /// Columns of the frame whose values are the levels, from version 0.8,
+    /// in place of `mediator` and `mediator_age`. Each is a split of its own.
+    #[serde(default)]
+    pub mediator_columns: Vec<String>,
+    /// The points the values are read at, from version 0.8, in place of
+    /// `age`.
+    #[serde(default)]
+    pub ages: Vec<f64>,
 }
 
 /// A linear model of a value on the exposure with an intercept per family,
@@ -745,6 +763,7 @@ pub(super) fn check(
                 check_years(&at(&path, "birth_years"), e.birth_years)?;
                 check_negative_control(&path, e)?;
             }
+            Estimand::StateOccupation(e) => check_state_occupation(&path, e, time)?,
             Estimand::MarkovTest(e) => check_markov(&path, e, outcomes, time)?,
             Estimand::Kitagawa(e) => check_kitagawa(&path, e, outcomes, time)?,
             Estimand::WithinFamily(e) => check_within_family(&path, e, outcomes, time)?,
@@ -785,7 +804,7 @@ pub(super) fn check(
                 check_increasing(&at(&path, "mark_cuts"), &e.mark_cuts)?;
             }
             Estimand::Generic(e) => check_generic(&path, e, estimands, outcomes)?,
-            _ => {}
+            Estimand::WeightsRecomputed(_) => {}
         }
     }
     Ok(())
@@ -829,6 +848,31 @@ fn check_generic(
         }
     }
     check_distinct(&at(path, "by"), &e.by)
+}
+
+fn check_state_occupation(path: &str, e: &StateOccupation, time: &Time) -> Result<()> {
+    check_read_at(&at(path, "ages"), &e.ages, time)?;
+    let expectancy = at(path, "time_in_state_slice");
+    if e.time_in_state_slice.is_some() && !e.also.contains(&AlsoReport::TimeInState) {
+        return Err(Error::spec(
+            &expectancy,
+            "the estimand does not report the time in state (also)",
+        ));
+    }
+    for (key, slice) in [
+        (at(path, "slice"), &e.slice),
+        (expectancy, &e.time_in_state_slice),
+    ] {
+        let Some(slice) = slice else { continue };
+        check_slice(&key, slice, &["{outcome}"])?;
+        if e.outcomes.len() > 1 && !slice.contains("{outcome}") {
+            return Err(Error::spec(
+                &key,
+                "the outcomes would share seeds; name {outcome} in it",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check_mean_difference(path: &str, e: &MeanDifference, time: &Time) -> Result<()> {
@@ -1359,7 +1403,13 @@ fn check_kitagawa(
     outcomes: &BTreeMap<String, Outcome>,
     time: &Time,
 ) -> Result<()> {
-    let ages: Vec<f64> = e.age.into_iter().collect();
+    if e.age.is_some() && !e.ages.is_empty() {
+        return Err(Error::spec(
+            &at(path, "ages"),
+            "is read in place of age, and the estimand gives both",
+        ));
+    }
+    let ages: Vec<f64> = e.age.into_iter().chain(e.ages.iter().copied()).collect();
     let none = BTreeMap::new();
     let values = Values {
         of: e.of.as_ref(),
@@ -1370,6 +1420,12 @@ fn check_kitagawa(
         ages: &ages,
     };
     let given = e.age.is_some() || e.mediator.is_some() || e.mediator_age.is_some();
+    if e.outcomes.is_empty() && !e.mediator_columns.is_empty() {
+        return Err(Error::spec(
+            &at(path, "mediator_columns"),
+            "is read with outcomes, and the estimand names none",
+        ));
+    }
     if e.outcomes.is_empty() && given {
         let key = if e.age.is_some() { "age" } else { "mediator" };
         return Err(Error::spec(
@@ -1379,6 +1435,16 @@ fn check_kitagawa(
     }
     if !check_values(path, &values, outcomes, time)? {
         return Ok(());
+    }
+    if !e.mediator_columns.is_empty() {
+        let key = at(path, "mediator_columns");
+        if e.mediator.is_some() || e.mediator_age.is_some() {
+            return Err(Error::spec(
+                &key,
+                "is read in place of mediator and mediator_age, and the estimand gives both",
+            ));
+        }
+        return check_distinct(&key, &e.mediator_columns);
     }
     let key = at(path, "mediator");
     let Some(mediator) = &e.mediator else {

@@ -52,7 +52,9 @@
 //! `replicate_seed(seed, 2)` and `replicate_seed(seed, 3)`. With `slice`, by
 //! the rule of [`crate::seed`] under the root `seed`, the occupation of an arm
 //! takes the slice `<slice>:<arm>` and its time in state
-//! `<slice>:expectancy:<arm>`, so the two draw separate streams.
+//! `<slice>:expectancy:<arm>`, so the two draw separate streams. With
+//! `time_in_state_slice` the time in state takes `<time_in_state_slice>:<arm>`
+//! instead, for a study that names the two streams itself.
 //!
 //! # The result
 //!
@@ -60,7 +62,7 @@
 //! occupation before the time in state, the ages in the order given and the
 //! states in the order of `states`. The columns are `arm`, `measure`
 //! (`occupation` or `time_in_state`), `age`, `state`, `estimate`, `lower`,
-//! `upper` and `at_risk`, and `draws` when asked for.
+//! `upper`, `at_risk` and `replicates`, and `draws` when asked for.
 //!
 //! - The occupation at an age is the probability after the last stop time of
 //!   the arm at or before the age, and the initial distribution before the
@@ -75,12 +77,13 @@
 //!   Hyndman and Fan, at `level`. They are null where the estimate is, with
 //!   fewer than three replicates, and for the occupation before the first
 //!   stop time, where each replicate holds its own opening distribution.
+//! - `replicates` counts the draws the interval reads, 0 where there are none.
 //! - `draws` holds the replicates' values, null where the interval is.
 
 use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
-use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
+use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_rng::replicate_seed;
 use epistat_survival::SurvData;
@@ -113,6 +116,9 @@ pub struct Params {
     pub level: f64,
     /// The slice whose seeds the draws take, see the module documentation.
     pub slice: Option<String>,
+    /// The slice whose seeds the draws of the time in state take, in place of
+    /// the one `slice` gives them.
+    pub time_in_state_slice: Option<String>,
     /// Whether the result also holds the restricted mean time in each state
     /// from `origin` to each age.
     #[serde(default)]
@@ -146,8 +152,9 @@ impl Params {
     ///
     /// For text that does not parse, an unknown or missing key, and a value
     /// out of its domain: no age, an age that is not finite, no state, a
-    /// state named twice, a level outside (0, 1), and a time in state without
-    /// a finite origin or with an age before it.
+    /// state named twice, a level outside (0, 1), a time in state without a
+    /// finite origin or with an age before it, and a slice of the time in
+    /// state without the time in state.
     pub fn from_toml(text: &str) -> Result<Self> {
         let value: toml::Table = toml::from_str(text)
             .map_err(|error| Error::input(format!("the parameters are not valid TOML: {error}")))?;
@@ -187,6 +194,10 @@ impl Params {
                     "parameter ages: {age} is before the origin, {origin}"
                 )));
             }
+        } else if self.time_in_state_slice.is_some() {
+            return Err(Error::input(
+                "parameter time_in_state_slice: the call gives no time in state",
+            ));
         }
         Ok(())
     }
@@ -274,7 +285,7 @@ const EMPTY: Cell = Cell {
 
 /// The seeds of an arm's occupation and time in state.
 fn seeds(params: &Params, arm: usize, name: &str) -> (u64, u64) {
-    match &params.slice {
+    let (occupation, time_in_state) = match &params.slice {
         Some(slice) => (
             slice_seed(params.seed, &format!("{slice}:{name}"), 0),
             slice_seed(params.seed, &format!("{slice}:expectancy:{name}"), 0),
@@ -283,7 +294,12 @@ fn seeds(params: &Params, arm: usize, name: &str) -> (u64, u64) {
             replicate_seed(params.seed, arm as u64),
             replicate_seed(params.seed, arm as u64 + 2),
         ),
-    }
+    };
+    let named = params
+        .time_in_state_slice
+        .as_ref()
+        .map(|slice| slice_seed(params.seed, &format!("{slice}:{name}"), 0));
+    (occupation, named.unwrap_or(time_in_state))
 }
 
 /// The position of the last of `times` at or before `age`, if any.
@@ -526,6 +542,7 @@ struct Table {
     lower: Vec<Option<f64>>,
     upper: Vec<Option<f64>>,
     at_risk: Vec<Option<f64>>,
+    replicates: Vec<i64>,
     draws: Vec<Option<Vec<f64>>>,
 }
 
@@ -551,6 +568,9 @@ impl Table {
         };
         self.lower.push(low);
         self.upper.push(high);
+        let drawn = cell.draws.as_ref().map_or(0, Vec::len);
+        self.replicates
+            .push(i64::try_from(drawn).expect("counts fit an i64"));
         self.draws.push(cell.draws.clone());
     }
 
@@ -564,6 +584,7 @@ impl Table {
             ("lower", frame::optional_f64s(self.lower)),
             ("upper", frame::optional_f64s(self.upper)),
             ("at_risk", frame::optional_f64s(self.at_risk)),
+            ("replicates", Arc::new(Int64Array::from(self.replicates))),
         ];
         if with_draws {
             let mut draws = ListBuilder::new(Float64Builder::new());
@@ -611,6 +632,7 @@ impl Estimator for StateOccupation {
         Column::required("lower", Type::Double),
         Column::required("upper", Type::Double),
         Column::required("at_risk", Type::Double),
+        Column::required("replicates", Type::Integer),
         Column::optional("draws", Type::Doubles),
     ];
     type Params = Params;

@@ -106,6 +106,9 @@ fn a_family_without_a_row_used_is_not_drawn() {
     for column in ["gap_lower", "gap_upper", "composition_lower", "rate_upper"] {
         assert_eq!(floats(&plain, column), floats(&with_missing, column));
     }
+    assert_eq!(ints(&plain, "dropped"), [0, 0]);
+    assert_eq!(ints(&with_missing, "dropped"), [2, 2]);
+    assert_eq!(ints(&with_missing, "n_exposed"), [4, 4]);
 }
 
 #[test]
@@ -118,7 +121,7 @@ fn without_replicates_the_intervals_are_null_and_an_empty_arm_gives_no_row() {
     let exposed_only = people(&[]).slice(0, 4);
     let result = call("kitagawa", &exposed_only, &params).unwrap();
     assert_eq!(result.num_rows(), 0);
-    assert_eq!(result.num_columns(), 17);
+    assert_eq!(result.num_columns(), 18);
 }
 
 #[test]

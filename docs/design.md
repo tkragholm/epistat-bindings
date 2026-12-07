@@ -442,7 +442,16 @@ The builder `population.exits` gives death and emigration as event outcomes.
 The exit an outcome reads is its event, and the other exit is treated as
 `[time]` says.
 
-Considered and rejected: a filter language for the samples, which would have
+Version 0.8 added what a study needs to read one outcome twice:
+
+- `ages`, `slice` and `time_in_state_slice` on a `state_occupation`. A
+  sensitivity analysis on another grid is a second estimand over the same
+  outcome, and without names of its own it would draw the first one's seeds;
+- `mediator_columns` and `ages` on a `kitagawa`. The levels split over need
+  not be a state at an age: a band of school marks is a column of the people.
+  Each column and age is a call of its own.
+
+Considered and rejected for version 0.7: a filter language for the samples, which would have
 to express reweighting, and one estimand per sample, which repeats a section
 for each restriction.
 

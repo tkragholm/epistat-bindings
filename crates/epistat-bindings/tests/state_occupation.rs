@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, BooleanArray, Float64Array, Int32Array, ListArray, RecordBatch, StringArray,
+    Array, ArrayRef, BooleanArray, Float64Array, Int32Array, Int64Array, ListArray, RecordBatch,
+    StringArray,
 };
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
@@ -191,6 +192,13 @@ fn the_draws_are_the_bootstrap_of_the_arm_from_its_seed() {
     let expected: Vec<f64> = (0..20).map(|r| direct.values[r * 15 + 3 + 1]).collect();
     assert_eq!(values.values().to_vec(), expected);
     assert!(draws.is_null(0), "no draws before the first stop");
+    let replicates = result
+        .column_by_name("replicates")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .unwrap();
+    assert_eq!((replicates.value(0), replicates.value(4)), (0, 20));
 }
 
 #[test]
@@ -220,6 +228,40 @@ fn a_slice_names_each_arms_seed() {
         .value(4);
     let draws = draws.as_any().downcast_ref::<Float64Array>().unwrap();
     assert_eq!(draws.value(0), direct.values[3 + 1]);
+}
+
+#[test]
+fn the_time_in_state_takes_a_slice_of_its_own() {
+    let drawn = |slices: &str| {
+        let result = call(
+            "state_occupation",
+            &stays(),
+            &params(&format!("time_in_state = true\norigin = 0.0\n{slices}")),
+        )
+        .unwrap();
+        (floats(&result, "lower"), texts(&result, "measure"))
+    };
+    let (plain, measure) = drawn("slice = \"model\"\n");
+    let (same, _) = drawn("slice = \"model\"\ntime_in_state_slice = \"model:expectancy\"\n");
+    assert_eq!(plain, same, "the default written out");
+    let (other, _) = drawn("slice = \"model\"\ntime_in_state_slice = \"years\"\n");
+    let of = |values: &[Option<f64>], name: &str| -> Vec<Option<f64>> {
+        values
+            .iter()
+            .zip(&measure)
+            .filter(|(_, m)| *m == name)
+            .map(|(v, _)| *v)
+            .collect()
+    };
+    assert_eq!(of(&plain, "occupation"), of(&other, "occupation"));
+    assert_ne!(of(&plain, "time_in_state"), of(&other, "time_in_state"));
+    let error = call(
+        "state_occupation",
+        &stays(),
+        &params("time_in_state_slice = \"years\"\n"),
+    )
+    .unwrap_err();
+    assert!(error.message.contains("time_in_state_slice"), "{error:?}");
 }
 
 #[test]

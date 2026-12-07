@@ -58,7 +58,8 @@
 //! `composition`, `rate`, `unmatched`, `composition_share`, `levels` and
 //! `unmatched_levels` (the levels both arms hold and those one arm holds),
 //! `n_exposed` and `n_comparator` (the rows with a value and a level in each
-//! arm), the percentile intervals `gap_lower` to `rate_upper` (type 7 of
+//! arm), `dropped` (the rows without one of them, in either arm), the
+//! percentile intervals `gap_lower` to `rate_upper` (type 7 of
 //! Hyndman and Fan at `level`, of the replicates with a decomposition, null
 //! with fewer than three) and `replicates` (those replicates).
 //! `composition_share` is the composition part over the gap, null where the
@@ -193,11 +194,13 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     // first; then the rows that enter them.
     let mut point = vec![[[0_i128; 2]; 2]; n_levels];
     let mut counts = [0_i64; 2];
+    let mut dropped = 0_i64;
     let mut used = Vec::new();
     let overflow =
         |error: epistat_stats::Error| Error::input(format!("a fixed-point total: {error}"));
     for row in 0..batch.num_rows() {
         let (Some(value), Some(level)) = (values[row], levels[row]) else {
+            dropped += 1;
             continue;
         };
         let arm = usize::from(!rows.exposed[row]);
@@ -322,6 +325,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         table.unmatched_levels.push(count(decomposition.unmatched));
         table.n_exposed.push(counts[0]);
         table.n_comparator.push(counts[1]);
+        table.dropped.push(dropped);
         table.gap_limits.push(limits(&|d| d.gap));
         table
             .composition_limits
@@ -344,6 +348,7 @@ struct Table {
     unmatched_levels: Vec<i64>,
     n_exposed: Vec<i64>,
     n_comparator: Vec<i64>,
+    dropped: Vec<i64>,
     gap_limits: Vec<(Option<f64>, Option<f64>)>,
     composition_limits: Vec<(Option<f64>, Option<f64>)>,
     rate_limits: Vec<(Option<f64>, Option<f64>)>,
@@ -375,6 +380,7 @@ impl Table {
                 "n_comparator",
                 Arc::new(Int64Array::from(self.n_comparator)),
             ),
+            ("dropped", Arc::new(Int64Array::from(self.dropped))),
             ("gap_lower", lower(&self.gap_limits)),
             ("gap_upper", upper(&self.gap_limits)),
             ("composition_lower", lower(&self.composition_limits)),
@@ -415,6 +421,7 @@ impl Estimator for Kitagawa {
         Column::required("unmatched_levels", Type::Integer),
         Column::required("n_exposed", Type::Integer),
         Column::required("n_comparator", Type::Integer),
+        Column::required("dropped", Type::Integer),
         Column::required("gap_lower", Type::Double),
         Column::required("gap_upper", Type::Double),
         Column::required("composition_lower", Type::Double),

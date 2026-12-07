@@ -445,11 +445,11 @@ fn the_version_is_checked_first() {
     let m = refused(&with("version = \"0.5\"", "version = \"1\""), Kind::Spec);
     starts(&m, "spec.version");
     assert!(
-        m.contains("reads major version 0 up to minor version 7"),
+        m.contains("reads major version 0 up to minor version 8"),
         "{m}"
     );
     starts(
-        &refused(&with("version = \"0.5\"", "version = \"0.8\""), Kind::Spec),
+        &refused(&with("version = \"0.5\"", "version = \"0.9\""), Kind::Spec),
         "spec.version",
     );
     starts(
@@ -591,6 +591,84 @@ fn the_rules_of_version_0_7_are_checked() {
         let m = refused(&as_version_0_7(&format!("{means}{value}\n")), Kind::Spec);
         starts(&m, &format!("estimands.fixed.{key}"));
     }
+}
+
+/// The example as version 0.8 with `section` added.
+fn as_version_0_8(section: &str) -> String {
+    format!(
+        "{}\n{section}",
+        with("version = \"0.5\"", "version = \"0.8\"")
+    )
+}
+
+const FINER: &str = "[estimands.finer]\nkind = \"state_occupation\"\noutcomes = [\"activity\"]\n\
+                     also = [\"time_in_state\"]\n";
+const SPLIT: &str = "[estimands.split]\nkind = \"kitagawa\"\noutcomes = [\"school_completion\"]\n";
+
+#[test]
+fn the_keys_of_version_0_8_are_refused_in_an_older_file() {
+    let by_column = format!("{SPLIT}age = 20\n");
+    let by_age = format!("{SPLIT}mediator = \"activity\"\nmediator_age = 18\n");
+    for (section, key, value) in [
+        (FINER, "finer.ages", "ages = [20]"),
+        (FINER, "finer.slice", "slice = \"finer\""),
+        (
+            FINER,
+            "finer.time_in_state_slice",
+            "time_in_state_slice = \"years\"",
+        ),
+        (
+            &by_column,
+            "split.mediator_columns",
+            "mediator_columns = [\"marks\"]",
+        ),
+        (&by_age, "split.ages", "ages = [20, 24]"),
+    ] {
+        let section = format!("{section}{value}\n");
+        let m = refused(&as_version_0_7(&section), Kind::Spec);
+        starts(&m, &format!("estimands.{key}"));
+        assert!(m.contains("needs specification version 0.8"), "{m}");
+        assert!(spec::read(&as_version_0_8(&section)).is_ok(), "{section}");
+    }
+}
+
+#[test]
+fn the_rules_of_version_0_8_are_checked() {
+    for (section, value, key) in [
+        (FINER, "ages = [40]", "finer.ages"),
+        (FINER, "ages = [20, 20]", "finer.ages[1]"),
+        (FINER, "slice = \"finer:{label}\"", "finer.slice"),
+        (
+            SPLIT,
+            "age = 20\nages = [24]\nmediator_columns = [\"marks\"]",
+            "split.ages",
+        ),
+        (
+            SPLIT,
+            "age = 20\nmediator = \"activity\"\nmediator_columns = [\"marks\"]",
+            "split.mediator_columns",
+        ),
+        (
+            SPLIT,
+            "age = 20\nmediator_columns = [\"marks\", \"marks\"]",
+            "split.mediator_columns[1]",
+        ),
+    ] {
+        let m = refused(&as_version_0_8(&format!("{section}{value}\n")), Kind::Spec);
+        starts(&m, &format!("estimands.{key}"));
+    }
+    let both = FINER.replace("[\"activity\"]", "[\"activity\", \"weekly_activity\"]");
+    let m = refused(
+        &as_version_0_8(&format!("{both}slice = \"finer\"\n")),
+        Kind::Spec,
+    );
+    starts(&m, "estimands.finer.slice");
+    let alone = FINER.replace("also = [\"time_in_state\"]\n", "");
+    let m = refused(
+        &as_version_0_8(&format!("{alone}time_in_state_slice = \"years\"\n")),
+        Kind::Spec,
+    );
+    starts(&m, "estimands.finer.time_in_state_slice");
 }
 
 #[test]

@@ -60,7 +60,7 @@
 //! | `e_value` | one per reporting set of the estimand it refines, on the result of its `risk_ratio` call | none |
 //! | `school_absence` | `mean_difference` calls: one for the whole frame and one per `by` axis, then two per completion age and one per band of each | `absence:grades_<first>_<last>:<axis>`, `absence:<sample>:<age>:overall`, `absence:<sample>:<age>:<band>` |
 //! | `markov_test` | one per outcome | `markov_test\|<outcome>`, then `\|<from>\|<to>\|<arm>` per transition and arm |
-//! | `kitagawa` | one per value | `gap_decomposition\|<value>` |
+//! | `kitagawa` | one per value, and per column of `mediator_columns` and age of `ages` when given | `gap_decomposition\|<value>`, then `\|<column>` and `\|<age>` |
 //! | `within_family` | one per value, age and specification; a specification with `values` only at those | `sibling_lpm:<specification>:<value>:<age>` |
 //! | `negative_control` | one per value | `negative_control:<value>` |
 //! | `sequence_typology` | one, and one more on the shorter window with `sensitivity_window_end` | `trajectory_types`, and `typology_stability` with the replicate for the stability check; the null models draw from the root seed itself; the window's `typology_window_comparison` |
@@ -70,7 +70,9 @@
 //! `{label}`, `{outcome}` and `{axis}` in it replaced. That of a
 //! `mean_difference` replaces `primary:<measure>:all`, with `{label}`, the
 //! measure, and `{outcome}` replaced, and that of a `heterogeneity` replaces
-//! `heterogeneity:<label>:<axis>`.
+//! `heterogeneity:<label>:<axis>`. The `slice` of a `state_occupation`, with
+//! `{outcome}` replaced, replaces `<outcome>`, and its `time_in_state_slice`
+//! replaces all before the arm in the slice of the time in state.
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -696,10 +698,22 @@ fn state_occupation(
         }
     }
     let mut params = toml::Table::new();
-    params.insert("ages".into(), values(&declared.reported_at));
+    let ages = if e.ages.is_empty() {
+        &declared.reported_at
+    } else {
+        &e.ages
+    };
+    let named = |slice: &str| toml::Value::String(slice.replace("{outcome}", outcome));
+    params.insert("ages".into(), values(ages));
     params.insert("states".into(), values(&states));
     params.extend(inference(spec, replicates));
-    params.insert("slice".into(), toml::Value::String(outcome.to_owned()));
+    params.insert(
+        "slice".into(),
+        named(e.slice.as_deref().unwrap_or("{outcome}")),
+    );
+    if let Some(slice) = &e.time_in_state_slice {
+        params.insert("time_in_state_slice".into(), named(slice));
+    }
     params.insert("time_in_state".into(), toml::Value::Boolean(time_in_state));
     if time_in_state {
         params.insert("origin".into(), toml::Value::Float(spec.time.start));
@@ -1316,8 +1330,20 @@ fn markov_test(spec: &Spec, name: &str, e: &MarkovTest, calls: &mut Vec<Call>) {
 }
 
 fn kitagawa(spec: &Spec, name: &str, e: &Kitagawa, calls: &mut Vec<Call>) {
-    let (Some(age), Some(mediator), Some(mediator_age)) = (e.age, &e.mediator, e.mediator_age)
-    else {
+    let ages: Vec<f64> = e.age.into_iter().chain(e.ages.iter().copied()).collect();
+    // Each split: the column of the levels, and what it holds.
+    let splits: Vec<(&String, String)> = match (&e.mediator, e.mediator_age) {
+        (Some(mediator), Some(age)) => vec![(
+            mediator,
+            format!("{mediator} holds the state of {mediator} at {age}"),
+        )],
+        _ => e
+            .mediator_columns
+            .iter()
+            .map(|column| (column, format!("{column} is a column of the people")))
+            .collect(),
+    };
+    if ages.is_empty() || splits.is_empty() {
         calls.push(not_run(
             name,
             "kitagawa".into(),
@@ -1326,7 +1352,7 @@ fn kitagawa(spec: &Spec, name: &str, e: &Kitagawa, calls: &mut Vec<Call>) {
                 .into(),
         ));
         return;
-    };
+    }
     let reweighted = if spec.comparison.design.is_matched() {
         "the matched-set weights are kept".to_owned()
     } else {
@@ -1336,45 +1362,54 @@ fn kitagawa(spec: &Spec, name: &str, e: &Kitagawa, calls: &mut Vec<Call>) {
             spec.comparison.keys.join(", ")
         )
     };
-    for value in values_at(
-        spec,
-        &e.outcomes,
-        &e.states,
-        &e.measures,
-        &BTreeMap::new(),
-        age,
-    ) {
-        let mut params = toml::Table::new();
-        params.insert("value".into(), toml::Value::String(value.label.clone()));
-        params.insert("by".into(), toml::Value::String(mediator.clone()));
-        params.extend(inference(spec, e.replicates));
-        params.insert(
-            "slice".into(),
-            toml::Value::String(format!("gap_decomposition|{}", value.label)),
-        );
-        calls.push(Call {
-            estimand: name.to_owned(),
-            kind: "kitagawa".into(),
-            outcome: Some(value.outcome),
-            label: Some(value.label.clone()),
-            reporting_age: value.reporting_age,
-            axis: None,
-            columns: vec![
-                value.label.clone(),
-                mediator.clone(),
-                "weight".into(),
-                "exposed".into(),
-                "family".into(),
-            ],
-            params: Some(params),
-            runs: true,
-            note: Some(format!(
-                "{} holds {}; {mediator} holds the state of {mediator} at {mediator_age}; the \
-                 rows are those with both, and {reweighted}",
-                value.label, value.holds
-            )),
-            reads: None,
-        });
+    for &age in &ages {
+        for value in values_at(
+            spec,
+            &e.outcomes,
+            &e.states,
+            &e.measures,
+            &BTreeMap::new(),
+            age,
+        ) {
+            for (by, holds) in &splits {
+                let mut slice = format!("gap_decomposition|{}", value.label);
+                if !e.mediator_columns.is_empty() {
+                    slice = format!("{slice}|{by}");
+                }
+                if !e.ages.is_empty() {
+                    slice = format!("{slice}|{age}");
+                }
+                let mut params = toml::Table::new();
+                params.insert("value".into(), toml::Value::String(value.label.clone()));
+                params.insert("by".into(), toml::Value::String((*by).clone()));
+                params.extend(inference(spec, e.replicates));
+                params.insert("slice".into(), toml::Value::String(slice));
+                calls.push(Call {
+                    estimand: name.to_owned(),
+                    kind: "kitagawa".into(),
+                    outcome: Some(value.outcome.clone()),
+                    label: Some(value.label.clone()),
+                    reporting_age: value
+                        .reporting_age
+                        .or_else(|| (!e.ages.is_empty()).then_some(age)),
+                    axis: (!e.mediator_columns.is_empty()).then(|| (*by).clone()),
+                    columns: vec![
+                        value.label.clone(),
+                        (*by).clone(),
+                        "weight".into(),
+                        "exposed".into(),
+                        "family".into(),
+                    ],
+                    params: Some(params),
+                    runs: true,
+                    note: Some(format!(
+                        "{} holds {}; {holds}; the rows are those with both, and {reweighted}",
+                        value.label, value.holds
+                    )),
+                    reads: None,
+                });
+            }
+        }
     }
 }
 
