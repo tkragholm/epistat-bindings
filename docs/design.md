@@ -256,6 +256,19 @@ no bootstrap, since an interval belongs to an age and `risk_difference` and
 `risk_ratio` give it there. With an `entry` column the risk set holds only those
 already under observation, for a clock other than the one follow-up starts on.
 
+`totals` sums columns of terms over people, with one total as a share of
+another, for statements about numbers of people: the excess of an outcome
+among the exposed, the part of it one group carries, the exposed share of
+everyone with the outcome. The caller forms the terms, since what makes the
+parts add to the whole is how the weights of the comparators are divided
+between the groups, which is a choice of the study. The bootstrap is of pairs,
+whole families drawn with replacement, from epistat's `cluster_totals`.
+
+`rescale` holds no estimator. It multiplies the estimates of an earlier call
+and their limits by a number of people, and divides them by a number of units
+such as birth cohorts, so that a table of numbers of people cannot drift from
+the differences it restates.
+
 ## Clusters
 
 Every bootstrap draws one weight per cluster, from the `family` column. A
@@ -468,6 +481,9 @@ Version 0.8 added what a study needs to read one outcome twice:
 - the kind `balance`, and `weight` on a `descriptives`, for the tables that set
   a comparison group beside the people it is weighted to;
 - the kind `incidence_curves`, for the curves behind a difference at an age;
+- the kinds `totals` and `rescale`, for numbers of people, and `scales` on an
+  estimand that reads another, since a number of people restates a difference
+  and not a ratio;
 - `unit` on a `mean_contrasts`, the number of people behind rows that are years
   of life. A share over person-years may rest on few people, and its reader and
   a disclosure rule ask how many.

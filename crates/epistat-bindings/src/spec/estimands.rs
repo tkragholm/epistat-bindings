@@ -47,6 +47,10 @@ pub struct Generic {
     /// The estimand whose calls' results are this one's frames, one call per
     /// call of that estimand.
     pub of: Option<String>,
+    /// The scales of `of` whose results are read, a risk difference estimand
+    /// with several; every one when empty (version 0.8).
+    #[serde(default)]
+    pub scales: Vec<Scale>,
     /// The subgroup axes, passed to a call that takes `by`; for a kind that
     /// does not, each axis is a call of its own.
     #[serde(default)]
@@ -836,6 +840,26 @@ fn check_generic(
                 path,
                 "an estimand names either its outcomes or the estimand whose results it reads \
                  (of), and not both",
+            ));
+        }
+    }
+    if !e.scales.is_empty() {
+        let read = e.of.as_ref().and_then(|of| estimands.get(of));
+        let Some(Estimand::RiskDifference(read)) = read else {
+            return Err(Error::spec(
+                &at(path, "scales"),
+                "only the results of a risk_difference estimand, named by of, have scales",
+            ));
+        };
+        // An estimand that names no scale gives the difference.
+        let gives = |scale: &Scale| match scale {
+            Scale::Difference => read.scales.is_empty() || read.scales.contains(scale),
+            Scale::Ratio => read.scales.contains(scale),
+        };
+        if !e.scales.iter().all(gives) {
+            return Err(Error::spec(
+                &at(path, "scales"),
+                "the estimand named by of does not give every one of these scales",
             ));
         }
     }

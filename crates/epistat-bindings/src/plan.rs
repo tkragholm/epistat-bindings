@@ -241,7 +241,8 @@ fn named_by(column: &str, params: &toml::Table) -> Vec<String> {
 }
 
 /// The calls of an estimand of a kind with no section of its own: one per
-/// outcome, one per call of the estimand it reads (`of`), or one. Each takes
+/// outcome, one per call of the estimand it reads (`of`, on its `scales`), or
+/// one. Each takes
 /// the section's parameters, and of `[inference]` the replicates, seed and
 /// level when the kind takes them and the section does not give them, the
 /// estimand's `by` when the kind takes it, and a slice named by the estimand
@@ -313,7 +314,14 @@ fn generic(
         }
         let mut read = Vec::new();
         plan_one(spec, of, &mut read, depth + 1)?;
-        for earlier in read.into_iter().filter(|c| c.runs) {
+        let scaled = |c: &Call| match c.kind.as_str() {
+            "risk_ratio" => e.scales.contains(&Scale::Ratio),
+            _ => e.scales.contains(&Scale::Difference),
+        };
+        let read = read
+            .into_iter()
+            .filter(|c| c.runs && (e.scales.is_empty() || scaled(c)));
+        for earlier in read {
             let Some(slice) = earlier
                 .params
                 .as_ref()

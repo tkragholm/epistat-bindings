@@ -529,7 +529,10 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
                 found.push((at(&path, key), 7));
             }
         }
-        if matches!(kind, Some("balance" | "incidence_curves")) {
+        if matches!(
+            kind,
+            Some("balance" | "incidence_curves" | "rescale" | "totals")
+        ) {
             found.push((at(&path, "kind"), 8));
         }
         let newest: &[&str] = match kind {
@@ -537,6 +540,7 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
             Some("kitagawa") => &["mediator_columns", "ages"],
             Some("descriptives") => &["weight"],
             Some("mean_contrasts") => &["unit"],
+            Some("combine") => &["scales"],
             _ => &[],
         };
         for key in newest {
