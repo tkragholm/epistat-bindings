@@ -529,7 +529,7 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
                 found.push((at(&path, key), 7));
             }
         }
-        if kind == Some("balance") {
+        if matches!(kind, Some("balance" | "incidence_curves")) {
             found.push((at(&path, "kind"), 8));
         }
         let newest: &[&str] = match kind {

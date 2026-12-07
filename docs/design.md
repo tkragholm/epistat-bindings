@@ -249,6 +249,13 @@ because the variances of one of them, the `reference`, scale the differences of
 all: with a scale of its own a matched sample that varies less would look worse
 balanced, and one that varies more better.
 
+`incidence_curves` gives the curves a `risk_difference` reads at its ages, with
+the weight and the people at risk at every exit time. A figure draws them, and a
+disclosure rule reads from the people at risk how far each may be drawn. It has
+no bootstrap, since an interval belongs to an age and `risk_difference` and
+`risk_ratio` give it there. With an `entry` column the risk set holds only those
+already under observation, for a clock other than the one follow-up starts on.
+
 ## Clusters
 
 Every bootstrap draws one weight per cluster, from the `family` column. A
@@ -460,6 +467,7 @@ Version 0.8 added what a study needs to read one outcome twice:
   Each column and age is a call of its own;
 - the kind `balance`, and `weight` on a `descriptives`, for the tables that set
   a comparison group beside the people it is weighted to;
+- the kind `incidence_curves`, for the curves behind a difference at an age;
 - `unit` on a `mean_contrasts`, the number of people behind rows that are years
   of life. A share over person-years may rest on few people, and its reader and
   a disclosure rule ask how many.

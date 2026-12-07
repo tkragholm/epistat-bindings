@@ -40,6 +40,7 @@ estimator::registry! {
     equity: [Equity],
     flow: [Flow],
     heterogeneity: [Heterogeneity],
+    incidence_curves: [IncidenceCurves],
     kitagawa: [Kitagawa],
     markov_test: [MarkovTest],
     mean_contrasts: [MeanContrasts],
