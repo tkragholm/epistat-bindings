@@ -544,6 +544,40 @@ fn a_mean_difference_is_a_call_per_measure_and_one_for_the_margins() {
 }
 
 #[test]
+fn a_mean_difference_by_axes_has_its_margins_on_each_axis() {
+    let source = EXAMPLE.replace(
+        "margins = [\"any_wage\"]\n",
+        "margins = [\"any_wage\"]\nby = [\"sex\", \"region\"]\n",
+    );
+    let calls = plan(&spec::read(&source).unwrap(), None).unwrap();
+    let gap = calls_of(&calls, "earnings_gap");
+    let by_axis: Vec<_> = gap.iter().filter(|c| c.axis.is_some()).collect();
+    assert_eq!(by_axis.len(), 2, "one per axis, on the first measure");
+    assert_eq!(by_axis[0].axis.as_deref(), Some("sex"));
+    assert_eq!(by_axis[1].axis.as_deref(), Some("region"));
+    assert_eq!(
+        text(by_axis[0], "slice"),
+        "subgroup:sex:wage_income:margins"
+    );
+    let read =
+        epistat_bindings::mean_difference::Params::from_toml(&by_axis[0].params_toml().unwrap())
+            .unwrap();
+    assert_eq!(read.margins.as_deref(), Some("wage_income"));
+    assert!(read.by.is_empty(), "the caller supplies a frame per level");
+    assert_eq!(
+        by_axis[0].label.as_deref(),
+        Some("wage_income_margins"),
+        "labelled as the margins of the whole frame are"
+    );
+    assert!(by_axis.iter().all(|c| c.runs));
+    assert_eq!(
+        gap.iter().filter(|c| c.axis.is_none()).count(),
+        2,
+        "the measure and the margins of the whole frame stay"
+    );
+}
+
+#[test]
 fn a_heterogeneity_is_a_call_per_set_of_its_outcomes() {
     let calls = plan(&spec::read(EXAMPLE).unwrap(), None).unwrap();
     let by_sex = calls_of(&calls, "by_sex");

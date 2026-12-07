@@ -51,6 +51,7 @@
 //! | the same with `definition` | one more, labelled `definition`, whose root seed is the seed of the slice `definition_comparison` | as the first, under that root |
 //! | `mean_difference` | one per measure of each outcome | `primary:<measure>:all` |
 //! | the same with `margins` | one more, on the first measure | `primary:<measure>:all:margins` |
+//! | the same with `by` | the margins again per axis, on each level's rows, for which the caller supplies a frame per level | `subgroup:<axis>:<measure>:margins` |
 //! | `heterogeneity` | one per reporting set of its outcomes | `heterogeneity:<label>:<axis>` |
 //! | `equity` | one per reporting set of the estimand it refines and `by` axis | `equity:<label>:<axis>` |
 //! | the same over a state outcome | one per group of `states`, age and axis, on the status at that age | `equity:<group>:<axis>` |
@@ -840,45 +841,84 @@ fn mean_difference(spec: &Spec, name: &str, e: &MeanDifference, calls: &mut Vec<
             });
         }
         if let Some(measure) = declared.measures.first().filter(|_| !e.margins.is_empty()) {
-            let parts = [
-                format!("{measure}_zero"),
-                measure.clone(),
-                format!("{measure}_positive"),
-            ];
-            let mut params = inference(spec, e.replicates);
-            params.insert("values".into(), values(&parts));
-            params.insert("ages".into(), values(&declared.reported_at));
-            params.insert("margins".into(), toml::Value::String(measure.clone()));
-            params.insert(
-                "slice".into(),
-                toml::Value::String(format!("primary:{measure}:all:margins")),
-            );
-            calls.push(Call {
-                estimand: name.to_owned(),
-                kind: "mean_difference".into(),
-                outcome: Some(outcome.clone()),
-                label: Some(format!("{measure}_margins")),
-                reporting_age: None,
-                axis: None,
-                columns: columns(&parts),
-                params: Some(params),
-                runs: true,
-                note: Some(format!(
-                    "the rows with the measure observed; {measure}_zero is 1 where the measure \
-                     is 0 or less and 0 elsewhere, and {measure}_positive is the measure where it \
-                     is above 0 and null elsewhere; the call splits the mean difference into \
-                     its extensive and intensive parts"
-                )),
-                reads: None,
-            });
+            calls.push(margins_call(spec, name, e, outcome, measure, None));
         }
     }
-    if !e.by.is_empty() {
-        calls.push(not_run(
-            name,
-            "mean_difference".into(),
-            "the plan has no subgroups of a mean difference yet: run its calls on each level's rows".into(),
-        ));
+    for axis in &e.by {
+        let mut planned = false;
+        for outcome in &e.outcomes {
+            let declared = &spec.outcomes[outcome];
+            if let Some(measure) = declared.measures.first().filter(|_| !e.margins.is_empty()) {
+                calls.push(margins_call(spec, name, e, outcome, measure, Some(axis)));
+                planned = true;
+            }
+        }
+        if !planned {
+            calls.push(not_run(
+                name,
+                "mean_difference".into(),
+                format!(
+                    "the plan has the margins of a mean difference by axis, and this estimand \
+                     names none, so there is no call on the levels of {axis}"
+                ),
+            ));
+        }
+    }
+}
+
+/// The call that splits the mean difference of a measure into the share with
+/// any of it and the amount among those with some: on the whole frame, or
+/// with an `axis` on the rows of each level, which the caller supplies one
+/// frame per level for.
+fn margins_call(
+    spec: &Spec,
+    name: &str,
+    e: &MeanDifference,
+    outcome: &str,
+    measure: &str,
+    axis: Option<&String>,
+) -> Call {
+    let declared = &spec.outcomes[outcome];
+    let parts = [
+        format!("{measure}_zero"),
+        measure.to_owned(),
+        format!("{measure}_positive"),
+    ];
+    let mut params = inference(spec, e.replicates);
+    params.insert("values".into(), values(&parts));
+    params.insert("ages".into(), values(&declared.reported_at));
+    params.insert("margins".into(), toml::Value::String(measure.to_owned()));
+    let slice = axis.map_or_else(
+        || format!("primary:{measure}:all:margins"),
+        |axis| format!("subgroup:{axis}:{measure}:margins"),
+    );
+    params.insert("slice".into(), toml::Value::String(slice));
+    let rows = if axis.is_some() {
+        "each level's rows, "
+    } else {
+        ""
+    };
+    Call {
+        estimand: name.to_owned(),
+        kind: "mean_difference".into(),
+        outcome: Some(outcome.to_owned()),
+        label: Some(format!("{measure}_margins")),
+        reporting_age: None,
+        axis: axis.cloned(),
+        columns: parts
+            .iter()
+            .cloned()
+            .chain(["age", "weight", "exposed", "family"].map(str::to_owned))
+            .collect(),
+        params: Some(params),
+        runs: true,
+        note: Some(format!(
+            "{rows}the rows with the measure observed; {measure}_zero is 1 where the measure \
+             is 0 or less and 0 elsewhere, and {measure}_positive is the measure where it \
+             is above 0 and null elsewhere; the call splits the mean difference into \
+             its extensive and intensive parts"
+        )),
+        reads: None,
     }
 }
 
