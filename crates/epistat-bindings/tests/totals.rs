@@ -203,6 +203,11 @@ fn a_difference_is_restated_as_people_and_people_per_cohort() {
     .unwrap();
     assert_eq!(doubles(&alone, "total")[0], Some(-16.0));
     assert_eq!(doubles(&alone, "per_unit")[0], None);
+    let of_totals = estimate("rescale", &[("rows", &batch)], "units = \"cohorts\"\n").unwrap();
+    assert_eq!(doubles(&of_totals, "total")[0], Some(-0.25));
+    assert_eq!(doubles(&of_totals, "per_unit_upper")[0], Some(0.03125));
+    let error = estimate("rescale", &[("rows", &batch)], "").unwrap_err();
+    assert!(error.message.contains("at least one"), "{}", error.message);
 }
 
 #[test]

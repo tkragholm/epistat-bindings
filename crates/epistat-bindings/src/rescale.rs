@@ -4,7 +4,8 @@
 //! A risk difference of 0.02 among 5,000 people is 100 people, and over ten
 //! birth cohorts 10 a year. The estimate and the limits of its interval are
 //! each multiplied by the number of people and divided by the number of units.
-//! Both are held fixed, and a positive factor keeps the order of the draws, so
+//! Without `people` the estimate is taken to be a total already, as a call of
+//! [`crate::totals`] gives it. Both numbers are held fixed, and a positive factor keeps the order of the draws, so
 //! the limits stay the percentiles they were. The sign is the estimate's. The
 //! totals restate the contrast and attribute nothing to the exposure beyond it.
 //!
@@ -16,21 +17,22 @@
 //! | column | type | meaning |
 //! | --- | --- | --- |
 //! | `estimate`, `lower`, `upper` | double | the estimate per person and its limits; a null is undefined |
-//! | the `people` column | double or integer | the number of people of the row, not negative |
+//! | the `people` column | double or integer, with `people` | the number of people of the row, not negative |
 //! | the `units` column | double or integer, with `units` | the number of units those people make up, positive |
-//! | `axis`, `level`, `age` | any, optional | the identity of the row, passed on |
+//! | `axis`, `level`, `age`, `key`, `part`, `value` | any, optional | the identity of the row, passed on |
 //!
 //! # The result
 //!
 //! One row per row of the frame, in its order: the identity columns it has,
 //! `estimate`, `lower` and `upper` as they were, `people` and `units`, then
 //! `total`, `total_lower` and `total_upper`, and `per_unit`,
-//! `per_unit_lower` and `per_unit_upper`, which are null without `units`. A
-//! value is null where the number it restates is.
+//! `per_unit_lower` and `per_unit_upper`. `people` is null without the
+//! parameter, and so are `units` and the numbers per unit. A value is null
+//! where the number it restates is.
 
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, Float64Array, RecordBatch};
+use arrow_array::{ArrayRef, RecordBatch};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -42,8 +44,9 @@ use crate::frame;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
-    /// The column of the number of people each estimate is multiplied by.
-    pub people: String,
+    /// The column of the number of people each estimate is multiplied by; none
+    /// for estimates that are totals.
+    pub people: Option<String>,
     /// The column of the number of units, such as birth cohorts, the total is
     /// divided by.
     pub units: Option<String>,
@@ -68,12 +71,18 @@ impl Estimator for Rescale {
             Column::optional("axis", Type::Any),
             Column::optional("level", Type::Any),
             Column::optional("age", Type::Any),
+            Column::optional("key", Type::Any),
+            Column::optional("part", Type::Any),
+            Column::optional("value", Type::Any),
         ],
     }];
     const RESULT: &'static [Column] = &[
         Column::optional("axis", Type::Any),
         Column::optional("level", Type::Any),
         Column::optional("age", Type::Any),
+        Column::optional("key", Type::Any),
+        Column::optional("part", Type::Any),
+        Column::optional("value", Type::Any),
         Column::required("estimate", Type::Double),
         Column::required("lower", Type::Double),
         Column::required("upper", Type::Double),
@@ -89,7 +98,13 @@ impl Estimator for Rescale {
     type Params = Params;
 
     fn params(text: &str) -> Result<Params> {
-        read_params(text)
+        let params: Params = read_params(text)?;
+        if params.people.is_none() && params.units.is_none() {
+            return Err(Error::input(
+                "parameters people and units: name at least one of the two",
+            ));
+        }
+        Ok(params)
     }
 
     fn estimate(frames: &Frames<'_>, params: &Params) -> Result<RecordBatch> {
@@ -121,7 +136,10 @@ fn numbers(
 /// For a column of the wrong type, a number of people that is negative, null or
 /// not finite, and a number of units that is not positive.
 pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
-    let people = numbers(batch, &params.people, |n| n >= 0.0, "a number of people")?;
+    let people = match &params.people {
+        Some(name) => Some(numbers(batch, name, |n| n >= 0.0, "a number of people")?),
+        None => None,
+    };
     let units = match &params.units {
         Some(name) => Some(numbers(batch, name, |n| n > 0.0, "positive")?),
         None => None,
@@ -131,7 +149,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         ("lower", "total_lower", "per_unit_lower"),
         ("upper", "total_upper", "per_unit_upper"),
     ];
-    let mut columns: Vec<(&str, ArrayRef)> = ["axis", "level", "age"]
+    let mut columns: Vec<(&str, ArrayRef)> = ["axis", "level", "age", "key", "part", "value"]
         .into_iter()
         .filter_map(|name| Some((name, Arc::clone(batch.column_by_name(name)?))))
         .collect();
@@ -139,11 +157,14 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let mut per_unit: Vec<(&str, ArrayRef)> = Vec::new();
     for (name, total_name, unit_name) in estimates {
         let given = frame::observed_f64s(batch, name)?;
-        let total: Vec<Option<f64>> = given
-            .iter()
-            .zip(&people)
-            .map(|(value, n)| value.map(|v| v * n))
-            .collect();
+        let total: Vec<Option<f64>> = match &people {
+            Some(people) => given
+                .iter()
+                .zip(people)
+                .map(|(value, n)| value.map(|v| v * n))
+                .collect(),
+            None => given.clone(),
+        };
         let each = match &units {
             Some(units) => total
                 .iter()
@@ -156,12 +177,13 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         totals.push((total_name, frame::optional_f64s(total)));
         per_unit.push((unit_name, frame::optional_f64s(each)));
     }
-    let n_units = units.map_or_else(
-        || vec![None; people.len()],
-        |units| units.into_iter().map(Some).collect(),
-    );
-    columns.push(("people", Arc::new(Float64Array::from(people))));
-    columns.push(("units", frame::optional_f64s(n_units)));
+    for (name, values) in [("people", people), ("units", units)] {
+        let values = values.map_or_else(
+            || vec![None; batch.num_rows()],
+            |values| values.into_iter().map(Some).collect(),
+        );
+        columns.push((name, frame::optional_f64s(values)));
+    }
     columns.extend(totals);
     columns.extend(per_unit);
     RecordBatch::try_from_iter_with_nullable(

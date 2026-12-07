@@ -265,8 +265,8 @@ between the groups, which is a choice of the study. The bootstrap is of pairs,
 whole families drawn with replacement, from epistat's `cluster_totals`.
 
 `rescale` holds no estimator. It multiplies the estimates of an earlier call
-and their limits by a number of people, and divides them by a number of units
-such as birth cohorts, so that a table of numbers of people cannot drift from
+and their limits by a number of people, or divides them by a number of units
+such as birth cohorts, or both, so that a table of numbers of people cannot drift from
 the differences it restates.
 
 ## Clusters
