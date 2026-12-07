@@ -95,6 +95,8 @@
 //! and on a `kitagawa`, `mediator_columns`, columns of the frame split over
 //! in place of a state outcome at an age, and `ages`, each a split of its
 //! own.
+//!
+//! Version 0.9 adds the kind `hazard_ratio`.
 
 mod estimands;
 mod outcomes;
@@ -133,7 +135,7 @@ use schema::RawArm;
 /// The major version this reader reads.
 pub const MAJOR: u32 = 0;
 /// The last minor version of [`MAJOR`] this reader knows.
-pub const MINOR: u32 = 8;
+pub const MINOR: u32 = 9;
 
 /// The version a specification declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -534,6 +536,9 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
             Some("balance" | "incidence_curves" | "rescale" | "totals")
         ) {
             found.push((at(&path, "kind"), 8));
+        }
+        if kind == Some("hazard_ratio") {
+            found.push((at(&path, "kind"), 9));
         }
         let newest: &[&str] = match kind {
             Some("state_occupation") => &["ages", "slice", "time_in_state_slice"],

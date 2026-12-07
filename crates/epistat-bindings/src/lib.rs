@@ -39,6 +39,7 @@ estimator::registry! {
     e_value: [EValue],
     equity: [Equity],
     flow: [Flow],
+    hazard_ratio: [HazardRatio],
     heterogeneity: [Heterogeneity],
     incidence_curves: [IncidenceCurves],
     kitagawa: [Kitagawa],

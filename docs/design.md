@@ -249,6 +249,13 @@ because the variances of one of them, the `reference`, scale the differences of
 all: with a scale of its own a matched sample that varies less would look worse
 balanced, and one that varies more better.
 
+`hazard_ratio` fits up to three models on one frame: the cause-specific hazard,
+the subdistribution hazard, and the cause-specific hazard with a baseline for
+each family. They answer different questions and are read side by side, so they
+share a call. It has no covariates, since a comparison group is weighted or
+matched before it, and no bootstrap, since the family-robust standard error
+serves a log hazard ratio.
+
 `incidence_curves` gives the curves a `risk_difference` reads at its ages, with
 the weight and the people at risk at every exit time. A figure draws them, and a
 disclosure rule reads from the people at risk how far each may be drawn. It has
@@ -487,6 +494,8 @@ Version 0.8 added what a study needs to read one outcome twice:
 - `unit` on a `mean_contrasts`, the number of people behind rows that are years
   of life. A share over person-years may rest on few people, and its reader and
   a disclosure rule ask how many.
+
+Version 0.9 added the kind `hazard_ratio`.
 
 Considered and rejected for version 0.7: a filter language for the samples, which would have
 to express reweighting, and one estimand per sample, which repeats a section
