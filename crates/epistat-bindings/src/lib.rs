@@ -32,6 +32,7 @@ pub mod spec;
 
 // One line per module of estimators.
 estimator::registry! {
+    balance: [Balance],
     combine: [Combine],
     concordance: [Concordance, OutcomeGap],
     descriptives: [Descriptives],

@@ -21,6 +21,14 @@
 //! among the eligible. `null_level` makes a null in a category a level of its
 //! own under that name, which puts everyone in the denominator.
 //!
+//! # Weights
+//!
+//! `weight` names a column of weights, such as those that standardise one arm
+//! to another. `people`, `n` and `count` stay numbers of people, `weighted`
+//! is the sum of the weights of the people `count` counts, and `share` is that
+//! sum over the weights of the denominator. A weighted call describes flags
+//! and categories only.
+//!
 //! # Sums
 //!
 //! With `x_i` the `n` observed values of a cell,
@@ -31,8 +39,9 @@
 //! ```
 //!
 //! R's `mean` and `sd`. Both sums are correctly rounded,
-//! [`epistat_stats::sum::exact`], so the order of the rows does not matter. A
-//! share is the quotient of two counts.
+//! [`epistat_stats::sum::exact`], so the order of the rows does not matter, and
+//! so are the sums of weights. A share is the quotient of two counts, or of two
+//! sums of weights.
 //!
 //! # The frame
 //!
@@ -42,6 +51,7 @@
 //! | each of `flags` | Boolean | whether the person has the flag; a null is not observed |
 //! | each of `categories` | integer, Boolean, text or factor | the level of the person; a null is not observed |
 //! | each of `values` | double, integer or Boolean | the value; a null is not observed, and others are finite |
+//! | `weight` | double or integer | the weight, finite and not negative; no nulls |
 //!
 //! Each row counts as one person. A person in several rows of a cell is
 //! counted in each.
@@ -64,7 +74,8 @@
 //! | `people` | the people of the cell |
 //! | `n` | the denominator: the people in whom the column is observed, with the flag it is read among |
 //! | `count` | the people with the flag or at the level |
-//! | `share` | `count / n`, null when `n` is 0 |
+//! | `share` | `count / n`, or the same quotient of weights; null when the denominator is 0 |
+//! | `weighted` | the weights of the people counted, on the row of the cell of everyone in it; null without `weight` |
 //! | `mean`, `sd` | of a value; null without an observed value, and the deviation also with one |
 //!
 //! The `count` of a flag is null when the cell has people and the flag is
@@ -76,6 +87,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
+use epistat_core::CaseWeights;
 use epistat_stats::sum;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -108,11 +120,14 @@ pub struct Params {
     /// The columns whose mean and standard deviation are given.
     #[serde(default)]
     pub values: Vec<String>,
+    /// The column of the weights of the shares; none counts everyone once.
+    /// Not with `values`.
+    pub weight: Option<String>,
 }
 
 /// The columns of the result besides those of `by`.
-const COLUMNS: [&str; 8] = [
-    "variable", "level", "people", "n", "count", "share", "mean", "sd",
+const COLUMNS: [&str; 9] = [
+    "variable", "level", "people", "n", "count", "share", "weighted", "mean", "sd",
 ];
 
 /// The estimator `descriptives`.
@@ -130,6 +145,7 @@ impl Estimator for Descriptives {
             Column::required("<flags>", Type::Boolean),
             Column::required("<categories>", Type::Level),
             Column::required("<values>", Type::Number),
+            Column::required("<weight>", Type::Double),
         ],
     }];
     const RESULT: &'static [Column] = &[
@@ -140,6 +156,7 @@ impl Estimator for Descriptives {
         Column::required("n", Type::Integer),
         Column::required("count", Type::Integer),
         Column::required("share", Type::Double),
+        Column::required("weighted", Type::Double),
         Column::required("mean", Type::Double),
         Column::required("sd", Type::Double),
     ];
@@ -171,6 +188,11 @@ fn check(params: &Params) -> Result<()> {
         .cloned()
         .collect();
     distinct("flags, categories and values", &described)?;
+    if params.weight.is_some() && !params.values.is_empty() {
+        return Err(Error::input(
+            "parameter weight: not with values; a weighted mean of an arm is a row of mean_contrasts",
+        ));
+    }
     for (flag, other) in &params.among {
         for name in [flag, other] {
             if !params.flags.contains(name) {
@@ -206,6 +228,7 @@ struct Row {
     n: usize,
     count: Option<usize>,
     share: Option<f64>,
+    weighted: Option<f64>,
     mean: Option<f64>,
     sd: Option<f64>,
 }
@@ -217,6 +240,41 @@ struct Row {
 )]
 fn share(count: usize, n: usize) -> Option<f64> {
     (n > 0).then(|| count as f64 / n as f64)
+}
+
+/// The people of a denominator and, with `weight`, the sum of their weights.
+struct Denominator<'a> {
+    n: usize,
+    weight: Option<(&'a [f64], f64)>,
+}
+
+impl<'a> Denominator<'a> {
+    fn of(people: &[usize], weight: Option<&'a [f64]>) -> Self {
+        Denominator {
+            n: people.len(),
+            weight: weight.map(|w| (w, total(w, people))),
+        }
+    }
+
+    /// `row` with the count, the weights and the share of `counted`.
+    fn describe(&self, counted: &[usize], row: Row) -> Row {
+        let weighted = self.weight.map(|(w, _)| total(w, counted));
+        Row {
+            n: self.n,
+            count: Some(counted.len()),
+            share: match (weighted, self.weight) {
+                (Some(part), Some((_, whole))) => (whole > 0.0).then(|| part / whole),
+                _ => share(counted.len(), self.n),
+            },
+            weighted,
+            ..row
+        }
+    }
+}
+
+/// The sum of the weights of the rows `people`.
+fn total(weight: &[f64], people: &[usize]) -> f64 {
+    sum::exact(people.iter().map(|&row| weight[row]))
 }
 
 /// The mean and the standard deviation of `values`.
@@ -238,13 +296,14 @@ fn mean_sd(values: &[f64]) -> (Option<f64>, Option<f64>) {
 }
 
 /// A category: the code of each row and the label of each code.
-struct Category<'a> {
+pub(crate) struct Category<'a> {
     name: &'a str,
-    codes: Vec<Option<u32>>,
-    labels: Vec<String>,
+    pub(crate) codes: Vec<Option<u32>>,
+    pub(crate) labels: Vec<String>,
 }
 
-fn category<'a>(
+/// The category `name`, its nulls at the level `null_level` when given.
+pub(crate) fn category<'a>(
     batch: &RecordBatch,
     name: &'a str,
     null_level: Option<&str>,
@@ -275,7 +334,8 @@ fn category<'a>(
 /// # Errors
 ///
 /// For a frame the columns' readers refuse, see [`frame`], a value that is
-/// not finite, and a category with the level `null_level` names.
+/// not finite, a weight that is negative or not finite, and a category with
+/// the level `null_level` names.
 pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let by: Vec<Levels> = params
         .by
@@ -298,6 +358,17 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .map(|name| Ok((name.as_str(), observed(batch, name)?)))
         .collect::<Result<_>>()?;
 
+    let weight = match &params.weight {
+        Some(name) => {
+            let weight = frame::f64s(batch, name)?;
+            CaseWeights::new(&weight)
+                .map_err(|error| Error::input(format!("column {name}: {error}")))?;
+            Some(weight)
+        }
+        None => None,
+    };
+    let weight = weight.as_deref();
+
     let mut members: BTreeMap<Vec<u32>, Vec<usize>> = BTreeMap::new();
     if by.is_empty() {
         members.insert(Vec::new(), Vec::new());
@@ -319,41 +390,49 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             cell,
             people: people.len(),
             n: people.len(),
+            weighted: weight.map(|w| total(w, people)),
             ..Row::default()
         });
         for name in &params.flags {
             let flag = &flags[name.as_str()];
             let among = params.among.get(name).map(|other| &flags[other.as_str()]);
-            let (mut observed, mut n, mut count) = (0, 0, 0);
-            for &row in people {
-                let Some(set) = flag[row] else { continue };
-                observed += 1;
-                if among.is_none_or(|other| other[row] == Some(true)) {
-                    n += 1;
-                    count += usize::from(set);
-                }
-            }
+            let observed: Vec<usize> = people
+                .iter()
+                .copied()
+                .filter(|&row| flag[row].is_some())
+                .collect();
+            let known = !observed.is_empty() || people.is_empty();
+            let denominator: Vec<usize> = observed
+                .into_iter()
+                .filter(|&row| among.is_none_or(|other| other[row] == Some(true)))
+                .collect();
+            let counted: Vec<usize> = denominator
+                .iter()
+                .copied()
+                .filter(|&row| flag[row] == Some(true))
+                .collect();
+            let row = Denominator::of(&denominator, weight).describe(&counted, of(name));
             rows.push(Row {
-                n,
-                count: (observed > 0 || people.is_empty()).then_some(count),
-                share: share(count, n),
-                ..of(name)
+                count: row.count.filter(|_| known),
+                weighted: row.weighted.filter(|_| known),
+                ..row
             });
         }
         for category in &categories {
-            let mut counts = vec![0; category.labels.len()];
-            for code in people.iter().filter_map(|&row| category.codes[row]) {
-                counts[code as usize] += 1;
+            let mut observed = Vec::with_capacity(people.len());
+            let mut members = vec![Vec::new(); category.labels.len()];
+            for &row in people {
+                if let Some(code) = category.codes[row] {
+                    observed.push(row);
+                    members[code as usize].push(row);
+                }
             }
-            let n = counts.iter().sum();
-            for (label, &count) in category.labels.iter().zip(&counts) {
-                if count > 0 {
+            let denominator = Denominator::of(&observed, weight);
+            for (label, members) in category.labels.iter().zip(&members) {
+                if !members.is_empty() {
                     rows.push(Row {
                         level: Some(label.clone()),
-                        n,
-                        count: Some(count),
-                        share: share(count, n),
-                        ..of(category.name)
+                        ..denominator.describe(members, of(category.name))
                     });
                 }
             }
@@ -409,6 +488,7 @@ fn table(params: &Params, by: &[Levels], cells: &[&Vec<u32>], rows: &[Row]) -> R
         ("n", count(|row| Some(row.n))),
         ("count", count(|row| row.count)),
         ("share", double(|row| row.share)),
+        ("weighted", double(|row| row.weighted)),
         ("mean", double(|row| row.mean)),
         ("sd", double(|row| row.sd)),
     ]);

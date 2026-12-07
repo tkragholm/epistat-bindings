@@ -529,9 +529,13 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
                 found.push((at(&path, key), 7));
             }
         }
+        if kind == Some("balance") {
+            found.push((at(&path, "kind"), 8));
+        }
         let newest: &[&str] = match kind {
             Some("state_occupation") => &["ages", "slice", "time_in_state_slice"],
             Some("kitagawa") => &["mediator_columns", "ages"],
+            Some("descriptives") => &["weight"],
             _ => &[],
         };
         for key in newest {

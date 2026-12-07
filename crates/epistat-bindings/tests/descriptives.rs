@@ -89,7 +89,8 @@ fn run(batch: &RecordBatch, params: &str) -> RecordBatch {
     estimate("descriptives", &[("rows", batch)], params).unwrap()
 }
 
-/// The rows of a result as text, without the standard deviation.
+/// The rows of a result as text, without the weights and the standard
+/// deviation.
 fn lines(batch: &RecordBatch) -> Vec<String> {
     (0..batch.num_rows())
         .map(|row| {
@@ -98,7 +99,7 @@ fn lines(batch: &RecordBatch) -> Vec<String> {
                 .fields()
                 .iter()
                 .zip(batch.columns())
-                .filter(|(field, _)| field.name() != "sd")
+                .filter(|(field, _)| !["weighted", "sd"].contains(&field.name().as_str()))
                 .map(|(_, column)| {
                     if column.is_null(row) {
                         "-".to_owned()
@@ -174,6 +175,45 @@ fn a_null_can_be_a_level() {
     );
 }
 
+/// [`people`] with the weights 1 to 8.
+fn weighted_people() -> RecordBatch {
+    let batch = people();
+    let weight: ArrayRef = Arc::new(Float64Array::from_iter_values((1..9).map(f64::from)));
+    let fields = batch.schema();
+    RecordBatch::try_from_iter_with_nullable(
+        fields
+            .fields()
+            .iter()
+            .map(|field| field.name().as_str())
+            .zip(batch.columns().iter().cloned())
+            .chain([("w", weight)])
+            .map(|(name, column)| (name, column, true)),
+    )
+    .unwrap()
+}
+
+#[test]
+fn weights_move_the_shares_and_leave_the_counts() {
+    let params = "by = [\"arm\"]\nflags = [\"eligible\", \"treated\"]\n\
+        among = { treated = \"eligible\" }\ncategories = [\"region\"]\n";
+    let plain = run(&weighted_people(), params);
+    let result = run(&weighted_people(), &format!("{params}weight = \"w\"\n"));
+    for name in ["arm", "variable", "level", "people", "n", "count"] {
+        assert_eq!(result.column_by_name(name), plain.column_by_name(name));
+    }
+    assert!(doubles(&plain, "weighted").iter().all(Option::is_none));
+    let (sum, share) = (doubles(&result, "weighted"), doubles(&result, "share"));
+    // Arm a is everyone but the second and the seventh: weights 1, 3, 4, 5, 6, 8.
+    assert_eq!(sum[0], Some(27.0));
+    // Eligible is unknown for the fifth, and true for 3 and 4 of the others.
+    assert_eq!((sum[1], share[1]), (Some(7.0), Some(7.0 / 22.0)));
+    // Of those two the first is treated.
+    assert_eq!((sum[2], share[2]), (Some(3.0), Some(3.0 / 7.0)));
+    // East is 1, 4 and 6, west 3 and 8.
+    assert_eq!((sum[3], share[3]), (Some(11.0), Some(11.0 / 22.0)));
+    assert_eq!((sum[4], share[4]), (Some(11.0), Some(11.0 / 22.0)));
+}
+
 #[test]
 fn the_order_of_the_rows_does_not_matter() {
     // Values whose plain sum depends on the order it is taken in.
@@ -245,6 +285,11 @@ fn what_cannot_be_described_is_refused() {
         ("by = [\"n\"]", "n is a column of the result"),
         ("flags = [\"x\"]", "column x is Float64"),
         ("values = [\"x\", \"x\"]", "x is named twice"),
+        ("weight = \"x\"", "column x has a null in row 6"),
+        (
+            "values = [\"x\"]\nweight = \"x\"",
+            "weight: not with values",
+        ),
         (
             "flags = [\"treated\"]\namong = { treated = \"eligible\" }",
             "eligible is not one of flags",

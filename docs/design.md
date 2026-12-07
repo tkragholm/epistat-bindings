@@ -235,11 +235,19 @@ criteria. They are here so that a study's descriptive tables come from the
 same specification, frames and runs as its estimates. A share is read over
 the people in whom the column is observed, or with `among` over those with
 another flag, since most shares of a descriptive table have a denominator of
-their own. `descriptives` takes no weights: a weighted mean of one arm is a row of
-`mean_contrasts`, which also gives its interval. `flow` reads a criterion only
+their own. With `weight` the counts stay numbers of people, since a reader and
+a disclosure rule need those, and the shares are of the weights, whose sums the
+result also gives. A weighted mean of one arm is a row of `mean_contrasts`,
+which also gives its interval. `flow` reads a criterion only
 for the people who reach it, because what decides a later criterion is often
 not looked up for the people an earlier one excluded, and a row may stand for
 several people, so that a frame can hold a group known only by its size.
+
+`balance` compares the covariates of two arms by their standardised mean
+difference. It reads the samples before and after matching stacked in one frame,
+because the variances of one of them, the `reference`, scale the differences of
+all: with a scale of its own a matched sample that varies less would look worse
+balanced, and one that varies more better.
 
 ## Clusters
 
@@ -449,7 +457,9 @@ Version 0.8 added what a study needs to read one outcome twice:
   outcome, and without names of its own it would draw the first one's seeds;
 - `mediator_columns` and `ages` on a `kitagawa`. The levels split over need
   not be a state at an age: a band of school marks is a column of the people.
-  Each column and age is a call of its own.
+  Each column and age is a call of its own;
+- the kind `balance`, and `weight` on a `descriptives`, for the tables that set
+  a comparison group beside the people it is weighted to.
 
 Considered and rejected for version 0.7: a filter language for the samples, which would have
 to express reweighting, and one estimand per sample, which repeats a section
