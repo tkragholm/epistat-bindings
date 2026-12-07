@@ -78,7 +78,10 @@
 //!
 //! and on an `equity` without `states`, `outcomes`, the event outcomes it
 //! keeps of the estimand it refines, and `ages`; and on a `mean_difference`,
-//! `ages`, in place of the outcome's `reported_at`, and `slice`.
+//! `ages`, in place of the outcome's `reported_at`, and `slice`. It adds the
+//! builder `population.exits`, death and emigration, an event builder. And in
+//! the `slice` of an estimand of a kind that has no section of its own,
+//! `{outcome}` and `{age}` are replaced by those of each call.
 
 mod estimands;
 mod outcomes;
@@ -427,6 +430,9 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         if outcome.get("builder").and_then(toml::Value::as_str) == Some("income.faik") {
             found.push((format!("outcomes.{name}.builder"), 5));
         }
+        if outcome.get("builder").and_then(toml::Value::as_str) == Some("population.exits") {
+            found.push((format!("outcomes.{name}.builder"), 7));
+        }
     }
     for (name, marker) in tables("markers") {
         if marker.get("kind").and_then(toml::Value::as_str) == Some("diagnosis") {
@@ -489,6 +495,14 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
             && estimand.contains_key("ages")
         {
             found.push((at(&path, "ages"), 6));
+        }
+        if kind.is_some_and(estimands::is_generic)
+            && estimand
+                .get("slice")
+                .and_then(toml::Value::as_str)
+                .is_some_and(|slice| slice.contains("{outcome}") || slice.contains("{age}"))
+        {
+            found.push((at(&path, "slice"), 7));
         }
         let latest: &[&str] = match kind {
             Some("risk_difference") => &["ages", "slice", "samples"],

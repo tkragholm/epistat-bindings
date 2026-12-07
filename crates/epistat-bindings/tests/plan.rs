@@ -736,6 +736,19 @@ fn ages_and_a_slice_replace_those_of_a_mean_difference() {
 }
 
 #[test]
+fn a_generic_slice_names_the_outcome_and_age_of_each_call() {
+    let section = "[estimands.kin]\nkind = \"resampled_mean_difference\"\n\
+                   outcomes = [\"school_completion\"]\nages = [20, 24]\nvalue = \"done\"\n\
+                   slice = \"kin:{outcome}:{age}\"\n";
+    let calls = planned_0_7("kin", section);
+    let slices: Vec<String> = calls.iter().map(|c| text(c, "slice")).collect();
+    assert_eq!(
+        slices,
+        ["kin:school_completion:20", "kin:school_completion:24"]
+    );
+}
+
+#[test]
 fn an_equity_without_states_keeps_the_outcomes_it_names_at_its_ages() {
     let calls = planned_0_7(
         "mix",

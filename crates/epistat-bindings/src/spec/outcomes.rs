@@ -98,6 +98,11 @@ pub enum Builder {
     /// Direct health-care costs.
     #[serde(rename = "costs.direct")]
     CostsDirect,
+    /// Death and emigration, the first exit from the population, from
+    /// version 0.7. The exit an outcome reads is its event, and no longer
+    /// censoring or a competing event.
+    #[serde(rename = "population.exits")]
+    PopulationExits,
 }
 
 impl Builder {
@@ -107,6 +112,7 @@ impl Builder {
             Self::EducationKotreUddf | Self::LabourStatusSocio13 => {
                 &[OutcomeKind::Event, OutcomeKind::State]
             }
+            Self::PopulationExits => &[OutcomeKind::Event],
             Self::LabourStatusDream => &[OutcomeKind::State],
             Self::IncomeInd | Self::IncomeFaik | Self::CostsDirect => &[OutcomeKind::Amount],
         }
@@ -120,6 +126,7 @@ impl Builder {
             Self::IncomeInd => "income.ind",
             Self::IncomeFaik => "income.faik",
             Self::CostsDirect => "costs.direct",
+            Self::PopulationExits => "population.exits",
         }
     }
 }
@@ -378,7 +385,10 @@ fn options_for(builder: Builder, options: toml::Table, path: &str) -> Result<Bui
         Builder::IncomeInd | Builder::IncomeFaik => {
             BuilderOptions::Income(builder_options(options, path, builder)?)
         }
-        Builder::EducationKotreUddf | Builder::LabourStatusDream | Builder::CostsDirect => {
+        Builder::EducationKotreUddf
+        | Builder::LabourStatusDream
+        | Builder::CostsDirect
+        | Builder::PopulationExits => {
             if let Some(key) = options.keys().next() {
                 return Err(Error::spec(
                     &at(path, key),

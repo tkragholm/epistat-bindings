@@ -139,6 +139,12 @@ every statistic of the call reads the same replicate weights, so shares of
 the levels of one category sum to one in every replicate. Its sums are
 correctly rounded, so the order of the rows does not matter.
 
+`resampled_mean_difference` is the difference of two groups' weighted means
+with whole clusters resampled, not reweighted. It is a kind of its own and not
+a parameter of `mean_difference`, since the two bootstraps share neither the
+draws nor the sums, and the cells, ages and quantiles of that call have no
+resampled form in the core.
+
 `heterogeneity` compares the effect at two levels of one axis: the
 difference of their risk differences and the ratio of their risk ratios.
 The two levels' arms are those of `risk_ratio` under the shared draw, and a
@@ -407,6 +413,15 @@ An `equity` without `states` takes `outcomes`, the event outcomes it keeps of
 the estimand it refines, and `ages` in the same way. A `mean_difference`
 takes `ages` and `slice`, with `{label}` the measure, so that a profile can be
 read again at chosen ages in other people.
+
+In the `slice` of a `risk_difference` or `risk_ratio` the level of a cell ends
+the name, or takes the place of `{level}` where the slice has it, so a table
+whose seeds name the level first keeps them. In the `slice` of a kind without
+a section of its own `{outcome}` and `{age}` are those of each call.
+
+The builder `population.exits` gives death and emigration as event outcomes.
+The exit an outcome reads is its event, and the other exit is treated as
+`[time]` says.
 
 Considered and rejected: a filter language for the samples, which would have
 to express reweighting, and one estimand per sample, which repeats a section

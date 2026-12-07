@@ -25,8 +25,9 @@
 //! `slice`. Under `per_cell` each cell is seeded with the seed of its own
 //! slice: `slice` with `{axis}` replaced by the cell's axis, followed by `:`
 //! and the cell's level. The whole frame is axis and level `all` in a slice.
-//! A slice without `{axis}` names the cells of one `by` column at most, since
-//! two columns can share a level.
+//! A slice with `{level}` in it is the whole name: the level replaces it and
+//! is not added at the end. A slice without `{axis}` names the cells of one
+//! `by` column at most, since two columns can share a level.
 //!
 //! # The frame
 //!
@@ -360,14 +361,20 @@ struct Columns<'a> {
 }
 
 /// The slice of cell `c`: `slice` with `{axis}` replaced by the cell's axis,
-/// then `:` and its level, the whole frame being `all` in both.
+/// then `:` and its level, or with the level in place of `{level}`; the whole
+/// frame is `all` in both.
 pub(crate) fn cell_slice(slice: &str, cells: &Cells, c: usize) -> String {
     let (axis, level) = if cells.axis[c] == OVERALL {
         (ALL, ALL)
     } else {
         (cells.axis[c].as_str(), cells.level[c].as_str())
     };
-    format!("{}:{level}", slice.replace("{axis}", axis))
+    let slice = slice.replace("{axis}", axis);
+    if slice.contains("{level}") {
+        slice.replace("{level}", level)
+    } else {
+        format!("{slice}:{level}")
+    }
 }
 
 /// One cell under the per-cell draw: its rows taken out of the frame, in the

@@ -404,6 +404,17 @@ fn a_slice_names_the_seed_of_the_draw_and_of_each_cell() {
     // Without the whole frame, the levels keep their seeds.
     let levels = defined_draws(&with(&format!("{per_cell}overall = false\n")));
     assert_eq!(levels[..], result[3..]);
+    // A slice that places the level is the whole name of the cell's seed.
+    let placed = per_cell.replace("sub:{axis}:outcome", "sub:{level}:outcome");
+    let placed = defined_draws(&with(&placed));
+    assert_eq!(
+        placed[..3],
+        direct_draws(None, named("sub:all:outcome"))[..]
+    );
+    assert_eq!(
+        placed[3..6],
+        direct_draws(Some("f"), named("sub:f:outcome"))[..]
+    );
 }
 
 #[test]

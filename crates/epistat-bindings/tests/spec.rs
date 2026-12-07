@@ -536,7 +536,7 @@ fn the_rules_of_version_0_7_are_checked() {
         (one, "samples = [\"a\"]\nscales = [\"ratio\"]", "samples"),
         (refining, "samples = [\"a\"]", "samples"),
         (one, "slice = \"\"", "slice"),
-        (one, "slice = \"check:{level}\"", "slice"),
+        (one, "slice = \"check:{sample}\"", "slice"),
         (one, "slice = \"check\"\nscales = [\"ratio\"]", "slice"),
         (two, "slice = \"check\"", "slice"),
         (refining, "slice = \"check:{axis}\"", "slice"),
@@ -578,6 +578,30 @@ fn the_rules_of_version_0_7_are_checked() {
         let m = refused(&as_version_0_7(&format!("{means}{value}\n")), Kind::Spec);
         starts(&m, &format!("estimands.fixed.{key}"));
     }
+}
+
+#[test]
+fn exits_are_an_event_builder_from_version_0_7() {
+    let exit = "[outcomes.death]\nkind = \"event\"\nbuilder = \"population.exits\"\n\
+                event = \"death\"\nreported_at = [24]\nrole = \"secondary\"\n";
+    let m = refused(&format!("{EXAMPLE}\n{exit}"), Kind::Spec);
+    starts(&m, "outcomes.death.builder");
+    assert!(m.contains("needs specification version 0.7"), "{m}");
+    assert!(spec::read(&as_version_0_7(exit)).is_ok());
+    let state = exit
+        .replace("\"event\"", "\"state\"")
+        .replace("event = \"death\"", "states = [\"dead\"]");
+    starts(
+        &refused(&as_version_0_7(&state), Kind::Spec),
+        "outcomes.death.kind",
+    );
+    starts(
+        &refused(
+            &as_version_0_7(&format!("{exit}causes = [\"C\"]\n")),
+            Kind::Spec,
+        ),
+        "outcomes.death.causes",
+    );
 }
 
 #[test]

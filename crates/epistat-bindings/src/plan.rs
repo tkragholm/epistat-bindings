@@ -215,7 +215,8 @@ fn plan_one(spec: &Spec, name: &str, calls: &mut Vec<Call>, depth: usize) -> Res
 /// the section's parameters, and of `[inference]` the replicates, seed and
 /// level when the kind takes them and the section does not give them, the
 /// estimand's `by` when the kind takes it, and a slice named by the estimand
-/// and the outcome or the slice it reads.
+/// and the outcome or the slice it reads. In a slice the section gives,
+/// `{outcome}` and `{age}` are the call's own.
 fn generic(
     spec: &Spec,
     name: &str,
@@ -330,7 +331,16 @@ fn generic(
                     if let Some(axis) = axis {
                         slice = format!("{slice}|{axis}");
                     }
-                    let mut planned = call(outcome.cloned(), params(slice)?);
+                    let mut params = params(slice)?;
+                    if let Some(toml::Value::String(slice)) = params.get_mut("slice") {
+                        if let Some(outcome) = outcome {
+                            *slice = slice.replace("{outcome}", outcome);
+                        }
+                        if let Some(age) = age {
+                            *slice = slice.replace("{age}", &age.to_string());
+                        }
+                    }
+                    let mut planned = call(outcome.cloned(), params);
                     planned.reporting_age = *age;
                     planned.axis = axis.cloned();
                     calls.push(planned);

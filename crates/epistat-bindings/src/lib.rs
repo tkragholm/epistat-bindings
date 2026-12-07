@@ -43,6 +43,7 @@ estimator::registry! {
     mean_difference: [MeanDifference],
     negative_control: [NegativeControl],
     rank_sets: [RankSets, PrevalenceRankSets],
+    resampled_mean_difference: [ResampledMeanDifference],
     risk_difference: [RiskDifference],
     risk_ratio: [RiskRatio],
     sequence_typology: [SequenceTypology],

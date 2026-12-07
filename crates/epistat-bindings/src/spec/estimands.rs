@@ -89,7 +89,8 @@ pub struct RiskDifference {
     #[serde(default)]
     pub ages: Vec<f64>,
     /// The slice of the calls' seeds, from version 0.7, with `{label}`,
-    /// `{outcome}` and `{axis}` replaced by the call's own.
+    /// `{outcome}` and `{axis}` replaced by the call's own, and `{level}` by
+    /// the level or sample of each cell, which otherwise ends the slice.
     pub slice: Option<String>,
     /// Samples of people the caller selects and weighs, from version 0.7,
     /// each bootstrapped on its own and read in place of the whole frame.
@@ -1533,7 +1534,7 @@ fn check_risk_difference(path: &str, e: &RiskDifference, time: &Time) -> Result<
             "names the seeds of the levels, and interaction draws them under another",
         ));
     }
-    check_slice(&key, slice, &["{label}", "{outcome}", "{axis}"])?;
+    check_slice(&key, slice, &["{label}", "{outcome}", "{axis}", "{level}"])?;
     let names_outcome = slice.contains("{label}") || slice.contains("{outcome}");
     if (e.of.is_some() || e.outcomes.len() > 1) && !names_outcome {
         return Err(Error::spec(
