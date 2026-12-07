@@ -78,7 +78,9 @@
 //!
 //! and on an `equity` without `states`, `outcomes`, the event outcomes it
 //! keeps of the estimand it refines, and `ages`; and on a `mean_difference`,
-//! `ages`, in place of the outcome's `reported_at`, and `slice`. It adds the
+//! `ages`, in place of the outcome's `reported_at`, and `slice`; and on a
+//! `heterogeneity`, `slice` and `own_weights`, for levels that are samples
+//! with weights of their own. It adds the
 //! builder `population.exits`, death and emigration, an event builder. And in
 //! the `slice` of an estimand of a kind that has no section of its own,
 //! `{outcome}` and `{age}` are replaced by those of each call.
@@ -507,6 +509,7 @@ fn added_keys(table: &toml::Table) -> Vec<(String, u32)> {
         let latest: &[&str] = match kind {
             Some("risk_difference") => &["ages", "slice", "samples"],
             Some("mean_difference") => &["ages", "slice"],
+            Some("heterogeneity") => &["own_weights", "slice"],
             Some("equity") if !estimand.contains_key("states") => &["outcomes", "ages"],
             _ => &[],
         };

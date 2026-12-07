@@ -69,7 +69,8 @@
 //! `primary:<axis>:<label>` and `subgroup:<axis>:<label>` in the table, with
 //! `{label}`, `{outcome}` and `{axis}` in it replaced. That of a
 //! `mean_difference` replaces `primary:<measure>:all`, with `{label}`, the
-//! measure, and `{outcome}` replaced.
+//! measure, and `{outcome}` replaced, and that of a `heterogeneity` replaces
+//! `heterogeneity:<label>:<axis>`.
 //!
 //! A `weights_recomputed` call takes the strata of `[comparison] keys`, and
 //! runs only under the standardised design, whose weights are stratum ratios.
@@ -1001,8 +1002,9 @@ fn margins_call(
 }
 
 fn heterogeneity(spec: &Spec, name: &str, e: &Heterogeneity, calls: &mut Vec<Call>) {
-    let standardised = !spec.comparison.design.is_matched();
+    let standardised = !spec.comparison.design.is_matched() && !e.own_weights;
     let axis = &e.by;
+    let slice = e.slice.as_deref().unwrap_or("heterogeneity:{label}:{axis}");
     for set in sets_of(spec, &e.of, &e.outcomes) {
         let mut params = toml::Table::new();
         params.insert("ages".into(), values(&set.ages));
@@ -1010,7 +1012,12 @@ fn heterogeneity(spec: &Spec, name: &str, e: &Heterogeneity, calls: &mut Vec<Cal
         params.extend(inference(spec, e.replicates));
         params.insert(
             "slice".into(),
-            toml::Value::String(format!("heterogeneity:{}:{axis}", set.label)),
+            toml::Value::String(
+                slice
+                    .replace("{label}", &set.label)
+                    .replace("{outcome}", &set.outcome)
+                    .replace("{axis}", axis),
+            ),
         );
         params.insert("axis".into(), toml::Value::String(axis.clone()));
         params.insert("low".into(), toml::Value::String(e.low.clone()));

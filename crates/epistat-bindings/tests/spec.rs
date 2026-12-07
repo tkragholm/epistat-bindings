@@ -504,6 +504,8 @@ fn the_keys_of_version_0_7_are_refused_in_an_older_file() {
     let mix = "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\n\
                mix = \"cause\"\nmin_level_exposed = 5\nmin_group_exposed = 2\n";
     let means = "[estimands.fixed]\nkind = \"mean_difference\"\noutcomes = [\"earnings\"]\n";
+    let two_levels = "[estimands.runs]\nkind = \"heterogeneity\"\nof = \"main_risk\"\n\
+                      by = \"run\"\nlow = \"a\"\nhigh = \"b\"\nscales = [\"difference\"]\n";
     for (section, key, value) in [
         (samples, "checks.ages", "ages = [20]"),
         (samples, "checks.slice", "slice = \"check:{label}\""),
@@ -512,6 +514,8 @@ fn the_keys_of_version_0_7_are_refused_in_an_older_file() {
         (mix, "mix.ages", "ages = [20]"),
         (means, "fixed.ages", "ages = [20]"),
         (means, "fixed.slice", "slice = \"fixed:{label}\""),
+        (two_levels, "runs.own_weights", "own_weights = true"),
+        (two_levels, "runs.slice", "slice = \"runs:{label}\""),
     ] {
         let section = format!("{section}{value}\n");
         let m = refused(&format!("{EXAMPLE}\n{section}"), Kind::Spec);
@@ -552,6 +556,15 @@ fn the_rules_of_version_0_7_are_checked() {
             Kind::Spec,
         );
         starts(&m, &format!("estimands.checks.{key}"));
+    }
+    let two_levels = "[estimands.runs]\nkind = \"heterogeneity\"\nof = \"main_risk\"\n\
+                      by = \"run\"\nlow = \"a\"\nhigh = \"b\"\nscales = [\"difference\"]\n";
+    for slice in ["", "runs:{level}", "runs"] {
+        let m = refused(
+            &as_version_0_7(&format!("{two_levels}slice = \"{slice}\"\n")),
+            Kind::Spec,
+        );
+        starts(&m, "estimands.runs.slice");
     }
     let mix = "[estimands.mix]\nkind = \"equity\"\nof = \"main_risk\"\nby = [\"region\"]\n\
                mix = \"cause\"\nmin_level_exposed = 5\nmin_group_exposed = 2\n";

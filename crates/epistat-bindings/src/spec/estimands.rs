@@ -500,6 +500,14 @@ pub struct Heterogeneity {
     /// The level it is compared with.
     pub high: String,
     pub scales: Vec<Scale>,
+    /// Whether the levels keep the weights of the frame, from version 0.7, as
+    /// two samples that each weigh their own people do. Otherwise the
+    /// comparators of a standardised design are weighted to each level.
+    #[serde(default)]
+    pub own_weights: bool,
+    /// The slice of the calls' seeds, from version 0.7, with `{label}`,
+    /// `{outcome}` and `{axis}` replaced by the call's own.
+    pub slice: Option<String>,
     pub replicates: Option<u32>,
 }
 
@@ -1020,6 +1028,16 @@ fn check_heterogeneity(
         return Err(Error::spec(&at(path, "scales"), "names no scale"));
     }
     check_distinct(&at(path, "scales"), &e.scales)?;
+    if let Some(slice) = &e.slice {
+        let key = at(path, "slice");
+        check_slice(&key, slice, &["{label}", "{outcome}", "{axis}"])?;
+        if e.outcomes.len() != 1 && !slice.contains("{label}") && !slice.contains("{outcome}") {
+            return Err(Error::spec(
+                &key,
+                "the outcomes would share seeds; name {label} or {outcome} in it",
+            ));
+        }
+    }
     if let Some(Estimand::RiskDifference(target)) = estimands.get(&e.of) {
         for (i, outcome) in e.outcomes.iter().enumerate() {
             if !target.outcomes.contains(outcome) {

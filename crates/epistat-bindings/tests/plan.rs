@@ -772,3 +772,41 @@ fn an_equity_without_states_keeps_the_outcomes_it_names_at_its_ages() {
         );
     }
 }
+
+#[test]
+fn levels_with_their_own_weights_are_not_standardised() {
+    let text = EXAMPLE
+        .replacen("version = \"0.5\"", "version = \"0.7\"", 1)
+        .replacen("\"all_cohorts\"", "\"observed_in_full\"", 1)
+        .replace("design = \"exact_matched\"", "design = \"standardised\"");
+    let runs = |more: &str| -> Vec<Call> {
+        let section = format!(
+            "[estimands.runs]\nkind = \"heterogeneity\"\nof = \"main_risk\"\n\
+             outcomes = [\"school_completion\"]\nby = \"run\"\nlow = \"other\"\nhigh = \"main\"\n\
+             scales = [\"difference\"]\nslice = \"runs:{{axis}}:{{label}}\"\n{more}"
+        );
+        let calls = plan(&spec::read(&format!("{text}\n{section}")).unwrap(), None).unwrap();
+        calls.into_iter().filter(|c| c.estimand == "runs").collect()
+    };
+    let own = runs("own_weights = true\n");
+    let slices: Vec<String> = own.iter().map(|c| self::text(c, "slice")).collect();
+    assert_eq!(
+        slices,
+        [
+            "runs:run:school_completion",
+            "runs:run:school_completion_age_24_set"
+        ]
+    );
+    for call in &own {
+        assert_eq!(
+            call.columns,
+            ["time", "event", "weight", "exposed", "family", "run"]
+        );
+        assert!(!call.params.as_ref().unwrap().contains_key("stratum"));
+    }
+    assert!(
+        runs("")
+            .iter()
+            .all(|c| c.params.as_ref().unwrap().contains_key("stratum"))
+    );
+}

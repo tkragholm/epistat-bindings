@@ -414,6 +414,12 @@ the estimand it refines, and `ages` in the same way. A `mean_difference`
 takes `ages` and `slice`, with `{label}` the measure, so that a profile can be
 read again at chosen ages in other people.
 
+A `heterogeneity` takes `slice`, and `own_weights` for two levels that are
+samples, such as the people of two exposure definitions. Each sample has
+comparators weighted to its own exposed people, so the levels keep the weights
+of the frame and are not standardised, and the one draw pairs the people the
+samples share.
+
 In the `slice` of a `risk_difference` or `risk_ratio` the level of a cell ends
 the name, or takes the place of `{level}` where the slice has it, so a table
 whose seeds name the level first keeps them. In the `slice` of a kind without
