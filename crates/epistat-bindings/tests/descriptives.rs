@@ -249,7 +249,6 @@ fn what_cannot_be_described_is_refused() {
             "flags = [\"treated\"]\namong = { treated = \"eligible\" }",
             "eligible is not one of flags",
         ),
-        ("null_level = \"unknown\"", "there are no categories"),
     ] {
         let error = estimate("descriptives", &[("rows", &people())], params).unwrap_err();
         assert_eq!(error.kind, Kind::Input);

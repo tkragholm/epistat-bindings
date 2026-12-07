@@ -180,11 +180,6 @@ fn check(params: &Params) -> Result<()> {
             }
         }
     }
-    if params.null_level.is_some() && params.categories.is_empty() {
-        return Err(Error::input(
-            "parameter null_level: there are no categories it could apply to",
-        ));
-    }
     Ok(())
 }
 
