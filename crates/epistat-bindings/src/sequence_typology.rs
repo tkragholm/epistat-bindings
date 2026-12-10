@@ -125,11 +125,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
-use epistat_core::{Bootstrap, Level, Seed};
-use epistat_sequences::typology::Validation;
+use epistat_core::{Bootstrap, FitPolicy, Level, Seed};
 use epistat_sequences::{
-    Agreement, Distance, FitSettings, NullModel, People, SequenceSet, Typology, fit_typology,
-    null_silhouettes, partition_agreement, typology_report,
+    Agreement, Distance, KMedoids, NullModel, People, SequenceSet, Typology, ValidationOptions,
+    fit_typology, null_silhouettes, partition_agreement, typology_report,
 };
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::decimal::FixedPoint;
@@ -284,14 +283,6 @@ fn index(i: usize) -> u32 {
     u32::try_from(i).expect("positions fit a u32")
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "used as a map_err adapter, which passes the error by value"
-)]
-fn input(error: epistat_sequences::Error) -> Error {
-    Error::input(error.to_string())
-}
-
 /// The numbers of types asked for, or `k - 1` (at least 2), `k` and
 /// `k + 1` when none are.
 fn types_or_neighbours(asked: &[u32], k: usize) -> Vec<usize> {
@@ -369,31 +360,35 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .map(|&f| index(codes.partition_point(|&c| c < f)))
         .collect();
 
-    let set = SequenceSet::new(&encoded, length, states.len(), None).map_err(input)?;
-    let people = People::new(&set, &weight, &cluster, &exposed).map_err(input)?;
+    let set = SequenceSet::builder(&encoded)
+        .length(length)
+        .alphabet(states.len())
+        .build()?;
+    let people = People::new(&set, &weight, &cluster, &exposed)?;
     let k = (params.k as usize).min(used.len());
-    let distance = Distance::named(&params.distance).map_err(input)?;
-    let settings = FitSettings {
-        restarts: params.restarts as usize,
-        max_iterations: params.max_iterations as usize,
-        ..FitSettings::new(distance, k)
-    };
+    let distance = Distance::named(&params.distance)?;
+    // Each fit reports whether it converged in the column `converged`, so
+    // the fits accept non-convergence rather than refusing it.
+    let settings = KMedoids::new(distance, k)
+        .restarts(params.restarts as usize)
+        .max_iterations(params.max_iterations as usize)
+        .policy(FitPolicy::strict().accept_non_convergence());
     let share_seed = match &params.slice {
         Some(slice) => slice_seed(params.seed, slice, 0),
         None => params.seed,
     };
     let sums = FixedPoint::new(params.places)
         .map_err(|error| Error::input(format!("parameter places: {error}")))?;
-    let validation = Validation {
-        shares: Bootstrap::new(params.replicates as usize, Seed(share_seed)),
-        stability: (0..u64::from(params.stability_replicates))
-            .map(|r| Seed(slice_seed(params.seed, &params.stability_slice, r)))
-            .collect(),
-        stability_types: types_or_neighbours(&params.stability_types, k),
-        ..Validation::new(sums)
-    };
+    let validation = ValidationOptions::new(params.places)
+        .bootstrap(Bootstrap::new(params.replicates as usize, Seed(share_seed)))
+        .stability(
+            (0..u64::from(params.stability_replicates))
+                .map(|r| Seed(slice_seed(params.seed, &params.stability_slice, r)))
+                .collect::<Vec<_>>(),
+        )
+        .stability_types(types_or_neighbours(&params.stability_types, k));
     let report =
-        typology_report(&people, &settings, Seed(params.seed), &validation).map_err(input)?;
+        typology_report(&people, &settings, Seed(params.seed), &validation)?;
     let level = Level::confidence(params.level)
         .map_err(|error| Error::input(format!("parameter level: {error}")))?;
 
@@ -418,8 +413,8 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         row.replicates = Some(count(draws.len()));
         row.k = Some(count(k));
         row.silhouette = report.typology.silhouette;
-        row.iterations = Some(count(attempt.iterations));
-        row.converged = Some(attempt.converged);
+        row.iterations = Some(count(attempt.iterations()));
+        row.converged = Some(attempt.converged());
     }
     for entry in &report.stability {
         let row = table.row("stability");
@@ -438,7 +433,10 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .iter()
         .flat_map(|&person| set.at(person as usize).iter().copied())
         .collect();
-    let fitted = SequenceSet::new(&distinct, length, states.len(), None).map_err(input)?;
+    let fitted = SequenceSet::builder(&distinct)
+        .length(length)
+        .alphabet(states.len())
+        .build()?;
     let mut fits = Refits {
         fitted: &fitted,
         weights: &report.weights,
@@ -457,13 +455,10 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 continue;
             }
             let observed = fits.at(t)?.silhouette;
-            let at = FitSettings {
-                k: t,
-                ..settings.clone()
-            };
+            let at = settings.clone().k(t);
             for (model, name) in NullModel::ALL.into_iter().zip(NULL_MODELS) {
                 let drawn =
-                    null_silhouettes(&set, &weight, model, &at, bootstrap).map_err(input)?;
+                    null_silhouettes(&set, &weight, model, &at, bootstrap)?;
                 let summary = NullSummary::of(&drawn, observed);
                 let row = table.row("null");
                 row.k = Some(count(t));
@@ -488,8 +483,8 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             let fit = fits.at(t)?;
             (
                 fit.silhouette,
-                fit.attempt.iterations,
-                fit.attempt.converged,
+                fit.attempt.iterations(),
+                fit.attempt.converged(),
             )
         };
         let by_type = fits.weight_by_type(t);
@@ -503,24 +498,21 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         row.converged = Some(converged);
     }
     if let Some(name) = &params.sensitivity_distance {
-        let other = FitSettings {
-            distance: Distance::named(name).map_err(input)?,
-            ..settings.clone()
-        };
+        let other = settings.clone().distance(Distance::named(name)?);
         let refit =
-            fit_typology(&fitted, &report.weights, &other, Seed(params.seed)).map_err(input)?;
+            fit_typology(&fitted, &report.weights, &other, Seed(params.seed))?;
         let agreement = partition_agreement(
             &report.typology.attempt.labels,
             &refit.attempt.labels,
             &report.weights,
         )
-        .map_err(input)?;
+        ?;
         let row = table.row("distance");
         row.k = Some(count(k));
-        row.distance = Some(other.distance.name());
+        row.distance = Some(other.get_distance().name());
         row.silhouette = refit.silhouette;
-        row.iterations = Some(count(refit.attempt.iterations));
-        row.converged = Some(refit.attempt.converged);
+        row.iterations = Some(count(refit.attempt.iterations()));
+        row.converged = Some(refit.attempt.converged());
         row.distinct = Some(count(report.weights.len()));
         row.adjusted_rand = agreement.adjusted_rand;
         row.share_agreeing = agreement.share_agreeing;
@@ -548,7 +540,7 @@ struct Refits<'a> {
     /// The distinct sequences, in the order the typology fitted them.
     fitted: &'a SequenceSet<'a>,
     weights: &'a [f64],
-    settings: &'a FitSettings,
+    settings: &'a KMedoids,
     seed: Seed,
     by_k: BTreeMap<usize, Typology>,
 }
@@ -556,11 +548,8 @@ struct Refits<'a> {
 impl Refits<'_> {
     fn at(&mut self, k: usize) -> Result<&Typology> {
         if !self.by_k.contains_key(&k) {
-            let at = FitSettings {
-                k,
-                ..self.settings.clone()
-            };
-            let fit = fit_typology(self.fitted, self.weights, &at, self.seed).map_err(input)?;
+            let at = self.settings.clone().k(k);
+            let fit = fit_typology(self.fitted, self.weights, &at, self.seed)?;
             self.by_k.insert(k, fit);
         }
         Ok(&self.by_k[&k])
@@ -643,7 +632,7 @@ fn against_reference(
         second.push(b);
         weights.push(sums.value(total).map_err(sum)?);
     }
-    let agreement = partition_agreement(&first, &second, &weights).map_err(input)?;
+    let agreement = partition_agreement(&first, &second, &weights)?;
     Ok((agreement, people))
 }
 
