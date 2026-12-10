@@ -9,7 +9,7 @@ use arrow_array::{
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
 use epistat_core::{Bootstrap, Seed};
-use epistat_survival::aalen_johansen::{CaseMixData, CaseMixOptions, case_mix};
+use epistat_survival::engine::aalen_johansen::{CaseMixData, CaseMixOptions, case_mix};
 
 /// 240 people over three regions and two condition groups, in two strata,
 /// with event times that depend on the arm and the group.
@@ -123,21 +123,21 @@ fn the_rows_are_the_case_mix_method_on_the_frame() {
         },
     )
     .unwrap();
-    assert_eq!(result.num_rows(), direct.rows.len());
+    assert_eq!(result.num_rows(), direct.rows().len());
     assert_eq!(texts(&result, "level")[..2], ["north", "north"]);
     assert_eq!(floats(&result, "age")[..2], [Some(3.0), Some(5.0)]);
     let gap = floats(&result, "gap");
     let difference = floats(&result, "difference");
-    for (r, row) in direct.rows.iter().enumerate() {
-        assert_eq!(difference[r], row.difference.point());
-        assert_eq!(gap[r], row.gap.point());
+    for (r, row) in direct.rows().iter().enumerate() {
+        assert_eq!(difference[r], row.difference().point());
+        assert_eq!(gap[r], row.gap().point());
     }
     assert_eq!(
         texts(&result, "status"),
         direct
-            .rows
+            .rows()
             .iter()
-            .map(|r| if r.level == 1 {
+            .map(|r| if r.level() == 1 {
                 "reference"
             } else {
                 "standardised"

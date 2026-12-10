@@ -13,6 +13,7 @@ use arrow_array::types::{Float64Type, Int64Type};
 use arrow_array::{ArrayRef, BooleanArray, Float64Array, RecordBatch, StringArray, UInt32Array};
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, estimate};
+use epistat_core::Seed;
 use epistat_rng::{replicate_seed, resample_counts};
 
 const KIND: &str = "resampled_mean_difference";
@@ -122,7 +123,7 @@ fn the_means_and_draws_are_those_of_resampled_families() {
     let found = draws(&result);
     assert_eq!(found.len(), 40);
     for (r, draw) in found.iter().enumerate() {
-        let times = resample_counts(120, replicate_seed(5, r as u64));
+        let times = resample_counts(120, replicate_seed(Seed(5), r as u64));
         let [e, c] = means(&people, |family| f64::from(times[family as usize]));
         near(draw.unwrap(), e - c);
     }

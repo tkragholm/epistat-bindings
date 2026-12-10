@@ -89,7 +89,7 @@ fn a_total_and_its_draws_are_those_of_the_family_sums() {
     let close = |a: Option<f64>, b: f64| assert!((a.unwrap() - b).abs() < 1e-12, "{a:?} {b}");
     close(doubles(&result, "estimate")[0], all.iter().sum());
     close(doubles(&result, "estimate")[1], first.iter().sum());
-    for (row, pair) in drawn.chunks(2).enumerate() {
+    for (row, pair) in drawn.rows().enumerate() {
         close(draws(&result, 0)[row], pair[0]);
         close(draws(&result, 1)[row], pair[1]);
         close(draws(&result, 3)[row], pair[1] / pair[0]);

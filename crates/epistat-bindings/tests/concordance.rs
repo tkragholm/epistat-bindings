@@ -91,8 +91,8 @@ fn each_slice_is_its_own_bootstrap_of_the_tables() {
     let tp = column::<Int64Array>(&result, "true_positives");
     let fneg = column::<Int64Array>(&result, "false_negatives");
     for (k, table) in tables.iter().enumerate() {
-        assert_eq!(tp.value(k) as f64, table.point.true_positives);
-        assert_eq!(fneg.value(k) as f64, table.point.false_negatives);
+        assert_eq!(tp.value(k) as f64, table.point().true_positives);
+        assert_eq!(fneg.value(k) as f64, table.point().false_negatives);
         assert_eq!(
             list(&result, "sensitivity_draws", k),
             table.draws(Classification::sensitivity)

@@ -9,9 +9,9 @@ use arrow_array::{
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
 use epistat_core::{Bootstrap, Seed};
+use epistat_glm::engine::WithinData;
 use epistat_glm::within::{Centre, Within};
 use epistat_inference::Clusters;
-use epistat_stats::sum::decimal::FixedPoint;
 
 /// 60 families of three, then one family of one; the second person of every
 /// tenth family has no birth year.
@@ -82,16 +82,19 @@ fn direct(centre: Centre) -> Vec<Option<f64>> {
         .iter()
         .map(|&r| u32::try_from(family.value(r)).unwrap())
         .collect();
-    let fit = Within::new(centre, FixedPoint::new(6).unwrap())
-        .fit(
-            &y,
-            &[&x, &z],
-            &vec![1.0; y.len()],
-            &Clusters::from_codes(&codes),
-            Bootstrap::new(40, Seed(slice_seed(8, "w", 0))),
+    let ones = vec![1.0; y.len()];
+    let clusters = Clusters::from_codes(&codes);
+    let columns: [&[f64]; 2] = [&x, &z];
+    let fit = Within::new(centre, 6)
+        .bootstrap(Bootstrap::new(40, Seed(slice_seed(8, "w", 0))))
+        .fit_data(
+            &WithinData::builder(&y, &columns, &clusters)
+                .weights(&ones)
+                .build()
+                .unwrap(),
         )
         .unwrap();
-    fit.coefficients
+    fit.estimates()
         .iter()
         .map(epistat_inference::bootstrap::Replicated::point)
         .collect()

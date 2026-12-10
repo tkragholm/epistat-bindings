@@ -10,8 +10,8 @@ use arrow_array::{
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
 use epistat_core::{Bootstrap, CaseWeights, Seed};
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{StratumWeightOptions, stratum_weight_bootstrap};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{StratumWeightOptions, stratum_weight_bootstrap};
 
 const PARAMS: &str = "ages = [2.0, 4.0, 10.0]\ncause = 1\nreplicates = 40\nseed = 3\n\
                       level = 0.95\nstratum = [\"sex\"]\n";
@@ -71,7 +71,7 @@ fn direct(seed: u64) -> (Vec<Option<f64>>, Vec<Option<f64>>) {
     let data = SurvData::builder(&TIME, &EVENT)
         .n_codes(2)
         .cluster(&FAMILY)
-        .case_weights(CaseWeights::new(&WEIGHT).unwrap())
+        .weights(CaseWeights::new(&WEIGHT).unwrap())
         .build()
         .unwrap();
     let stratum: Vec<u32> = SEX.iter().map(|&s| u32::from(s == "m")).collect();
@@ -85,7 +85,7 @@ fn direct(seed: u64) -> (Vec<Option<f64>>, Vec<Option<f64>>) {
         &StratumWeightOptions::new(15),
     )
     .unwrap();
-    (draws.fixed, draws.recomputed)
+    (draws.fixed().to_vec(), draws.recomputed().to_vec())
 }
 
 #[test]

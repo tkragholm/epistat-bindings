@@ -10,12 +10,14 @@ use arrow_array::{
 };
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, c_data, call};
-use epistat_core::{Bootstrap, CaseWeights, Seed};
+use epistat_core::{Bootstrap, CaseWeights, Seed, StandardErrors};
 use epistat_rng::replicate_seed;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, cell_risk_differences, estimate,
+use epistat_survival::aalen_johansen::Draw;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{
+    BootstrapOptions, RowWindows, cell_risk_differences,
 };
+use epistat_survival::{AalenJohansen, Surv};
 
 const PARAMS: &str =
     "ages = [2.0, 4.0, 10.0]\ncause = 1\nreplicates = 50\nseed = 1\nlevel = 0.95\n";
@@ -83,15 +85,19 @@ fn refused(batch: &RecordBatch, params: &str) -> String {
 fn incidence(time: &[f64], event: &[i32], weight: &[f64], age: f64) -> f64 {
     let data = SurvData::builder(time, event)
         .n_codes(2)
-        .case_weights(CaseWeights::new(weight).unwrap())
+        .weights(CaseWeights::new(weight).unwrap())
         .build()
         .unwrap();
-    let curves = estimate(&data, None, &AalenJohansenOptions::default()).unwrap();
-    let cause = curves.causes.iter().position(|&c| c == 1).unwrap();
+    let curves = AalenJohansen::new(Surv::engine())
+        .se(StandardErrors::None)
+        .fit_data(&data, None)
+        .unwrap()
+        .into_curves();
+    let cause = curves.causes().iter().position(|&c| c == 1).unwrap();
     curves
-        .time
+        .time()
         .iter()
-        .zip(&curves.cif[cause])
+        .zip(&curves.cif()[cause])
         .rfind(|(t, _)| **t <= age)
         .map_or(0.0, |(_, v)| *v)
 }
@@ -317,7 +323,7 @@ fn direct_draws(level: Option<&str>, seed: u64) -> Vec<Option<Vec<f64>>> {
         .collect();
     let data = SurvData::builder(time, event)
         .n_codes(2)
-        .case_weights(CaseWeights::new(weight).unwrap())
+        .weights(CaseWeights::new(weight).unwrap())
         .cluster(&family)
         .build()
         .unwrap();
@@ -334,9 +340,9 @@ fn direct_draws(level: Option<&str>, seed: u64) -> Vec<Option<Vec<f64>>> {
     )
     .unwrap()
     .remove(0);
-    cell.estimates
+    cell.estimates()
         .iter()
-        .zip(&cell.draws)
+        .zip(cell.draws())
         .map(|(estimate, values)| estimate.map(|_| values.clone()))
         .collect()
 }
@@ -357,14 +363,17 @@ fn a_per_cell_draw_bootstraps_each_cell_alone_from_its_seed() {
     let params = format!("{PARAMS}draws = true\ndraw = \"per_cell\"\nby = [\"sex\"]\n");
     let result = defined_draws(&call("risk_difference", &batch, &params).unwrap());
     // Cells in order: the whole frame, f, m; cell c from replicate_seed(1, c).
-    assert_eq!(result[..3], direct_draws(None, replicate_seed(1, 0))[..]);
+    assert_eq!(
+        result[..3],
+        direct_draws(None, replicate_seed(Seed(1), 0).value())[..]
+    );
     assert_eq!(
         result[3..6],
-        direct_draws(Some("f"), replicate_seed(1, 1))[..]
+        direct_draws(Some("f"), replicate_seed(Seed(1), 1).value())[..]
     );
     assert_eq!(
         result[6..],
-        direct_draws(Some("m"), replicate_seed(1, 2))[..]
+        direct_draws(Some("m"), replicate_seed(Seed(1), 2).value())[..]
     );
     let shared = call(
         "risk_difference",

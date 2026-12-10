@@ -10,6 +10,7 @@ use arrow_array::{
 };
 use epistat_bindings::call;
 use epistat_bindings::seed::slice_seed;
+use epistat_core::Seed;
 use epistat_inference::bootstrap::weighted::{ArmRows, mean_differences};
 use epistat_rng::replicate_seed;
 
@@ -121,8 +122,8 @@ fn the_means_and_their_draws_are_those_of_the_estimator() {
         .into_iter()
         .map(|v| v.unwrap_or(f64::NAN))
         .collect();
-    let base = slice_seed(9, "m", 0);
-    let seeds: Vec<u64> = (0..30).map(|r| replicate_seed(base, r)).collect();
+    let base = Seed(slice_seed(9, "m", 0));
+    let seeds: Vec<Seed> = (0..30).map(|r| replicate_seed(base, r)).collect();
     let windows: [&[u32]; 2] = [
         &(0..12).collect::<Vec<u32>>(),
         &(12..24).collect::<Vec<u32>>(),

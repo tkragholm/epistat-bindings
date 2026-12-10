@@ -13,6 +13,7 @@ use arrow_array::{
     Array, ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray, UInt32Array,
 };
 use epistat_bindings::{Kind, estimate};
+use epistat_core::Seed;
 use epistat_inference::bootstrap::weighted::{ArmRows, exact_mean_contrasts};
 use epistat_rng::replicate_seed;
 
@@ -136,8 +137,8 @@ fn a_window_is_the_exact_mean_contrast_of_its_rows() {
         .collect();
     let family: Vec<u32> = (0..batch.num_rows() as u32).map(|i| i / 2).collect();
     let rows = ArmRows::new(&weight, &family, &exposed).unwrap();
-    let base = epistat_bindings::seed::slice_seed(7, "neet", 0);
-    let seeds: Vec<u64> = (0..50).map(|r| replicate_seed(base, r)).collect();
+    let base = Seed(epistat_bindings::seed::slice_seed(7, "neet", 0));
+    let seeds: Vec<Seed> = (0..50).map(|r| replicate_seed(base, r)).collect();
     let expected = exact_mean_contrasts(&rows, &[&neet], &[&band], &seeds).unwrap();
     let [e, c] = expected[0].arms;
     let difference = row(&out, "neet", "band:18-20", "difference");

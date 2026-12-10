@@ -8,8 +8,10 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::{Float64Type, Int64Type};
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
 use epistat_bindings::{Kind, estimate, plan, spec};
-use epistat_core::{Bootstrap, Estimate, Seed};
-use epistat_epi::bias::{ProbOptions, missed_exposure, probabilistic_missed_exposure};
+use epistat_core::{Bootstrap, Estimate, Probability, Seed};
+use epistat_epi::bias::{
+    ExposureRecord, ProbOptions, missed_exposure, probabilistic_missed_exposure,
+};
 
 const EXAMPLE: &str = include_str!("data/example.toml");
 const PARAMS: &str = "replicates = 400\nseed = 7\nkeep = [\"age\"]\n";
@@ -103,25 +105,26 @@ fn a_row_is_epistats_correction_at_its_sensitivity_and_over_its_sample() {
     for (i, row) in [row(), wide].iter().enumerate() {
         let (observed, p) = (row.estimate.unwrap(), row.prevalence.unwrap());
         let (lower, upper) = row.limits.unwrap();
-        let point = missed_exposure(p, 0.8).unwrap();
+        let point = missed_exposure(ExposureRecord {
+            prevalence: Probability::new(p).unwrap(),
+            sensitivity: Probability::new(0.8).unwrap(),
+        })
+        .unwrap();
         assert_eq!(double(&result, "sensitivity", i), Some(0.8));
         assert_eq!(double(&result, "implied_prevalence", i), Some(p / 0.8));
         assert_eq!(double(&result, "inflation", i), point.inflation);
         assert_eq!(double(&result, "corrected", i), point.correct(observed));
         let sample: Vec<f64> = row.sample.iter().flatten().copied().flatten().collect();
-        let opts = ProbOptions {
-            random_error: true,
-            ..ProbOptions::new(Bootstrap::new(400, Seed(7)))
-        };
+        let opts = ProbOptions::new(Bootstrap::new(400, Seed(7))).random_error(true);
         let se = (upper - lower) / (2.0 * Z);
         let drawn = probabilistic_missed_exposure(
             &Estimate::point(observed).with_se(Some(se)),
-            p,
+            Probability::new(p).unwrap(),
             &sample,
             &opts,
         )
         .unwrap();
-        let total = drawn.simulated.adjusted_total.unwrap();
+        let total = drawn.simulated.adjusted_total().unwrap();
         for (name, expected) in [
             ("corrected_lower", total.lower().unwrap()),
             ("corrected_upper", total.upper().unwrap()),

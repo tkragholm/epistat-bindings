@@ -10,7 +10,7 @@ use arrow_array::{
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
 use epistat_core::{Bootstrap, Seed};
-use epistat_survival::markov::{self, MarkovOptions};
+use epistat_survival::engine::markov::{self, MarkovOptions};
 use epistat_survival::multistate::Stays;
 
 /// Ten people in each arm moving between a, b and c: some move a to b and
@@ -92,7 +92,7 @@ fn texts(batch: &RecordBatch, name: &str) -> Vec<String> {
 
 /// The test of a to b run directly on the exposed arm's stays, as ranks
 /// with a = 0, b = 1, c = 2 and 3 outside the space.
-fn direct(seed: u64) -> markov::MarkovTest {
+fn direct(seed: u64) -> epistat_survival::MarkovTest {
     // The whole exposed arm, in the frame's order.
     let batch = stays();
     let id: Vec<u32> = batch
@@ -172,10 +172,10 @@ fn the_exposed_arm_is_the_test_on_its_repaired_stays() {
     let statistic = floats(&result, "statistic");
     let p_value = floats(&result, "p_value");
     for (slot, &r) in rows.iter().enumerate() {
-        assert_eq!(trace[r], Some(expected.trace[slot]));
-        assert_eq!(variance[r], Some(expected.variance[slot]));
-        assert_eq!(statistic[r], expected.statistic[slot % 3]);
-        assert_eq!(p_value[r], expected.p_value[slot % 3]);
+        assert_eq!(trace[r], Some(expected.trace()[slot]));
+        assert_eq!(variance[r], Some(expected.variance()[slot]));
+        assert_eq!(statistic[r], expected.statistic()[slot % 3]);
+        assert_eq!(p_value[r], expected.p_value()[slot % 3]);
     }
 }
 
@@ -187,8 +187,8 @@ fn without_a_slice_each_transition_and_arm_has_its_own_stream() {
     let first = (0..result.num_rows())
         .find(|&r| arm[r] == "exposed" && from[r] == "a")
         .unwrap();
-    let expected = direct(epistat_rng::replicate_seed(9, 0));
-    assert_eq!(floats(&result, "p_value")[first], expected.p_value[0]);
+    let expected = direct(epistat_rng::replicate_seed(Seed(9), 0).value());
+    assert_eq!(floats(&result, "p_value")[first], expected.p_value()[0]);
 }
 
 #[test]

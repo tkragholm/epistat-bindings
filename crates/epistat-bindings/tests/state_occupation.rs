@@ -10,8 +10,9 @@ use arrow_array::{
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
 use epistat_core::{Bootstrap, CaseWeights, Seed};
-use epistat_survival::SurvData;
-use epistat_survival::multistate::{self, MultistateOptions, Stays};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::multistate::{self, MultistateOptions};
+use epistat_survival::multistate::Stays;
 
 const STATES: &str = "states = [\"a\", \"b\", \"dead\"]\n";
 
@@ -120,11 +121,11 @@ fn exposed() -> Exposed {
 fn data(arm: &Exposed) -> SurvData<'_> {
     SurvData::builder(&arm.stop, &arm.to)
         .n_codes(3)
-        .start(&arm.start)
+        .entry(&arm.start)
         .id(&arm.id)
         .istate(&arm.from)
         .cluster(&arm.family)
-        .case_weights(CaseWeights::new(&arm.weight).unwrap())
+        .weights(CaseWeights::new(&arm.weight).unwrap())
         .build()
         .unwrap()
 }
@@ -144,9 +145,9 @@ fn each_arm_is_the_estimator_on_its_own_rows() {
         for state in 0..3 {
             assert_eq!(
                 estimate[row + state],
-                Some(direct.probabilities[time * 3 + state])
+                Some(direct.probabilities()[time * 3 + state])
             );
-            assert_eq!(at_risk[row + state], Some(direct.at_risk[time]));
+            assert_eq!(at_risk[row + state], Some(direct.at_risk()[time]));
         }
     }
     assert_eq!(texts(&result, "arm")[..12], ["exposed"; 12]);
@@ -176,20 +177,20 @@ fn the_draws_are_the_bootstrap_of_the_arm_from_its_seed() {
         .unwrap()
         .clone();
     let arm = exposed();
-    let seed = epistat_rng::replicate_seed(5, 0);
+    let seed = epistat_rng::replicate_seed(Seed(5), 0);
     let direct = multistate::bootstrap(
         &data(&arm),
         &TIMES,
         &[],
         0.0,
-        Bootstrap::new(20, Seed(seed)),
+        Bootstrap::new(20, seed),
         &MultistateOptions::default(),
     )
     .unwrap();
     // Row 4: age 2.0, state b, stop time 2.0 at position 1.
     let values = draws.value(4);
     let values = values.as_any().downcast_ref::<Float64Array>().unwrap();
-    let expected: Vec<f64> = (0..20).map(|r| direct.values[r * 15 + 3 + 1]).collect();
+    let expected: Vec<f64> = (0..20).map(|r| direct.values()[r * 15 + 3 + 1]).collect();
     assert_eq!(values.values().to_vec(), expected);
     assert!(draws.is_null(0), "no draws before the first stop");
     let replicates = result
@@ -227,7 +228,7 @@ fn a_slice_names_each_arms_seed() {
         .unwrap()
         .value(4);
     let draws = draws.as_any().downcast_ref::<Float64Array>().unwrap();
-    assert_eq!(draws.value(0), direct.values[3 + 1]);
+    assert_eq!(draws.value(0), direct.values()[3 + 1]);
 }
 
 #[test]
@@ -431,19 +432,19 @@ fn a_return_in_another_state_is_refused_unless_it_is_a_delayed_entry() {
         for state in 0..3 {
             assert_eq!(
                 estimate[row + state],
-                Some(direct.probabilities[time * 3 + state])
+                Some(direct.probabilities()[time * 3 + state])
             );
-            assert_eq!(at_risk[row + state], Some(direct.at_risk[time]));
+            assert_eq!(at_risk[row + state], Some(direct.at_risk()[time]));
         }
     }
     // Between 1 and 2 nobody of person 1 is at risk; from 2 they are in b.
-    assert_eq!(direct.at_risk[0], 3.0);
+    assert_eq!(direct.at_risk()[0], 3.0);
     let replicated = multistate::bootstrap(
         &data.as_data(),
         &times,
         &[],
         0.0,
-        Bootstrap::new(20, Seed(epistat_rng::replicate_seed(5, 0))),
+        Bootstrap::new(20, epistat_rng::replicate_seed(Seed(5), 0)),
         &MultistateOptions::default(),
     )
     .unwrap();
@@ -455,7 +456,9 @@ fn a_return_in_another_state_is_refused_unless_it_is_a_delayed_entry() {
         .unwrap()
         .value(7);
     let column = column.as_any().downcast_ref::<Float64Array>().unwrap();
-    let expected: Vec<f64> = (0..20).map(|r| replicated.values[r * 12 + 3 + 1]).collect();
+    let expected: Vec<f64> = (0..20)
+        .map(|r| replicated.values()[r * 12 + 3 + 1])
+        .collect();
     assert_eq!(column.values().to_vec(), expected);
 }
 

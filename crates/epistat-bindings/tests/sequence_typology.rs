@@ -8,14 +8,31 @@ use arrow_array::{
 };
 use epistat_bindings::seed::slice_seed;
 use epistat_bindings::{Kind, call};
-use epistat_core::{Bootstrap, Seed};
-use epistat_sequences::typology::Validation;
+use epistat_core::{Bootstrap, FitPolicy, Seed};
 use epistat_sequences::{
-    Distance, FitSettings, NullModel, People, SequenceSet, fit_typology, null_silhouettes,
-    partition_agreement, typology_report,
+    Distance, KMedoids, NullModel, People, SequenceSet, ValidationOptions, fit_typology,
+    null_silhouettes, partition_agreement, typology_report,
 };
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::decimal::FixedPoint;
+
+/// The sequences of `encoded`, six positions over three states.
+fn set_of(encoded: &[u8]) -> SequenceSet<'_> {
+    SequenceSet::builder(encoded)
+        .length(6)
+        .alphabet(3)
+        .build()
+        .unwrap()
+}
+
+/// The settings of the call: ten restarts of at most 25 iterations, a fit
+/// that did not converge accepted, as the call accepts it.
+fn settings_of(distance: Distance, k: usize) -> KMedoids {
+    KMedoids::new(distance, k)
+        .restarts(10_usize)
+        .max_iterations(25_usize)
+        .policy(FitPolicy::strict().accept_non_convergence())
+}
 
 const NULL_MODELS: [&str; 4] = [
     "state_independence",
@@ -93,24 +110,20 @@ fn the_types_are_the_report_on_the_frame() {
                 .collect::<Vec<_>>()
         })
         .collect();
-    let set = SequenceSet::new(&encoded, 6, 3, None).unwrap();
+    let set = set_of(&encoded);
     let weight = column::<Float64Array>(&frame, "weight").values().to_vec();
     let exposed: Vec<bool> = (0..frame.num_rows()).map(|r| r % 3 == 0).collect();
     let cluster: Vec<u32> = (0..90).map(|r| r / 3).collect();
     let people = People::new(&set, &weight, &cluster, &exposed).unwrap();
-    let settings = FitSettings {
-        restarts: 10,
-        max_iterations: 25,
-        ..FitSettings::new(Distance::dynamic_hamming(), 3)
-    };
-    let validation = Validation {
-        shares: Bootstrap::new(30, Seed(slice_seed(4, "t", 0))),
-        stability: (0..10)
-            .map(|r| Seed(slice_seed(4, "typology_stability", r)))
-            .collect(),
-        stability_types: vec![2, 3, 4],
-        ..Validation::new(FixedPoint::new(15).unwrap())
-    };
+    let settings = settings_of(Distance::dynamic_hamming(), 3);
+    let validation = ValidationOptions::new(15)
+        .bootstrap(Bootstrap::new(30, Seed(slice_seed(4, "t", 0))))
+        .stability(
+            (0..10)
+                .map(|r| Seed(slice_seed(4, "typology_stability", r)))
+                .collect::<Vec<_>>(),
+        )
+        .stability_types(vec![2, 3, 4]);
     let direct = typology_report(&people, &settings, Seed(4), &validation).unwrap();
     let difference = column::<Float64Array>(&result, "difference");
     for (t, share) in direct.shares.iter().enumerate() {
@@ -185,22 +198,12 @@ fn fitted(frame: &RecordBatch) -> (Vec<u8>, Vec<f64>, Vec<u8>, Vec<f64>) {
         })
         .collect();
     let weight = column::<Float64Array>(frame, "weight").values().to_vec();
-    let set = SequenceSet::new(&encoded, 6, 3, None).unwrap();
+    let set = set_of(&encoded);
     let exposed: Vec<bool> = (0..frame.num_rows()).map(|r| r % 3 == 0).collect();
     let cluster: Vec<u32> = (0..90).map(|r| r / 3).collect();
     let people = People::new(&set, &weight, &cluster, &exposed).unwrap();
-    let settings = FitSettings {
-        restarts: 10,
-        max_iterations: 25,
-        ..FitSettings::new(Distance::dynamic_hamming(), 3)
-    };
-    let report = typology_report(
-        &people,
-        &settings,
-        Seed(4),
-        &Validation::new(FixedPoint::new(15).unwrap()),
-    )
-    .unwrap();
+    let settings = settings_of(Distance::dynamic_hamming(), 3);
+    let report = typology_report(&people, &settings, Seed(4), &ValidationOptions::new(15)).unwrap();
     let distinct: Vec<u8> = report
         .distinct
         .iter()
@@ -218,8 +221,8 @@ fn the_null_models_are_the_null_silhouettes_of_each_number_of_types() {
     let frame = people(&COURSES);
     let result = call("sequence_typology", &frame, CHECKS).unwrap();
     let (encoded, weight, distinct, weights) = fitted(&frame);
-    let set = SequenceSet::new(&encoded, 6, 3, None).unwrap();
-    let fitted = SequenceSet::new(&distinct, 6, 3, None).unwrap();
+    let set = set_of(&encoded);
+    let fitted = set_of(&distinct);
     let nulls = rows_of(&result, "null");
     assert_eq!(nulls.len(), 12, "three numbers of types, four models");
     let k = column::<Int64Array>(&result, "k");
@@ -236,11 +239,7 @@ fn the_null_models_are_the_null_silhouettes_of_each_number_of_types() {
         let t = [2, 3, 4][i / 4];
         assert_eq!(k.value(r), i64::try_from(t).unwrap());
         assert_eq!(model.value(r), NULL_MODELS[i % 4]);
-        let settings = FitSettings {
-            restarts: 10,
-            max_iterations: 25,
-            ..FitSettings::new(Distance::dynamic_hamming(), t)
-        };
+        let settings = settings_of(Distance::dynamic_hamming(), t);
         let observed = fit_typology(&fitted, &weights, &settings, Seed(4))
             .unwrap()
             .silhouette;
@@ -304,13 +303,9 @@ fn quality_distance_and_assignment_rows_are_the_refits() {
     let frame = people(&COURSES);
     let result = call("sequence_typology", &frame, CHECKS).unwrap();
     let (_, _, distinct, weights) = fitted(&frame);
-    let fitted = SequenceSet::new(&distinct, 6, 3, None).unwrap();
+    let fitted = set_of(&distinct);
     let fit = |distance: Distance, k: usize| {
-        let settings = FitSettings {
-            restarts: 10,
-            max_iterations: 25,
-            ..FitSettings::new(distance, k)
-        };
+        let settings = settings_of(distance, k);
         fit_typology(&fitted, &weights, &settings, Seed(4)).unwrap()
     };
     let k = column::<Int64Array>(&result, "k");
