@@ -71,7 +71,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use epistat_core::{CaseWeights, InputError};
-use epistat_epi::balance::{Moments, smd, variance_ratio};
+use epistat_epi::engine::balance::{Moments, smd, variance_ratio};
 use epistat_stats::weighted::try_variance;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -186,7 +186,7 @@ struct Observed {
 fn variance(values: &[f64], weights: Option<&[f64]>) -> Result<Option<f64>> {
     let weights = match weights {
         Some(weights) => {
-            Some(CaseWeights::new(weights).map_err(|e| Error::input(e.to_string()))?)
+            Some(CaseWeights::new(weights)?)
         }
         None => None,
     };
@@ -270,7 +270,7 @@ impl People<'_> {
                 }
                 if let ([Some(e), Some(c)], Some((v_e, v_c))) = (row.means, scale) {
                     let moments = |mean, variance| Moments { mean, variance };
-                    row.smd = smd(moments(e, v_e), moments(c, v_c));
+                    row.smd = smd(moments(e, v_e), moments(c, v_c)).ok();
                 }
                 Ok(row)
             })
@@ -404,7 +404,7 @@ fn table(rows: &[Row], samples: Option<&Vec<String>>) -> RecordBatch {
             "variance_ratio",
             double(|row| {
                 let [e, c] = row.variances;
-                variance_ratio(e?, c?)
+                variance_ratio(e?, c?).ok()
             }),
         ),
     ];

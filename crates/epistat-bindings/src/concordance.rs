@@ -181,7 +181,7 @@ impl Params {
     fn seed_of(&self, b: usize, name: &str) -> u64 {
         match &self.slice {
             Some(slice) => slice_seed(self.seed, &format!("{slice}:{name}"), 0),
-            None => replicate_seed(self.seed, b as u64),
+            None => replicate_seed(Seed(self.seed), b as u64).value(),
         }
     }
 }
@@ -261,7 +261,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         for (classification, tables) in params.classifications.iter().zip(tables) {
             let sensitivity = tables.draws(Classification::sensitivity);
             let kappa = tables.draws(Classification::cohens_kappa);
-            let table = tables.point;
+            let table = tables.point();
             out.level.push(name.clone());
             out.classification.push(classification.clone());
             for (slot, cell) in out.cells.iter_mut().zip([

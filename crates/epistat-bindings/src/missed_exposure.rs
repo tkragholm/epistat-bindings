@@ -55,8 +55,10 @@
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch};
-use epistat_core::{Bootstrap, Estimate, Level, Seed};
-use epistat_epi::bias::{ProbOptions, missed_exposure, probabilistic_missed_exposure};
+use epistat_core::{Bootstrap, Estimate, Level, Probability, Seed};
+use epistat_epi::bias::{
+    ExposureRecord, ProbOptions, missed_exposure, probabilistic_missed_exposure,
+};
 use epistat_stats::dist::normal;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -205,13 +207,16 @@ fn correct(
     sample: &[f64],
     options: &ProbOptions,
 ) -> Result<Outcome> {
-    let refused = |error: epistat_epi::Error| Error::input(error.to_string());
     let mut out = Outcome::default();
     let Some(prevalence) = prevalence else {
         return Ok(out);
     };
+    let prevalence = Probability::new(prevalence)?;
     if let Some(sensitivity) = sensitivity {
-        let point = missed_exposure(prevalence, sensitivity).map_err(refused)?;
+        let point = missed_exposure(ExposureRecord {
+            prevalence,
+            sensitivity: Probability::new(sensitivity)?,
+        })?;
         out.implied_prevalence = Some(point.implied_prevalence);
         out.inflation = point.inflation;
         out.corrected = observed.and_then(|o| point.correct(o.estimate));
@@ -221,9 +226,9 @@ fn correct(
     };
     match probabilistic_missed_exposure(observed, prevalence, sample, options) {
         Ok(drawn) => {
-            out.replicates = drawn.simulated.n_draws_used;
-            out.discarded = drawn.simulated.n_discarded;
-            if let Some(total) = drawn.simulated.adjusted_total
+            out.replicates = drawn.simulated.n_draws_used();
+            out.discarded = drawn.simulated.n_discarded();
+            if let Some(total) = drawn.simulated.adjusted_total()
                 && out.replicates >= FEWEST
             {
                 (out.lower, out.upper) = (total.lower(), total.upper());
@@ -231,7 +236,7 @@ fn correct(
         }
         // The sample has no sensitivity above the prevalence among its draws.
         Err(epistat_epi::Error::NoValidDraws { discarded }) => out.discarded = discarded,
-        Err(error) => return Err(refused(error)),
+        Err(error) => return Err(error.into()),
     }
     Ok(out)
 }
@@ -280,14 +285,12 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     }
     let sensitivity =
         sensitivity.unwrap_or_else(|| samples.iter().map(|sample| median(sample)).collect());
-    let options = ProbOptions {
-        random_error: true,
-        level,
-        ..ProbOptions::new(Bootstrap::new(
-            params.replicates as usize,
-            Seed(params.seed),
-        ))
-    };
+    let options = ProbOptions::new(Bootstrap::new(
+        params.replicates as usize,
+        Seed(params.seed),
+    ))
+    .random_error(true)
+    .level(level);
     let width = 2.0 * normal::quantile(level.upper_probability());
     let mut rows = Vec::with_capacity(batch.num_rows());
     for row in 0..batch.num_rows() {

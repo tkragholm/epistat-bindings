@@ -70,7 +70,7 @@
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
-use epistat_core::{Bootstrap, Level, Seed};
+use epistat_core::{Bootstrap, Classify, Concept, Level, Seed};
 use epistat_epi::decomposition::{
     LevelDecomposition, LevelSplit, LevelTotals, composition_share, kitagawa_cluster_bootstrap,
     kitagawa_totals,
@@ -270,11 +270,13 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let level = Level::confidence(params.level)
         .map_err(|error| Error::input(format!("parameter level: {error}")))?;
     let mut table = Table::default();
-    let Some(decomposition) = (n_levels > 0)
-        .then(|| kitagawa_totals(totals.view()))
-        .flatten()
-    else {
+    if n_levels == 0 {
         return Ok(table.finish());
+    }
+    let decomposition = match kitagawa_totals(totals.view()) {
+        Ok(decomposition) => decomposition,
+        Err(error) if error.code() == Concept::Undefined => return Ok(table.finish()),
+        Err(error) => return Err(error.into()),
     };
     let replicates: Vec<Option<LevelDecomposition>> = if params.replicates > 0 {
         let views: Vec<LevelTotals<'_>> = by_cluster
@@ -294,16 +296,15 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             totals.view(),
             &views,
             Bootstrap::new(params.replicates as usize, Seed(base)),
-        )
-        .map_err(|error| Error::input(error.to_string()))?
+        )?
         .replicates
     } else {
         Vec::new()
     };
     let defined = replicates.iter().flatten().count();
     let splits: [(&str, Split); 2] = [
-        ("comparator", |d| &d.at_reference_rates),
-        ("exposed", |d| &d.at_own_rates),
+        ("comparator", LevelDecomposition::at_reference_rates),
+        ("exposed", LevelDecomposition::at_own_rates),
     ];
     for (reference, pick) in splits {
         let split = pick(&decomposition);
@@ -312,21 +313,21 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             interval(&draws, level)
         };
         table.reference.push(reference);
-        table.gap.push(Some(decomposition.gap));
+        table.gap.push(Some(decomposition.gap()));
         table.composition.push(Some(split.composition));
         table.rate.push(Some(split.rate));
         table.unmatched.push(Some(split.unmatched));
         table.share.push(composition_share(
-            decomposition.gap,
+            decomposition.gap(),
             split,
             params.cancellation,
         ));
-        table.levels.push(count(decomposition.shared));
-        table.unmatched_levels.push(count(decomposition.unmatched));
+        table.levels.push(count(decomposition.shared()));
+        table.unmatched_levels.push(count(decomposition.unmatched()));
         table.n_exposed.push(counts[0]);
         table.n_comparator.push(counts[1]);
         table.dropped.push(dropped);
-        table.gap_limits.push(limits(&|d| d.gap));
+        table.gap_limits.push(limits(&LevelDecomposition::gap));
         table
             .composition_limits
             .push(limits(&|d| pick(d).composition));
