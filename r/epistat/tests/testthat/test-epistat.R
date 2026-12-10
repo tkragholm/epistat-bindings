@@ -48,6 +48,29 @@ test_that("refusals are conditions of the package's classes", {
                class = "epistat_spec_error")
 })
 
+test_that("an error from epistat has the classes of its kind and concept and its code", {
+  siblings <- function(weight) {
+    data.frame(value = c(1, 2, 3, 4, 5, 6), exposed = c(1, 0, 1, 0, 1, 0),
+               weight = c(weight, 1, 1, 1, 1), family = c(0L, 0L, 1L, 1L, 2L, 2L))
+  }
+  within <- function(frame, ...) {
+    call_kind("within_family", frame, value = "value", terms = "exposed",
+              replicates = 0, seed = 1, ...)
+  }
+  undefined <- expect_error(within(siblings(c(0, 0))), "weights sum to zero",
+                            class = "epistat_fit_undefined")
+  expect_s3_class(undefined, c("epistat_undefined_error", "epistat_undefined",
+                               "epistat_error"))
+  expect_equal(undefined$code, "fit.undefined")
+  input <- expect_error(within(siblings(c(1, 1)), level = 2), "parameter level",
+                        class = "epistat_input_domain")
+  expect_s3_class(input, c("epistat_input_error", "epistat_input", "epistat_error"))
+  expect_equal(input$code, "input.domain")
+  own <- expect_error(within(siblings(c(1, 1)), cells = 1), "unknown field",
+                      class = "epistat_input")
+  expect_null(own$code)
+})
+
 test_that("a nanoarrow stream gives what its data frame gives", {
   stream <- nanoarrow::as_nanoarrow_array_stream(frame)
   expect_identical(
