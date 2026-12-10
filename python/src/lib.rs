@@ -13,7 +13,7 @@ use std::ffi::CString;
 
 use arrow_array::RecordBatch;
 use arrow_array::ffi::FFI_ArrowSchema;
-use epistat_bindings::{Error, Kind, c_data, spec};
+use epistat_bindings::{Concept, Error, Kind, c_data, spec};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -37,6 +37,60 @@ create_exception!(
     PyNotImplementedError,
     "Something this version does not do yet."
 );
+create_exception!(
+    _native,
+    RefusedFit,
+    PyRuntimeError,
+    "A fit computed a result and refuses to return it as trusted."
+);
+create_exception!(
+    _native,
+    NotConverged,
+    RefusedFit,
+    "A fit that did not converge."
+);
+create_exception!(
+    _native,
+    Separation,
+    RefusedFit,
+    "A fit with separation, or a monotone likelihood."
+);
+create_exception!(
+    _native,
+    CellsFailed,
+    RefusedFit,
+    "An estimate whose cells failed or were refused."
+);
+create_exception!(
+    _native,
+    AlmostSolved,
+    RefusedFit,
+    "A program that ended almost, not fully, solved."
+);
+create_exception!(
+    _native,
+    LimitReached,
+    RefusedFit,
+    "A search stopped at a node or time limit before proving its solution optimal."
+);
+create_exception!(
+    _native,
+    OffTable,
+    RefusedFit,
+    "Follow-up time that lies off a rate table."
+);
+create_exception!(
+    _native,
+    UndefinedError,
+    PyRuntimeError,
+    "An estimand that is undefined for the data, as a ratio over no events."
+);
+create_exception!(
+    _native,
+    NumericalError,
+    PyRuntimeError,
+    "A computation that failed on accepted data: a singular system, an infeasible program."
+);
 
 // See the note on mimalloc in Cargo.toml.
 #[cfg(windows)]
@@ -47,12 +101,32 @@ const STREAM: &std::ffi::CStr = c"arrow_array_stream";
 const SCHEMA: &std::ffi::CStr = c"arrow_schema";
 const ARRAY: &std::ffi::CStr = c"arrow_array";
 
+/// The exception of `error`, its class chosen by its kind and, for a
+/// refused fit, by its concept, with the concept's code, or None, as its
+/// attribute `code`.
 fn raised(error: Error) -> PyErr {
-    match error.kind {
-        Kind::Spec => SpecError::new_err(error.message),
-        Kind::Input => InputError::new_err(error.message),
-        Kind::Unsupported => UnsupportedError::new_err(error.message),
-    }
+    let code = error.code_str();
+    let message = error.message;
+    let raised = match error.kind {
+        Kind::Spec => SpecError::new_err(message),
+        Kind::Input => InputError::new_err(message),
+        Kind::Unsupported => UnsupportedError::new_err(message),
+        Kind::Undefined => UndefinedError::new_err(message),
+        Kind::Numerical => NumericalError::new_err(message),
+        Kind::Refused => match error.code {
+            Some(Concept::NotConverged) => NotConverged::new_err(message),
+            Some(Concept::Separation) => Separation::new_err(message),
+            Some(Concept::CellsFailed) => CellsFailed::new_err(message),
+            Some(Concept::AlmostSolved) => AlmostSolved::new_err(message),
+            Some(Concept::LimitReached) => LimitReached::new_err(message),
+            Some(Concept::OffTable) => OffTable::new_err(message),
+            _ => RefusedFit::new_err(message),
+        },
+    };
+    Python::attach(|py| match raised.value(py).setattr("code", code) {
+        Ok(()) => raised,
+        Err(failed) => failed,
+    })
 }
 
 /// The specification in `text` as JSON, or the specification of arm `arm`
@@ -253,5 +327,14 @@ fn native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("SpecError", m.py().get_type::<SpecError>())?;
     m.add("InputError", m.py().get_type::<InputError>())?;
     m.add("UnsupportedError", m.py().get_type::<UnsupportedError>())?;
+    m.add("RefusedFit", m.py().get_type::<RefusedFit>())?;
+    m.add("NotConverged", m.py().get_type::<NotConverged>())?;
+    m.add("Separation", m.py().get_type::<Separation>())?;
+    m.add("CellsFailed", m.py().get_type::<CellsFailed>())?;
+    m.add("AlmostSolved", m.py().get_type::<AlmostSolved>())?;
+    m.add("LimitReached", m.py().get_type::<LimitReached>())?;
+    m.add("OffTable", m.py().get_type::<OffTable>())?;
+    m.add("UndefinedError", m.py().get_type::<UndefinedError>())?;
+    m.add("NumericalError", m.py().get_type::<NumericalError>())?;
     Ok(())
 }

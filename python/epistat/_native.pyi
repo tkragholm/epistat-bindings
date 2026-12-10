@@ -1,8 +1,29 @@
 from typing import Any
 
-class SpecError(ValueError): ...
-class InputError(ValueError): ...
-class UnsupportedError(NotImplementedError): ...
+class SpecError(ValueError):
+    code: str | None
+
+class InputError(ValueError):
+    code: str | None
+
+class UnsupportedError(NotImplementedError):
+    code: str | None
+
+class RefusedFit(RuntimeError):
+    code: str | None
+
+class NotConverged(RefusedFit): ...
+class Separation(RefusedFit): ...
+class CellsFailed(RefusedFit): ...
+class AlmostSolved(RefusedFit): ...
+class LimitReached(RefusedFit): ...
+class OffTable(RefusedFit): ...
+
+class UndefinedError(RuntimeError):
+    code: str | None
+
+class NumericalError(RuntimeError):
+    code: str | None
 
 class ArrowFrame:
     @property

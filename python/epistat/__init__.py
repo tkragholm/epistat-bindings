@@ -15,6 +15,16 @@ the calls it implies, each ready for :func:`estimate`.
 
 The R package ``epistat`` makes the same calls through the same Rust code, so
 the same frames give the same numbers in both.
+
+An error has a class by what went wrong: :class:`SpecError` for a
+specification, :class:`InputError` for a frame or parameter a call refuses,
+:class:`UnsupportedError` for what this version does not do,
+:class:`RefusedFit` and its subclasses for a fit whose result cannot be
+trusted, such as :class:`NotConverged`, :class:`UndefinedError` for an
+estimand the data leave undefined, and :class:`NumericalError` for a
+computation that failed on accepted data. Each has ``code``, the epistat
+concept such as ``"fit.not_converged"``, or None for an error of the package's
+own.
 """
 
 from __future__ import annotations
@@ -25,7 +35,21 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from epistat._native import ArrowFrame, InputError, SpecError, UnsupportedError
+from epistat._native import (
+    AlmostSolved,
+    ArrowFrame,
+    CellsFailed,
+    InputError,
+    LimitReached,
+    NotConverged,
+    NumericalError,
+    OffTable,
+    RefusedFit,
+    Separation,
+    SpecError,
+    UndefinedError,
+    UnsupportedError,
+)
 from epistat._native import describe as _describe
 from epistat._native import estimate as _estimate
 from epistat._native import kinds as _kinds
@@ -33,9 +57,18 @@ from epistat._native import plan_spec as _plan_spec
 from epistat._native import read_spec as _read_spec
 
 __all__ = [
+    "AlmostSolved",
     "ArrowFrame",
+    "CellsFailed",
     "InputError",
+    "LimitReached",
+    "NotConverged",
+    "NumericalError",
+    "OffTable",
+    "RefusedFit",
+    "Separation",
     "SpecError",
+    "UndefinedError",
     "UnsupportedError",
     "describe",
     "estimate",
@@ -138,6 +171,13 @@ def estimate(kind: str, frames: Any, params: Mapping[str, Any] | str | None = No
         For a frame or parameter the estimator refuses.
     UnsupportedError
         For a kind this version does not run.
+    RefusedFit
+        For a fit the estimator refuses to report, by a subclass that names
+        the concern, such as :class:`NotConverged`.
+    UndefinedError
+        For an estimand the frame leaves undefined.
+    NumericalError
+        For a computation that failed on the frame.
     """
     text = params if isinstance(params, str) else _toml(params or {})
     named = dict(frames) if isinstance(frames, Mapping) else frames

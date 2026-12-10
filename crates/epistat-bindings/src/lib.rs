@@ -61,5 +61,6 @@ estimator::registry! {
 }
 
 pub use call::call;
+pub use epistat_core::Concept;
 pub use error::{Error, Kind, Result};
 pub use plan::plan;
