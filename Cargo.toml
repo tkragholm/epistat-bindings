@@ -17,14 +17,14 @@ publish = false
 # these packages read it; Cargo.lock fixes the commit, and
 # `cargo update -p epistat-core` moves every epistat crate together. With a
 # release the git source goes and the versions stay.
-epistat-core = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
-epistat-epi = { version = "0.1.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
-epistat-glm = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
-epistat-inference = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
-epistat-rng = { version = "0.2.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
-epistat-sequences = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
-epistat-stats = { version = "0.3.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
-epistat-survival = { version = "0.4.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
+epistat-core = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-epi = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-glm = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
+epistat-inference = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
+epistat-rng = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-sequences = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main" }
+epistat-stats = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
+epistat-survival = { version = "0.5.0", git = "https://github.com/tkragholm/epistat", branch = "main", default-features = false }
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
