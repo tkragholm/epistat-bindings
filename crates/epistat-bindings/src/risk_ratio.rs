@@ -36,12 +36,12 @@ use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
-use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
+use epistat_core::{Bootstrap, CaseWeights, Level, Seed, StandardErrors};
 use epistat_rng::replicate_seed;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    AalenJohansenOptions, BootstrapOptions, Curves, Draw as Drawn, RowWindows, bootstrap, estimate,
-};
+use epistat_survival::aalen_johansen::{Curves, Draw as Drawn};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{BootstrapOptions, RowWindows, bootstrap};
+use epistat_survival::{AalenJohansen, Surv};
 
 use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
@@ -108,7 +108,7 @@ impl Picked {
         }
         if let Some(weight) = &self.weight {
             builder = builder
-                .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+                .weights(CaseWeights::new(weight)?);
         }
         Ok(builder.build()?)
     }
@@ -218,7 +218,7 @@ pub(crate) fn cell_arms(
                 let rows = cell_rows(cells, c);
                 let seed = match &params.slice {
                     Some(slice) => slice_seed(params.seed, &cell_slice(slice, cells, c), 0),
-                    None => replicate_seed(params.seed, c as u64),
+                    None => replicate_seed(Seed(params.seed), c as u64).value(),
                 };
                 let picked = columns.pick(Some(rows));
                 let len = u32::try_from(rows.len())
@@ -237,7 +237,6 @@ pub(crate) fn cell_arms(
             })
             .collect::<Result<_>>()?,
     };
-    let curve_options = AalenJohansenOptions::default();
     blocks
         .into_iter()
         .enumerate()
@@ -251,13 +250,12 @@ pub(crate) fn cell_arms(
                 .map_err(|_| Error::input("parameter cause: above the largest event code"))?;
             let points = if horizon.is_some() && picked.event.contains(&cause) {
                 let groups: Vec<u32> = picked.exposed.iter().map(|&e| u32::from(e)).collect();
-                let curves = estimate(
-                    &picked.data(columns.n_codes, false)?,
-                    Some(&groups),
-                    &curve_options,
-                )?;
+                let curves = AalenJohansen::new(Surv::engine())
+                    .se(StandardErrors::None)
+                    .fit_data(&picked.data(columns.n_codes, false)?, Some(&groups))?
+                    .into_curves();
                 let column = curves
-                    .causes
+                    .causes()
                     .binary_search(&params.cause)
                     .map_err(|_| Error::input("parameter cause: outside the event codes"))?;
                 let read = |group: u32| -> Vec<Option<f64>> {
@@ -265,7 +263,7 @@ pub(crate) fn cell_arms(
                         .ages
                         .iter()
                         .map(|&age| {
-                            incidence_at(&curves, &curves.cif[column], group, age)
+                            incidence_at(&curves, &curves.cif()[column], group, age)
                                 .filter(|_| horizon.is_some_and(|h| age <= h))
                         })
                         .collect()
@@ -326,7 +324,7 @@ fn arm_horizon(rows: &Picked, arm: bool) -> Option<f64> {
 fn incidence_at(curves: &Curves, cif: &[f64], group: u32, age: f64) -> Option<f64> {
     let mut seen = false;
     let mut last: Option<(f64, f64)> = None;
-    for ((&g, &time), &value) in curves.group.iter().zip(&curves.time).zip(cif) {
+    for ((&g, &time), &value) in curves.group().iter().zip(curves.time()).zip(cif) {
         if g != group {
             continue;
         }

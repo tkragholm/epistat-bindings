@@ -90,10 +90,9 @@ use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_rng::replicate_seed;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    BootstrapOptions, CellIncidence, Draw as Drawn, RowWindows, cell_incidences,
-};
+use epistat_survival::aalen_johansen::{CellIncidence, Draw as Drawn};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{BootstrapOptions, RowWindows, cell_incidences};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -396,7 +395,7 @@ fn one_cell(
         .cluster(&family);
     if let Some(weight) = &weight {
         builder = builder
-            .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+            .weights(CaseWeights::new(weight)?);
     }
     let data = builder.build()?;
     let n = u32::try_from(rows.len()).expect("a cell is rows of the frame");
@@ -440,7 +439,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .cluster(&family);
     if let Some(weight) = &weight {
         builder = builder
-            .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+            .weights(CaseWeights::new(weight)?);
     }
     let data = builder.build()?;
     let cells = cells(batch, &params.by, params.overall, &params.stratum)?;
@@ -481,7 +480,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                         &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
                     let seed = match &params.slice {
                         Some(slice) => slice_seed(params.seed, &cell_slice(slice, &cells, c), 0),
-                        None => replicate_seed(params.seed, c as u64),
+                        None => replicate_seed(Seed(params.seed), c as u64).value(),
                     };
                     one_cell(&columns, rows, seed, params)
                 })
@@ -555,10 +554,11 @@ fn table(
             axis.push(cells.axis[cell].as_str());
             level_out.push(cells.level[cell].as_str());
             age.push(at);
-            let arms = result.arms[a].filter(|_| result.horizon.is_some_and(|h| at <= h));
-            let replicates: Option<Vec<f64>> = result.draws[0]
+            let arms = result.arms()[a].filter(|_| result.horizon().is_some_and(|h| at <= h));
+            let [on_draws, off_draws] = result.draws();
+            let replicates: Option<Vec<f64>> = on_draws
                 .get(a)
-                .zip(result.draws[1].get(a))
+                .zip(off_draws.get(a))
                 .map(|(on, off)| on.iter().zip(off).map(|(e, c)| e - c).collect());
             let (low, high) = match (arms, &replicates) {
                 (Some(_), Some(values)) => interval(values, level),
@@ -568,7 +568,7 @@ fn table(
                 arms.map(|[exposed, comparator]| exposed - comparator),
                 low,
                 high,
-                result.horizon,
+                result.horizon(),
                 arms.map(|[exposed, _]| exposed),
                 arms.map(|[_, comparator]| comparator),
             ]) {

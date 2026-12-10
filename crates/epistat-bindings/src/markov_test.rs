@@ -67,7 +67,7 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::replicate_seed;
-use epistat_survival::markov::{self, MarkovOptions};
+use epistat_survival::engine::markov::{self, MarkovOptions};
 use epistat_survival::multistate::Stays;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -163,7 +163,7 @@ impl Params {
                 let flag = if arm == 0 { "True" } else { "False" };
                 slice_seed(self.seed, &format!("{slice}|{from}|{to}|{flag}"), 0)
             }
-            None => replicate_seed(self.seed, 2 * t as u64 + arm as u64),
+            None => replicate_seed(Seed(self.seed), 2 * t as u64 + arm as u64).value(),
         }
     }
 }
@@ -293,7 +293,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 Bootstrap::new(params.replicates as usize, Seed(params.base_seed(t, a))),
                 &MarkovOptions::default(),
             )?;
-            if result.n_occupied.iter().all(|&n| n == 0.0) {
+            if result.n_occupied().iter().all(|&n| n == 0.0) {
                 return Err(Error::input(format!(
                     "the transition from \"{from}\" to \"{to}\" in the {arm_name} arm: no \
                      landmark falls inside a stay at risk, so every trace would be 0; the \
@@ -304,19 +304,19 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             for (l, &landmark) in params.landmarks.iter().enumerate() {
                 for (q, &state) in qualifying.iter().enumerate() {
                     let slot = l * width + q;
-                    let variance = result.variance[slot];
+                    let variance = result.variance()[slot];
                     table.arm.push(arm_name);
                     table.from.push(from.clone());
                     table.to.push(to.clone());
                     table.landmark.push(landmark);
                     table.qualifying.push(params.states[state as usize].clone());
-                    table.trace.push(Some(result.trace[slot]));
+                    table.trace.push(Some(result.trace()[slot]));
                     table.variance.push(Some(variance));
-                    table.normalised.push(result.normalised_trace[slot]);
-                    table.events_after.push(Some(result.n_events_after[l]));
-                    table.occupied.push(Some(result.n_occupied[slot]));
-                    table.statistic.push(result.statistic[q]);
-                    table.p_value.push(result.p_value[q]);
+                    table.normalised.push(result.normalised_trace()[slot]);
+                    table.events_after.push(Some(result.n_events_after()[l]));
+                    table.occupied.push(Some(result.n_occupied()[slot]));
+                    table.statistic.push(result.statistic()[q]);
+                    table.p_value.push(result.p_value()[q]);
                 }
             }
         }

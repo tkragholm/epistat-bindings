@@ -51,10 +51,11 @@ use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_stats::moments::{Divisor, mean_sd};
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    BootstrapOptions, CellRiskDifference, Draw, RowWindows, StratumWeightOptions,
-    cell_risk_differences, stratum_weight_bootstrap,
+use epistat_survival::aalen_johansen::{CellRiskDifference, Draw};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{
+    BootstrapOptions, RowWindows, StratumWeightOptions, cell_risk_differences,
+    stratum_weight_bootstrap,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -179,7 +180,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .cluster(&family);
     if let Some(weight) = &weight {
         builder = builder
-            .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+            .weights(CaseWeights::new(weight)?);
     }
     let data = builder.build()?;
 
@@ -208,13 +209,13 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         let (fixed, recomputed): (Vec<f64>, Vec<f64>) = (0..replicates)
             .filter_map(|r| {
                 let i = r * ages + a;
-                Some((drawn.fixed[i]?, drawn.recomputed[i]?))
+                Some((drawn.fixed()[i]?, drawn.recomputed()[i]?))
             })
             .unzip();
-        let estimate = point.estimates[a];
+        let estimate = point.estimates()[a];
         out.age.push(age);
         out.estimate.push(estimate);
-        out.horizon.push(point.horizon);
+        out.horizon.push(point.horizon());
         out.replicates
             .push(i64::try_from(fixed.len()).unwrap_or(i64::MAX));
         for (values, bounds, se) in [

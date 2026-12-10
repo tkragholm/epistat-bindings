@@ -43,8 +43,11 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_inference::ranks::ranking;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{BootstrapOptions, Draw, RowWindows, cell_risk_differences};
+use epistat_survival::aalen_johansen::Draw;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{
+    BootstrapOptions, RowWindows, cell_risk_differences,
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -168,7 +171,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .cluster(&family);
     if let Some(weight) = &weight {
         builder = builder
-            .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+            .weights(CaseWeights::new(weight)?);
     }
     let data = builder.build()?;
     let cells = cells(
@@ -208,8 +211,8 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 .iter()
                 .enumerate()
                 .filter_map(|(c, cell)| {
-                    let estimate = cell.estimates[a]?;
-                    (!cell.draws.is_empty()).then(|| (c, estimate, cell.draws[a].as_slice()))
+                    let estimate = cell.estimates()[a]?;
+                    (!cell.draws().is_empty()).then(|| (c, estimate, cell.draws()[a].as_slice()))
                 })
                 .collect();
             if entries.len() < 2 {
@@ -374,8 +377,8 @@ pub fn run_prevalence(batch: &RecordBatch, params: &PrevalenceParams) -> Result<
             Some(slice) => slice_seed(params.seed, slice, 0),
             None => params.seed,
         };
-        let seeds: Vec<u64> = (0..u64::from(params.replicates))
-            .map(|r| epistat_rng::replicate_seed(base, r))
+        let seeds: Vec<Seed> = (0..u64::from(params.replicates))
+            .map(|r| epistat_rng::replicate_seed(Seed(base), r))
             .collect();
         let filled: Vec<f64> = value.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
         let windows: Vec<&[u32]> = (0..n_cells).map(members).collect();

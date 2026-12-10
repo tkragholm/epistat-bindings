@@ -58,9 +58,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use arrow_array::{Float64Array, Int64Array, RecordBatch, StringArray};
-use epistat_core::CaseWeights;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{AalenJohansenOptions, Curves, estimate};
+use epistat_core::{CaseWeights, StandardErrors};
+use epistat_survival::aalen_johansen::Curves;
+use epistat_survival::engine::SurvData;
+use epistat_survival::{AalenJohansen, Surv};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -164,45 +165,48 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
 
     let mut builder = SurvData::builder(&time, &event).n_codes(n_codes);
     if let Some(entry) = &entry {
-        builder = builder.start(entry);
+        builder = builder.entry(entry);
     }
     if let Some(weight) = &weight {
         builder = builder
-            .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+            .weights(CaseWeights::new(weight)?);
     }
-    let curves = estimate(&builder.build()?, Some(&group), &AalenJohansenOptions::default())?;
+    let curves = AalenJohansen::new(Surv::engine())
+        .se(StandardErrors::None)
+        .fit_data(&builder.build()?, Some(&group))?
+        .into_curves();
 
     Ok(table(&curves, &causes))
 }
 
 /// The result frame of `curves`, with the incidences of `causes`.
 fn table(curves: &Curves, causes: &[u32]) -> RecordBatch {
-    let mut states = vec![(EVENT_FREE.to_owned(), &curves.event_free)];
+    let mut states = vec![(EVENT_FREE.to_owned(), curves.event_free())];
     for cause in causes {
-        let of_cause = curves.causes.iter().zip(&curves.cif);
+        let of_cause = curves.causes().iter().zip(curves.cif());
         states.extend(
             of_cause
                 .filter(|(code, _)| *code == cause)
-                .map(|(code, incidence)| (code.to_string(), incidence)),
+                .map(|(code, incidence)| (code.to_string(), incidence.as_slice())),
         );
     }
-    let rows = || (0..curves.time.len()).flat_map(|row| states.iter().map(move |s| (row, s)));
+    let rows = || (0..curves.time().len()).flat_map(|row| states.iter().map(move |s| (row, s)));
     let per_time = |values: &[f64]| -> Arc<Float64Array> {
         Arc::new(rows().map(|(row, _)| Some(values[row])).collect())
     };
-    let arm = |row: usize| ["exposed", "comparator"][curves.group[row] as usize];
+    let arm = |row: usize| ["exposed", "comparator"][curves.group()[row] as usize];
     #[expect(
         clippy::cast_possible_truncation,
         reason = "a number of rows, held as a double"
     )]
-    let people = |row: usize| curves.n_at_risk[row] as i64;
+    let people = |row: usize| curves.n_at_risk()[row] as i64;
     RecordBatch::try_from_iter_with_nullable([
         (
             "arm",
             Arc::new(StringArray::from_iter_values(rows().map(|(row, _)| arm(row)))) as _,
             true,
         ),
-        ("time", per_time(&curves.time) as _, true),
+        ("time", per_time(curves.time()) as _, true),
         (
             "state",
             Arc::new(StringArray::from_iter_values(
@@ -217,13 +221,13 @@ fn table(curves: &Curves, causes: &[u32]) -> RecordBatch {
             )) as _,
             true,
         ),
-        ("at_risk", per_time(&curves.n_risk) as _, true),
+        ("at_risk", per_time(curves.n_risk()) as _, true),
         (
             "n_at_risk",
             Arc::new(Int64Array::from_iter_values(rows().map(|(row, _)| people(row)))) as _,
             true,
         ),
-        ("events", per_time(&curves.n_event) as _, true),
+        ("events", per_time(curves.n_event()) as _, true),
     ])
     .expect("columns of one length")
 }

@@ -2,7 +2,7 @@
 //! groups and at a reference level's, with the gap to the reference split
 //! into a case-mix part and a part within groups, all under one shared draw.
 //!
-//! The method is [`epistat_survival::aalen_johansen::case_mix`], whose
+//! The method is [`epistat_survival::engine::aalen_johansen::case_mix`], whose
 //! documentation gives it in full. In short: the comparators of each level
 //! are weighted to the level's exposed within each stratum, the weighted
 //! Aalen-Johansen incidences of `cause` give the risk difference `RD_k` and
@@ -74,9 +74,8 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, Level, Seed};
 use epistat_inference::bootstrap::Replicated;
-use epistat_survival::aalen_johansen::{
-    CaseMixData, CaseMixOptions, CaseMixRow, Standardisation, case_mix,
-};
+use epistat_survival::aalen_johansen::{CaseMixRow, Standardisation};
+use epistat_survival::engine::aalen_johansen::{CaseMixData, CaseMixOptions, case_mix};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -182,18 +181,18 @@ type Estimate = (&'static str, fn(&CaseMixRow) -> &Replicated);
 
 /// The estimates of a row, in the order of their columns.
 const ESTIMATES: [Estimate; 11] = [
-    ("difference", |r| &r.difference),
-    ("risk_ratio", |r| &r.risk_ratio),
-    ("own_mix_difference", |r| &r.own_mix_difference),
-    ("standardised_difference", |r| &r.standardised_difference),
-    ("standardised_risk_ratio", |r| &r.standardised_risk_ratio),
-    ("gap", |r| &r.gap),
-    ("case_mix", |r| &r.case_mix),
-    ("within_group", |r| &r.within_group),
-    ("case_mix_share", |r| &r.case_mix_share),
-    ("ratio_to_reference", |r| &r.ratio_to_reference),
+    ("difference", |r| r.difference()),
+    ("risk_ratio", |r| r.risk_ratio()),
+    ("own_mix_difference", |r| r.own_mix_difference()),
+    ("standardised_difference", |r| r.standardised_difference()),
+    ("standardised_risk_ratio", |r| r.standardised_risk_ratio()),
+    ("gap", |r| r.gap()),
+    ("case_mix", |r| r.case_mix()),
+    ("within_group", |r| r.within_group()),
+    ("case_mix_share", |r| r.case_mix_share()),
+    ("ratio_to_reference", |r| r.ratio_to_reference()),
     ("standardised_ratio_to_reference", |r| {
-        &r.standardised_ratio_to_reference
+        r.standardised_ratio_to_reference()
     }),
 ];
 
@@ -255,24 +254,24 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .map_err(|error| Error::input(format!("parameter level: {error}")))?;
     let groups = count(result.n_groups());
     let mut table = Table::default();
-    for row in &result.rows {
-        table.level.push(labels[row.level as usize].clone());
+    for row in result.rows() {
+        table.level.push(labels[row.level() as usize].clone());
         table.reference.push(labels[reference].clone());
-        table.age.push(row.age);
-        table.status.push(match row.status {
+        table.age.push(row.age());
+        table.status.push(match row.status() {
             Standardisation::Reference => "reference",
             Standardisation::Standardised => "standardised",
             Standardisation::LevelTooSmall => "level_too_small",
             _ => "reference_too_small",
         });
-        table.counts[0].push(count(row.n[0]));
-        table.counts[1].push(count(row.n[1]));
-        table.counts[2].push(count(row.events[0]));
-        table.counts[3].push(count(row.events[1]));
-        table.counts[4].push(count(row.reference_events[0]));
-        table.counts[5].push(count(row.reference_events[1]));
-        table.incidence[0].push(row.incidence[0]);
-        table.incidence[1].push(row.incidence[1]);
+        table.counts[0].push(count(row.n()[0]));
+        table.counts[1].push(count(row.n()[1]));
+        table.counts[2].push(count(row.events()[0]));
+        table.counts[3].push(count(row.events()[1]));
+        table.counts[4].push(count(row.reference_events()[0]));
+        table.counts[5].push(count(row.reference_events()[1]));
+        table.incidence[0].push(row.incidence()[0]);
+        table.incidence[1].push(row.incidence()[1]);
         table.groups.push(groups);
         for (slot, (_, read)) in ESTIMATES.iter().enumerate() {
             let estimate = read(row);
@@ -282,7 +281,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         }
         table
             .replicates
-            .push(count(row.difference.finite().count()));
+            .push(count(row.difference().finite().count()));
     }
     Ok(table.finish())
 }

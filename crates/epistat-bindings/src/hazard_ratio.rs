@@ -9,11 +9,11 @@
 //!
 //! - `cause_specific`: `h(t | D) = h_0(t) exp(b D)`, where those who leave by
 //!   another cause are censored. The rate among those still able to have the
-//!   event. Fitted by [`epistat_survival::cox::fit`].
+//!   event. Fitted by [`epistat_survival::Cox`].
 //! - `subdistribution`: the same form for the subdistribution hazard of Fine
 //!   and Gray, where those who leave by another cause stay at risk with the
 //!   probability of not being censored yet. It moves with the cumulative
-//!   incidence. Fitted by [`epistat_survival::fine_gray::fit`], with one
+//!   incidence. Fitted by [`epistat_survival::FineGray`], with one
 //!   censoring distribution for both arms.
 //! - `within_family`: the cause-specific model with a baseline hazard
 //!   `h_0f(t)` for each family `f`, so what a family shares cancels. Only
@@ -63,10 +63,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use arrow_array::{BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray};
-use epistat_core::CaseWeights;
-use epistat_survival::cox::{self, CoxModelFit, CoxOptions};
-use epistat_survival::fine_gray::{self, FineGrayOptions};
-use epistat_survival::{MatRef, SurvData, VarianceKind};
+use epistat_core::{CaseWeights, FitPolicy};
+use epistat_survival::engine::{MatRef, SurvData};
+use epistat_survival::{Cox, CoxModelFit, CoxTies, FineGray, Surv, VarianceKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -107,7 +106,7 @@ pub enum Ties {
     Breslow,
 }
 
-impl From<Ties> for cox::Ties {
+impl From<Ties> for CoxTies {
     fn from(ties: Ties) -> Self {
         match ties {
             Ties::Efron => Self::Efron,
@@ -262,35 +261,33 @@ impl People {
         let mut builder = SurvData::builder(&self.time, &self.event).n_codes(n_codes);
         if let Some(weight) = &self.weight {
             builder = builder
-                .case_weights(CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?);
+                .weights(CaseWeights::new(weight)?);
         }
         if let Some(family) = &self.family {
             builder = builder.cluster(family);
             if hazard == Hazard::WithinFamily {
-                builder = builder.stratum(family);
+                builder = builder.strata(family);
             }
         }
         let data = builder.build()?;
         let x = MatRef::from_column_major_slice(&self.exposed, self.exposed.len(), 1);
-        let ties = params.ties.into();
+        let ties: CoxTies = params.ties.into();
+        // The result reports convergence in its column `converged`, and a
+        // monotone likelihood as a fit that did not converge, so the fit
+        // accepts both rather than refusing them.
+        let policy = FitPolicy::strict()
+            .accept_non_convergence()
+            .accept_separation();
         Ok(match hazard {
-            Hazard::CauseSpecific | Hazard::WithinFamily => cox::fit(
-                &data,
-                x,
-                &CoxOptions {
-                    ties,
-                    cause: Some(params.cause),
-                    ..CoxOptions::default()
-                },
-            )?,
-            Hazard::Subdistribution => fine_gray::fit(
-                &data,
-                x,
-                &FineGrayOptions {
-                    ties,
-                    ..FineGrayOptions::new(params.cause)
-                },
-            )?,
+            Hazard::CauseSpecific | Hazard::WithinFamily => Cox::new(Surv::engine())
+                .ties(ties)
+                .cause(params.cause)
+                .policy(policy)
+                .fit_data(&data, x)?,
+            Hazard::Subdistribution => FineGray::new(Surv::engine(), params.cause)
+                .ties(ties)
+                .policy(policy)
+                .fit_data(&data, x)?,
         })
     }
 }
@@ -330,7 +327,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             let robust = people.family.is_some() && fit.has_robust();
             Ok(Row {
                 hazard,
-                estimate: fit.coefficients()[0],
+                estimate: fit.estimates()[0],
                 se: fit.se(VarianceKind::ModelBased)?[0],
                 robust_se: if robust {
                     fit.se(VarianceKind::Robust)?[0]

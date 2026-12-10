@@ -86,9 +86,9 @@ use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_rng::replicate_seed;
-use epistat_survival::SurvData;
-use epistat_survival::lowlevel;
-use epistat_survival::multistate::{self, MultistateOptions, Stays};
+use epistat_survival::engine::multistate::{self, MultistateOptions};
+use epistat_survival::engine::{SurvData, lowlevel};
+use epistat_survival::multistate::Stays;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -291,8 +291,8 @@ fn seeds(params: &Params, arm: usize, name: &str) -> (u64, u64) {
             slice_seed(params.seed, &format!("{slice}:expectancy:{name}"), 0),
         ),
         None => (
-            replicate_seed(params.seed, arm as u64),
-            replicate_seed(params.seed, arm as u64 + 2),
+            replicate_seed(Seed(params.seed), arm as u64).value(),
+            replicate_seed(Seed(params.seed), arm as u64 + 2).value(),
         ),
     };
     let named = params
@@ -342,13 +342,13 @@ fn arm(
         Gaps::Refuse => {
             let mut builder = SurvData::builder(&stop, &entered)
                 .n_codes(n_codes)
-                .start(&start)
+                .entry(&start)
                 .id(&id)
                 .istate(&istate)
                 .cluster(&family);
             if let Some(weight) = &weight {
-                builder = builder.case_weights(
-                    CaseWeights::new(weight).map_err(|e| Error::input(e.to_string()))?,
+                builder = builder.weights(
+                    CaseWeights::new(weight)?,
                 );
             }
             builder.build()?
@@ -416,17 +416,17 @@ fn arm(
             }
             let (estimate, at_risk) = match at {
                 Some(t) => (
-                    point.probabilities[t * states + state],
-                    Some(point.at_risk[t]),
+                    point.probabilities()[t * states + state],
+                    Some(point.at_risk()[t]),
                 ),
-                None => (point.initial[state], None),
+                None => (point.initial()[state], None),
             };
             // Before the first stop time each replicate holds its own
             // opening distribution, which the bootstrap does not return.
             let draws = at.and_then(|t| {
                 occupation_draws.as_ref().map(|by_replicate| {
                     (0..replicates)
-                        .map(|r| by_replicate.values[r * width + t * states + state])
+                        .map(|r| by_replicate.values()[r * width + t * states + state])
                         .collect::<Vec<f64>>()
                 })
             });
@@ -456,9 +456,9 @@ fn arm(
         let horizons = params.ages.len() * states;
         for (h, &age) in params.ages.iter().enumerate() {
             let totals = lowlevel::integrate(
-                &point.probabilities,
+                point.probabilities(),
                 &times,
-                &point.initial,
+                point.initial(),
                 states,
                 age,
                 origin,
@@ -469,7 +469,7 @@ fn arm(
                     at_risk: None,
                     draws: drawn.as_ref().map(|replicated| {
                         (0..replicates)
-                            .map(|r| replicated.values[r * horizons + h * states + state])
+                            .map(|r| replicated.values()[r * horizons + h * states + state])
                             .collect()
                     }),
                 });
