@@ -8,7 +8,7 @@
 //! each row's weight times `g`, and with the stratum weights recomputed from
 //! the `g`-weighted counts, an exposed row weighing `g` and a comparator
 //! `g n_E(s) / n_C(s)`. The draws are those of
-//! [`epistat_survival::aalen_johansen::stratum_weight_bootstrap`], and the
+//! [`epistat_survival::engine::aalen_johansen::stratum_weight_bootstrap`], and the
 //! estimate that of [`crate::risk_difference`] on the whole frame.
 //!
 //! # Seeds
@@ -129,7 +129,7 @@ impl Params {
             return Err(Error::input("parameter stratum: names no column"));
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         Ok(params)
     }
 }
@@ -201,7 +201,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     )?;
 
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let ages = params.ages.len();
     let mut out = Out::default();
     for (a, &age) in params.ages.iter().enumerate() {

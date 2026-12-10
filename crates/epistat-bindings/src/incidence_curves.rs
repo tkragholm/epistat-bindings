@@ -15,7 +15,7 @@
 //! F_k(t) = sum_{s <= t} S(s-) d_k(s) / Y(s)
 //! ```
 //!
-//! by [`epistat_survival::aalen_johansen::estimate`] with the tie rule of
+//! by [`epistat_survival::AalenJohansen`] with the tie rule of
 //! `survival::aeqSurv`, each arm on its own exit times. Someone censored at
 //! `t` is at risk at `t`. With an `entry` column a row is at risk after its
 //! entry up to and including its exit, so a clock on which people come under

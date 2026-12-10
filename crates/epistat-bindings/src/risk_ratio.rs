@@ -5,7 +5,7 @@
 //! The ratio scale of [`crate::risk_difference`]. Its cells, draws, seeds,
 //! frame and parameters are those of that call, and so are the horizon and
 //! the rule that an estimate past it is null. The draws are those of
-//! [`epistat_survival::aalen_johansen::bootstrap`], each arm's incidence in
+//! [`epistat_survival::engine::aalen_johansen::bootstrap`], each arm's incidence in
 //! each replicate, and the ratio of a replicate is formed from the two arms
 //! of that replicate, so its interval is that of the ratio and not of two
 //! numbers bootstrapped apart.
@@ -134,7 +134,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let cells = cells(batch, &params.by, params.overall, &params.stratum)?;
     let arms = cell_arms(batch, params, &cells)?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     Ok(table(&cells, &params.ages, &arms, level, params.draws))
 }
 

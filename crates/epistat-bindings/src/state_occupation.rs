@@ -6,8 +6,8 @@
 //! out of the frame in the frame's order, its people and clusters are
 //! numbered among its own, and its bootstrap draws one weight per cluster of
 //! the arm from the arm's own seed. The estimates are those of
-//! [`epistat_survival::multistate::estimate`] and
-//! [`epistat_survival::multistate::bootstrap`], with the tie rule of
+//! [`epistat_survival::engine::multistate::estimate`] and
+//! [`epistat_survival::engine::multistate::bootstrap`], with the tie rule of
 //! `survival::aeqSurv` and the initial distribution formed from the weights
 //! of each person's opening row.
 //!
@@ -182,7 +182,7 @@ impl Params {
             }
         }
         Level::confidence(self.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         if self.time_in_state {
             let Some(origin) = self.origin.filter(|o| o.is_finite()) else {
                 return Err(Error::input(
@@ -496,7 +496,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let n_codes = u32::try_from(states)
         .map_err(|_| Error::input("parameter states: more states than 2^32 - 1"))?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let mut table = Table::default();
     for (i, (name, flag)) in ARMS.iter().enumerate() {
         let rows: Vec<usize> = (0..batch.num_rows())

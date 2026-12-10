@@ -1,7 +1,7 @@
 //! The Titman-Putter test of the Markov property for transitions of a
 //! multi-state process, in each arm.
 //!
-//! The test is [`epistat_survival::markov::test`], on the stays of an arm
+//! The test is [`epistat_survival::engine::markov::test`], on the stays of an arm
 //! made into multi-state data by
 //! [`epistat_survival::multistate::Stays::data`], which joins a stay of no
 //! length to the stay it ends and bridges a return in another state after a

@@ -3,7 +3,7 @@
 //! each subgroup axis, with a clustered bootstrap.
 //!
 //! The estimate and the draws are those of
-//! [`epistat_survival::aalen_johansen::cell_risk_differences`], formed from
+//! [`epistat_survival::engine::aalen_johansen::cell_risk_differences`], formed from
 //! the two arms of [`cell_incidences`]. The draw is one of two:
 //!
 //! - `shared`, the default: in each replicate one weight per cluster of the
@@ -192,7 +192,7 @@ impl Params {
             ));
         }
         Level::confidence(self.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         for (i, axis) in self.by.iter().enumerate() {
             if axis == OVERALL {
                 return Err(Error::input(format!(
@@ -486,7 +486,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         }
     };
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let counts: Vec<Counts> = (0..cells.axis.len())
         .map(|c| {
             let rows = &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
