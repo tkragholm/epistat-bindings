@@ -260,8 +260,7 @@ impl People {
             .max(params.cause);
         let mut builder = SurvData::builder(&self.time, &self.event).n_codes(n_codes);
         if let Some(weight) = &self.weight {
-            builder = builder
-                .weights(CaseWeights::new(weight)?);
+            builder = builder.weights(CaseWeights::new(weight)?);
         }
         if let Some(family) = &self.family {
             builder = builder.cluster(family);

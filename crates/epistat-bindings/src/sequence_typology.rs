@@ -387,8 +387,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 .collect::<Vec<_>>(),
         )
         .stability_types(types_or_neighbours(&params.stability_types, k));
-    let report =
-        typology_report(&people, &settings, Seed(params.seed), &validation)?;
+    let report = typology_report(&people, &settings, Seed(params.seed), &validation)?;
     let level = Level::confidence(params.level)
         .map_err(|error| Error::input(format!("parameter level: {error}")))?;
 
@@ -457,8 +456,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             let observed = fits.at(t)?.silhouette;
             let at = settings.clone().k(t);
             for (model, name) in NullModel::ALL.into_iter().zip(NULL_MODELS) {
-                let drawn =
-                    null_silhouettes(&set, &weight, model, &at, bootstrap)?;
+                let drawn = null_silhouettes(&set, &weight, model, &at, bootstrap)?;
                 let summary = NullSummary::of(&drawn, observed);
                 let row = table.row("null");
                 row.k = Some(count(t));
@@ -499,14 +497,12 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     }
     if let Some(name) = &params.sensitivity_distance {
         let other = settings.clone().distance(Distance::named(name)?);
-        let refit =
-            fit_typology(&fitted, &report.weights, &other, Seed(params.seed))?;
+        let refit = fit_typology(&fitted, &report.weights, &other, Seed(params.seed))?;
         let agreement = partition_agreement(
             &report.typology.attempt.labels,
             &refit.attempt.labels,
             &report.weights,
-        )
-        ?;
+        )?;
         let row = table.row("distance");
         row.k = Some(count(k));
         row.distance = Some(other.get_distance().name());

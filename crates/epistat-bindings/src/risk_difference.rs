@@ -394,8 +394,7 @@ fn one_cell(
         .n_codes(columns.n_codes)
         .cluster(&family);
     if let Some(weight) = &weight {
-        builder = builder
-            .weights(CaseWeights::new(weight)?);
+        builder = builder.weights(CaseWeights::new(weight)?);
     }
     let data = builder.build()?;
     let n = u32::try_from(rows.len()).expect("a cell is rows of the frame");
@@ -438,8 +437,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .n_codes(n_codes)
         .cluster(&family);
     if let Some(weight) = &weight {
-        builder = builder
-            .weights(CaseWeights::new(weight)?);
+        builder = builder.weights(CaseWeights::new(weight)?);
     }
     let data = builder.build()?;
     let cells = cells(batch, &params.by, params.overall, &params.stratum)?;

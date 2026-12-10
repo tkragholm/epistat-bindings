@@ -323,7 +323,9 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             params.cancellation,
         ));
         table.levels.push(count(decomposition.shared()));
-        table.unmatched_levels.push(count(decomposition.unmatched()));
+        table
+            .unmatched_levels
+            .push(count(decomposition.unmatched()));
         table.n_exposed.push(counts[0]);
         table.n_comparator.push(counts[1]);
         table.dropped.push(dropped);

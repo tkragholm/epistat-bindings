@@ -168,8 +168,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         builder = builder.entry(entry);
     }
     if let Some(weight) = &weight {
-        builder = builder
-            .weights(CaseWeights::new(weight)?);
+        builder = builder.weights(CaseWeights::new(weight)?);
     }
     let curves = AalenJohansen::new(Surv::engine())
         .se(StandardErrors::None)

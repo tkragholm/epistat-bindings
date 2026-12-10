@@ -347,9 +347,7 @@ fn arm(
                 .istate(&istate)
                 .cluster(&family);
             if let Some(weight) = &weight {
-                builder = builder.weights(
-                    CaseWeights::new(weight)?,
-                );
+                builder = builder.weights(CaseWeights::new(weight)?);
             }
             builder.build()?
         }

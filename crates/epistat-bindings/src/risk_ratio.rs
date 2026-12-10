@@ -107,8 +107,7 @@ impl Picked {
             builder = builder.cluster(&self.family);
         }
         if let Some(weight) = &self.weight {
-            builder = builder
-                .weights(CaseWeights::new(weight)?);
+            builder = builder.weights(CaseWeights::new(weight)?);
         }
         Ok(builder.build()?)
     }

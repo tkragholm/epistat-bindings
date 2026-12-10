@@ -179,8 +179,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .n_codes(n_codes)
         .cluster(&family);
     if let Some(weight) = &weight {
-        builder = builder
-            .weights(CaseWeights::new(weight)?);
+        builder = builder.weights(CaseWeights::new(weight)?);
     }
     let data = builder.build()?;
 
