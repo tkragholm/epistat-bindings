@@ -2,8 +2,9 @@
 //! array streams.
 //!
 //! Each returns a list. On success it holds `value`; on refusal it holds
-//! `error`, the message, and `kind`, which the R wrappers raise as a
-//! condition of class `epistat_<kind>_error`. Returning an `Err` would also
+//! `error`, the message, `kind`, and `code`, the epistat concept such as
+//! `fit.not_converged` or `NULL`, which the R wrappers raise as a condition
+//! of the classes of the kind and the concept. Returning an `Err` would also
 //! reach R as an error, but extendr raises it through a panic whose report is
 //! printed to the console.
 
@@ -12,7 +13,12 @@ use epistat_bindings::{Error, c_data, spec};
 use extendr_api::prelude::*;
 
 fn refused(error: &Error) -> List {
-    list!(error = error.message.as_str(), kind = error.kind.name())
+    let code: Robj = error.code_str().map_or_else(|| ().into(), Into::into);
+    list!(
+        error = error.message.as_str(),
+        kind = error.kind.name(),
+        code = code
+    )
 }
 
 fn done(value: impl Into<Robj>) -> List {

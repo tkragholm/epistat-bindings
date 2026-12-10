@@ -59,7 +59,14 @@ spec_text <- function(source) {
 #' @return A data frame. Undefined values are `NA`.
 #' @details A frame or parameter the estimator refuses raises an error of
 #'   class `epistat_input_error`, and a kind this version does not run one of
-#'   class `epistat_unsupported_error`. Both inherit from `epistat_error`.
+#'   class `epistat_unsupported_error`. A fit whose result cannot be trusted
+#'   raises one of class `epistat_refused_error`, an estimand the frame leaves
+#'   undefined one of class `epistat_undefined_error`, and a computation that
+#'   failed on the frame one of class `epistat_numerical_error`. Each also has
+#'   the class `epistat_<kind>`, such as `epistat_refused`, and, when the
+#'   error comes from epistat, the class of its concept, such as
+#'   `epistat_fit_not_converged`, with the concept's code, such as
+#'   `"fit.not_converged"`, as its `code`. All inherit from `epistat_error`.
 #' @examples
 #' kind <- kinds()[[1]]
 #' vapply(describe(kind)$inputs[[1]]$columns, function(x) x$name, "")
@@ -185,12 +192,22 @@ convert_list <- function(array) {
   })
 }
 
+# A refusal as a condition with the class of its concept, such as
+# `epistat_fit_not_converged`, when it has one, then those of its kind,
+# `epistat_<kind>_error` and `epistat_<kind>`, and `epistat_error`. The
+# condition's `code` is the concept's code, or NULL.
 raise_if_refused <- function(result) {
   if (!is.null(result$error)) {
+    concept <- if (is.null(result$code)) {
+      character()
+    } else {
+      paste0("epistat_", gsub(".", "_", result$code, fixed = TRUE))
+    }
     stop(structure(
-      class = c(paste0("epistat_", result$kind, "_error"), "epistat_error",
+      class = c(concept, paste0("epistat_", result$kind, "_error"),
+                paste0("epistat_", result$kind), "epistat_error",
                 "error", "condition"),
-      list(message = result$error, call = NULL)
+      list(message = result$error, call = NULL, code = result$code)
     ))
   }
   result

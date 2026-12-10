@@ -28,7 +28,14 @@ Run one estimator
 \details{
 A frame or parameter the estimator refuses raises an error of
 class \code{epistat_input_error}, and a kind this version does not run one of
-class \code{epistat_unsupported_error}. Both inherit from \code{epistat_error}.
+class \code{epistat_unsupported_error}. A fit whose result cannot be trusted
+raises one of class \code{epistat_refused_error}, an estimand the frame leaves
+undefined one of class \code{epistat_undefined_error}, and a computation that
+failed on the frame one of class \code{epistat_numerical_error}. Each also has
+the class \verb{epistat_<kind>}, such as \code{epistat_refused}, and, when the
+error comes from epistat, the class of its concept, such as
+\code{epistat_fit_not_converged}, with the concept's code, such as
+\code{"fit.not_converged"}, as its \code{code}. All inherit from \code{epistat_error}.
 }
 \examples{
 kind <- kinds()[[1]]
