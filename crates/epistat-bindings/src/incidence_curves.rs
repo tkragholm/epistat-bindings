@@ -170,12 +170,26 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     if let Some(weight) = &weight {
         builder = builder.weights(CaseWeights::new(weight)?);
     }
-    let curves = AalenJohansen::new(Surv::engine())
-        .se(StandardErrors::None)
-        .fit_data(&builder.build()?, Some(&group))?
-        .into_curves();
+    let curves = curves(&builder.build()?, Some(&group))?;
 
     Ok(table(&curves, &causes))
+}
+
+/// The Aalen-Johansen curves of `data` in `groups`, without standard errors.
+/// Data without a row of positive weight have no curves, which
+/// [`AalenJohansen`] refuses as an empty curve.
+///
+/// # Errors
+///
+/// As [`AalenJohansen::fit_data`].
+pub(crate) fn curves(data: &SurvData<'_>, groups: Option<&[u32]>) -> Result<Curves> {
+    if data.n_used() == 0 {
+        return Ok(Curves::default());
+    }
+    Ok(AalenJohansen::new(Surv::engine())
+        .se(StandardErrors::None)
+        .fit_data(data, groups)?
+        .into_curves())
 }
 
 /// The result frame of `curves`, with the incidences of `causes`.

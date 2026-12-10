@@ -36,16 +36,16 @@ use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
-use epistat_core::{Bootstrap, CaseWeights, Level, Seed, StandardErrors};
+use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_rng::replicate_seed;
 use epistat_survival::aalen_johansen::{Curves, Draw as Drawn};
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::aalen_johansen::{BootstrapOptions, RowWindows, bootstrap};
-use epistat_survival::{AalenJohansen, Surv};
 
 use crate::estimator::{Column, Estimator, Frames, Input, ROWS, Type};
 use crate::error::{Error, Result};
 use crate::frame;
+use crate::incidence_curves::curves;
 use crate::risk_difference::{Cells, Draw, Params, cell_slice, cells, interval};
 use crate::seed::slice_seed;
 
@@ -249,10 +249,7 @@ pub(crate) fn cell_arms(
                 .map_err(|_| Error::input("parameter cause: above the largest event code"))?;
             let points = if horizon.is_some() && picked.event.contains(&cause) {
                 let groups: Vec<u32> = picked.exposed.iter().map(|&e| u32::from(e)).collect();
-                let curves = AalenJohansen::new(Surv::engine())
-                    .se(StandardErrors::None)
-                    .fit_data(&picked.data(columns.n_codes, false)?, Some(&groups))?
-                    .into_curves();
+                let curves = curves(&picked.data(columns.n_codes, false)?, Some(&groups))?;
                 let column = curves
                     .causes()
                     .binary_search(&params.cause)
