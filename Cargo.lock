@@ -348,6 +348,7 @@ dependencies = [
 [[package]]
 name = "epistat-core"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-kernels",
 ]
@@ -355,6 +356,7 @@ dependencies = [
 [[package]]
 name = "epistat-epi"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-inference",
@@ -370,6 +372,7 @@ dependencies = [
 [[package]]
 name = "epistat-glm"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-inference",
@@ -385,6 +388,7 @@ dependencies = [
 [[package]]
 name = "epistat-inference"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-kernels",
@@ -398,6 +402,7 @@ dependencies = [
 [[package]]
 name = "epistat-kernels"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "fearless_simd",
  "libm",
@@ -406,6 +411,7 @@ dependencies = [
 [[package]]
 name = "epistat-linalg"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "dyn-stack",
  "epistat-core",
@@ -418,6 +424,7 @@ dependencies = [
 [[package]]
 name = "epistat-optim"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-kernels",
@@ -439,6 +446,7 @@ dependencies = [
 [[package]]
 name = "epistat-rng"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-kernels",
@@ -447,6 +455,7 @@ dependencies = [
 [[package]]
 name = "epistat-sequences"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-kernels",
@@ -460,6 +469,7 @@ dependencies = [
 [[package]]
 name = "epistat-stats"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-kernels",
@@ -471,6 +481,7 @@ dependencies = [
 [[package]]
 name = "epistat-survival"
 version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#a08be2529776eef26b6cecc3125a78d720b09015"
 dependencies = [
  "epistat-core",
  "epistat-glm",
