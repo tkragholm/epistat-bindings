@@ -349,7 +349,7 @@ dependencies = [
 name = "epistat-core"
 version = "0.5.0"
 dependencies = [
- "epistat-simd",
+ "epistat-kernels",
 ]
 
 [[package]]
@@ -358,6 +358,7 @@ version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
@@ -372,10 +373,10 @@ version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
@@ -386,12 +387,20 @@ name = "epistat-inference"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "epistat-kernels"
+version = "0.5.0"
+dependencies = [
+ "fearless_simd",
+ "libm",
 ]
 
 [[package]]
@@ -400,7 +409,7 @@ version = "0.5.0"
 dependencies = [
  "dyn-stack",
  "epistat-core",
- "epistat-simd",
+ "epistat-kernels",
  "epistat-stats",
  "faer",
  "thiserror 2.0.21",
@@ -411,8 +420,8 @@ name = "epistat-optim"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-rng",
- "epistat-simd",
  "rayon",
 ]
 
@@ -432,7 +441,7 @@ name = "epistat-rng"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
- "epistat-simd",
+ "epistat-kernels",
 ]
 
 [[package]]
@@ -440,19 +449,12 @@ name = "epistat-sequences"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "epistat-simd"
-version = "0.5.0"
-dependencies = [
- "fearless_simd",
 ]
 
 [[package]]
@@ -460,8 +462,8 @@ name = "epistat-stats"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-optim",
- "epistat-simd",
  "rayon",
  "thiserror 2.0.21",
 ]
@@ -473,10 +475,10 @@ dependencies = [
  "epistat-core",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
