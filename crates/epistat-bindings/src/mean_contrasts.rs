@@ -71,7 +71,7 @@
 use std::collections::HashSet;
 
 use arrow_array::RecordBatch;
-use epistat_core::Level;
+use epistat_core::{Level, Seed};
 use epistat_inference::bootstrap::Replicated;
 use epistat_inference::bootstrap::weighted::{
     MeanContrast, exact_mean_contrasts, pooled_contrast,
@@ -201,15 +201,17 @@ impl Params {
         }
     }
 
-    fn replicate_seeds(&self) -> Vec<u64> {
+    fn replicate_seeds(&self) -> Vec<Seed> {
         let n = u64::from(self.replicates);
         match (self.seeding, &self.slice) {
-            (Seeding::Slice, Some(slice)) => (0..n).map(|r| slice_seed(self.seed, slice, r)).collect(),
+            (Seeding::Slice, Some(slice)) => (0..n)
+                .map(|r| Seed(slice_seed(self.seed, slice, r)))
+                .collect(),
             (Seeding::Base, Some(slice)) => {
-                let base = slice_seed(self.seed, slice, 0);
+                let base = Seed(slice_seed(self.seed, slice, 0));
                 (0..n).map(|r| replicate_seed(base, r)).collect()
             }
-            (_, None) => (0..n).map(|r| replicate_seed(self.seed, r)).collect(),
+            (_, None) => (0..n).map(|r| replicate_seed(Seed(self.seed), r)).collect(),
         }
     }
 }

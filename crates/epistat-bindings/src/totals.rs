@@ -265,7 +265,7 @@ fn totals(
         .iter()
         .enumerate()
         .map(|(c, column)| {
-            let draws = resampled.chunks(columns.len()).map(|row| Some(row[c])).collect();
+            let draws = resampled.rows().map(|row| Some(row[c])).collect();
             Replicated::new(Some(exact(column.iter().copied().flatten())), draws)
         })
         .collect())

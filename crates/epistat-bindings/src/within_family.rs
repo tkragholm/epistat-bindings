@@ -53,6 +53,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use epistat_core::{Bootstrap, Level, Seed};
+use epistat_glm::engine::WithinData;
 use epistat_glm::within::{ALIAS_TOLERANCE, Centre, Within};
 use epistat_inference::Clusters;
 use epistat_stats::sum::decimal::FixedPoint;
@@ -207,32 +208,29 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     }
     let discordant = first_values.values().filter(|(_, varies)| *varies).count();
 
-    let sums = FixedPoint::new(params.places)
+    FixedPoint::new(params.places)
         .map_err(|error| Error::input(format!("parameter places: {error}")))?;
     let centre = if params.pooled {
         Centre::Sample
     } else {
         Centre::Groups
     };
-    let mut model = Within::new(centre, sums);
-    model.tolerance = params.tolerance;
     let base = match &params.slice {
         Some(slice) => slice_seed(params.seed, slice, 0),
         None => params.seed,
     };
-    let fit = model
-        .fit(
-            &y,
-            &views,
-            &w,
-            &clusters,
-            Bootstrap::new(params.replicates as usize, Seed(base)),
-        )
-        .map_err(|error| Error::input(error.to_string()))?;
+    let fit = Within::new(centre, params.places)
+        .tolerance(params.tolerance)
+        .bootstrap(Bootstrap::new(params.replicates as usize, Seed(base)))
+        .fit_data(
+            &WithinData::builder(&y, &views, &clusters)
+                .weights(&w)
+                .build()?,
+        )?;
     let level = Level::confidence(params.level)
         .map_err(|error| Error::input(format!("parameter level: {error}")))?;
     let mut table = Table::default();
-    for (term, coefficient) in params.terms.iter().zip(&fit.coefficients) {
+    for (term, coefficient) in params.terms.iter().zip(fit.estimates()) {
         let estimate = coefficient.point();
         let draws: Vec<f64> = if estimate.is_some() {
             coefficient.defined().collect()

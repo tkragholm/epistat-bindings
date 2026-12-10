@@ -114,7 +114,7 @@ use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
-use epistat_core::{CaseWeights, InputError, Level};
+use epistat_core::{CaseWeights, InputError, Level, Seed};
 use epistat_inference::bootstrap::Replicated;
 use epistat_inference::bootstrap::weighted::{self, ArmRows};
 use epistat_rng::replicate_seed;
@@ -255,11 +255,11 @@ impl Params {
     }
 
     /// The seeds of the replicates.
-    pub(crate) fn replicate_seeds(&self) -> Vec<u64> {
-        let base = match &self.slice {
+    pub(crate) fn replicate_seeds(&self) -> Vec<Seed> {
+        let base = Seed(match &self.slice {
             Some(slice) => slice_seed(self.seed, slice, 0),
             None => self.seed,
-        };
+        });
         (0..u64::from(self.replicates))
             .map(|r| replicate_seed(base, r))
             .collect()

@@ -67,7 +67,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
-use epistat_core::Level;
+use epistat_core::{Level, Seed};
 use epistat_inference::bootstrap::Replicated;
 use epistat_inference::bootstrap::standardised::{Mix, mean_differences};
 use epistat_inference::bootstrap::weighted::ArmRows;
@@ -354,11 +354,11 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let window_views: Vec<&[u32]> = cells.iter().map(|(_, w)| w.as_slice()).collect();
     let arm_rows =
         ArmRows::new(&weight, &cluster, &arm).map_err(|e| Error::input(e.to_string()))?;
-    let base = match &params.slice {
+    let base = Seed(match &params.slice {
         Some(slice) => slice_seed(params.seed, slice, 0),
         None => params.seed,
-    };
-    let seeds: Vec<u64> = (0..u64::from(params.replicates))
+    });
+    let seeds: Vec<Seed> = (0..u64::from(params.replicates))
         .map(|r| replicate_seed(base, r))
         .collect();
     let sums = FixedPoint::new(params.places)
