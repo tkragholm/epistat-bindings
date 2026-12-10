@@ -114,7 +114,7 @@ use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
-use epistat_core::{CaseWeights, InputError, Level, Seed};
+use epistat_core::{CaseWeights, Classify, InputError, Level, Seed};
 use epistat_inference::bootstrap::Replicated;
 use epistat_inference::bootstrap::weighted::{self, ArmRows};
 use epistat_rng::replicate_seed;
@@ -240,7 +240,7 @@ impl Params {
             )));
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         if let Some(amount) = &params.margins {
             for column in [format!("{amount}_zero"), format!("{amount}_positive")] {
                 if !params.values.contains(&column) {
@@ -266,8 +266,12 @@ impl Params {
     }
 }
 
-fn input(error: impl std::fmt::Display) -> Error {
-    Error::input(error.to_string())
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "used as a map_err adapter, which passes the error by value"
+)]
+fn input(error: impl Classify) -> Error {
+    Error::classified(&error)
 }
 
 /// The weighted mean of the rows with a positive weight, `None` without one.
@@ -288,7 +292,7 @@ pub(crate) fn mean(values: &[f64], weights: Option<&[f64]>) -> Result<Option<f64
     match try_mean(&x, weights) {
         Ok(value) => Ok(Some(value)),
         Err(epistat_stats::Error::Input(InputError::Empty { .. })) => Ok(None),
-        Err(error) => Err(input(format!("a weighted mean: {error}"))),
+        Err(error) => Err(Error::classified_in("a weighted mean", &error)),
     }
 }
 
@@ -519,7 +523,7 @@ impl Rows {
             Some(_) => {
                 let weight = frame::f64s(batch, "weight")?.into_owned();
                 CaseWeights::new(&weight)
-                    .map_err(|error| Error::input(format!("column weight: {error}")))?;
+                    .map_err(|error| Error::classified_in("column weight", &error))?;
                 (weight, true)
             }
             None => (vec![1.0; batch.num_rows()], false),

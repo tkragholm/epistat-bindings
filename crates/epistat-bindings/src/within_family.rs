@@ -133,9 +133,9 @@ impl Params {
             }
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         FixedPoint::new(params.places)
-            .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter places", &error))?;
         if !(params.tolerance.is_finite() && params.tolerance >= 0.0) {
             return Err(Error::input(format!(
                 "parameter tolerance: {} is not a finite number of 0 or more",
@@ -209,7 +209,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let discordant = first_values.values().filter(|(_, varies)| *varies).count();
 
     FixedPoint::new(params.places)
-        .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter places", &error))?;
     let centre = if params.pooled {
         Centre::Sample
     } else {
@@ -228,7 +228,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 .build()?,
         )?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let mut table = Table::default();
     for (term, coefficient) in params.terms.iter().zip(fit.estimates()) {
         let estimate = coefficient.point();

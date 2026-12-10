@@ -150,7 +150,7 @@ impl Params {
             return Err(Error::input("parameter cause: 0 is censoring, not a cause"));
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         for (name, value) in [
             ("min_level_exposed", params.min_level_exposed),
             ("min_group_exposed", params.min_group_exposed),
@@ -251,7 +251,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         },
     )?;
     let ci = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let groups = count(result.n_groups());
     let mut table = Table::default();
     for row in result.rows() {

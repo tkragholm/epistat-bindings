@@ -19,7 +19,7 @@
 //! smd = (m_e - m_c) / sd,
 //! ```
 //!
-//! [`epistat_epi::balance::smd`]. The reference sample gives every sample the
+//! [`epistat_epi::engine::balance::smd`]. The reference sample gives every sample the
 //! same `sd`, so that a difference between samples is one of the means and not
 //! of how much the covariate varies after matching or weighting (reference 1). The variance ratio is that of
 //! the arms of the sample itself, with its weights as reliability weights,
@@ -185,9 +185,7 @@ struct Observed {
 /// The variance of `values`, `None` when they have none.
 fn variance(values: &[f64], weights: Option<&[f64]>) -> Result<Option<f64>> {
     let weights = match weights {
-        Some(weights) => {
-            Some(CaseWeights::new(weights)?)
-        }
+        Some(weights) => Some(CaseWeights::new(weights)?),
         None => None,
     };
     match try_variance(values, weights) {
@@ -196,7 +194,7 @@ fn variance(values: &[f64], weights: Option<&[f64]>) -> Result<Option<f64>> {
             epistat_stats::Error::Input(InputError::Empty { .. })
             | epistat_stats::Error::NonPositiveDivisor { .. },
         ) => Ok(None),
-        Err(error) => Err(Error::input(format!("a variance: {error}"))),
+        Err(error) => Err(Error::classified_in("a variance", &error)),
     }
 }
 
@@ -310,7 +308,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         Some(name) => {
             let weight = frame::f64s(batch, name)?;
             CaseWeights::new(&weight)
-                .map_err(|error| Error::input(format!("column {name}: {error}")))?;
+                .map_err(|error| Error::classified_in(format!("column {name}"), &error))?;
             Some(weight)
         }
         None => None,

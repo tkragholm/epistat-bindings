@@ -166,8 +166,7 @@ impl Estimator for MissedExposure {
 }
 
 fn level(params: &Params) -> Result<Level> {
-    Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))
+    Level::confidence(params.level).map_err(|error| Error::classified_in("parameter level", &error))
 }
 
 /// Refuses the first defined value of column `name` that is not `allowed`.

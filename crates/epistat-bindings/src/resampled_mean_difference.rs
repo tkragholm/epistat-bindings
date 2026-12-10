@@ -132,8 +132,7 @@ impl Estimator for ResampledMeanDifference {
 }
 
 fn confidence(params: &Params) -> Result<Level> {
-    Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))
+    Level::confidence(params.level).map_err(|error| Error::classified_in("parameter level", &error))
 }
 
 /// Runs the call on `batch`.
@@ -173,7 +172,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         &group,
         Bootstrap::new(params.replicates as usize, Seed(base)),
     )
-    .map_err(|error| Error::input(error.to_string()))?;
+    .map_err(|error| Error::classified(&error))?;
 
     let clusters = |first: bool| {
         family

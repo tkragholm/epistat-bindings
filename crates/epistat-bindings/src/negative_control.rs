@@ -206,9 +206,9 @@ impl Params {
             }
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         FixedPoint::new(params.places)
-            .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter places", &error))?;
         Ok(params)
     }
 
@@ -349,11 +349,9 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .filter_map(|c| Some((pool_index(&c.first)?, pool_index(&c.second)?)))
         .collect();
     let pool_views: Vec<&[usize]> = pools.iter().map(Vec::as_slice).collect();
-    let mix =
-        Mix::new(&shares, &pool_views, &contrasts).map_err(|e| Error::input(e.to_string()))?;
+    let mix = Mix::new(&shares, &pool_views, &contrasts).map_err(|e| Error::classified(&e))?;
     let window_views: Vec<&[u32]> = cells.iter().map(|(_, w)| w.as_slice()).collect();
-    let arm_rows =
-        ArmRows::new(&weight, &cluster, &arm).map_err(|e| Error::input(e.to_string()))?;
+    let arm_rows = ArmRows::new(&weight, &cluster, &arm).map_err(|e| Error::classified(&e))?;
     let base = Seed(match &params.slice {
         Some(slice) => slice_seed(params.seed, slice, 0),
         None => params.seed,
@@ -362,9 +360,9 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .map(|r| replicate_seed(base, r))
         .collect();
     let sums = FixedPoint::new(params.places)
-        .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter places", &error))?;
     let result = mean_differences(&arm_rows, &values, &window_views, &mix, sums, &seeds)
-        .map_err(|e| Error::input(e.to_string()))?;
+        .map_err(|e| Error::classified(&e))?;
 
     // The levels with a difference at the point.
     let supported: Vec<usize> = (0..cells.len())
@@ -377,7 +375,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         return empty();
     }
     let level_ci = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let limits = |estimate: &Replicated| {
         if estimate.point().is_none() {
             return ((None, None), 0);

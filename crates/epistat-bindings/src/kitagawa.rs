@@ -136,7 +136,7 @@ impl Params {
         let params: Self = crate::spec::typed(toml::Value::Table(value), "")
             .map_err(|error| Error::input(format!("parameter {}", error.message)))?;
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         if !(params.cancellation.is_finite() && params.cancellation >= 0.0) {
             return Err(Error::input(format!(
                 "parameter cancellation: {} is not a finite number of 0 or more",
@@ -144,7 +144,7 @@ impl Params {
             )));
         }
         FixedPoint::new(params.places)
-            .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter places", &error))?;
         Ok(params)
     }
 }
@@ -187,7 +187,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let (levels, labels) = frame::group_levels(batch, &params.by)?;
     let rows = Rows::read(batch)?;
     let sums = FixedPoint::new(params.places)
-        .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter places", &error))?;
     let n_levels = labels.len();
 
     // Per level and arm the fixed-point totals of the point, the exposed
@@ -197,7 +197,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let mut dropped = 0_i64;
     let mut used = Vec::new();
     let overflow =
-        |error: epistat_stats::Error| Error::input(format!("a fixed-point total: {error}"));
+        |error: epistat_stats::Error| Error::classified_in("a fixed-point total", &error);
     for row in 0..batch.num_rows() {
         let (Some(value), Some(level)) = (values[row], levels[row]) else {
             dropped += 1;
@@ -237,7 +237,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         out[4 * level + 2 * arm] = weight;
         out[4 * level + 2 * arm + 1] = product;
     })
-    .map_err(|error| Error::input(format!("a per-cluster total: {error}")))?;
+    .map_err(|error| Error::classified_in("a per-cluster total", &error))?;
     let mut columns = columns.into_iter();
     let mut by_cluster: Vec<[[Vec<f64>; 2]; 2]> = Vec::with_capacity(n_levels);
     while let (Some(w), Some(s), Some(rw), Some(rs)) = (
@@ -268,7 +268,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             .map_err(overflow)?,
     };
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let mut table = Table::default();
     if n_levels == 0 {
         return Ok(table.finish());

@@ -151,7 +151,7 @@ impl Estimator for Totals {
             }
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         Ok(params)
     }
 
@@ -175,7 +175,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .map(|name| observed(batch, name))
         .collect::<Result<_>>()?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let totals = totals(&columns, &family, params)?;
 
     let mut out = LongRows::new(
@@ -231,7 +231,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         });
         let value = part
             .share(&whole)
-            .map_err(|error| Error::input(error.to_string()))?;
+            .map_err(|error| Error::classified(&error))?;
         push("share", &share.key, &value, [None; 4]);
     }
     Ok(out.finish())
@@ -250,7 +250,7 @@ fn totals(
             *slot = term(column, row);
         }
     })
-    .map_err(|error| Error::input(error.to_string()))?;
+    .map_err(|error| Error::classified(&error))?;
     let base = params
         .slice
         .as_ref()
@@ -260,7 +260,7 @@ fn totals(
         &views,
         Bootstrap::new(params.replicates as usize, Seed(base)),
     )
-    .map_err(|error| Error::input(error.to_string()))?;
+    .map_err(|error| Error::classified(&error))?;
     Ok(columns
         .iter()
         .enumerate()

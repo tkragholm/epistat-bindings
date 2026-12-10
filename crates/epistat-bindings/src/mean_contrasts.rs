@@ -293,7 +293,7 @@ fn check(params: &Params) -> Result<()> {
         ));
     }
     Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     Ok(())
 }
 
@@ -393,13 +393,13 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
     let columns = value_columns(batch, params)?;
     let windows = windows(batch, params)?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let seeds = params.replicate_seeds();
     let arm_rows = rows.arms()?;
     let views: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
     let window_views: Vec<&[u32]> = windows.iter().map(Vec::as_slice).collect();
     let statistics = exact_mean_contrasts(&arm_rows, &views, &window_views, &seeds)
-        .map_err(|error| Error::input(error.to_string()))?;
+        .map_err(|error| Error::classified(&error))?;
     let units = unit_counts(batch, params, &rows.exposed, &columns, &windows)?;
     let keys = params.window_keys();
     let position = |key: &str| keys.iter().position(|k| *k == key).unwrap_or(0);
@@ -490,8 +490,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         }
         for pool in &params.pools {
             let members: Vec<&MeanContrast> = pool.of.iter().map(|k| of(position(k))).collect();
-            let pooled =
-                pooled_contrast(&members).map_err(|error| Error::input(error.to_string()))?;
+            let pooled = pooled_contrast(&members).map_err(|error| Error::classified(&error))?;
             push(
                 value,
                 "pool",
@@ -513,7 +512,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             let difference = of(position(&contrast.of[0]))
                 .difference
                 .difference(&of(position(&contrast.of[1])).difference)
-                .map_err(|error| Error::input(error.to_string()))?;
+                .map_err(|error| Error::classified(&error))?;
             push(value, "contrast", &contrast.key, &difference, None, [None; 6], [None; 2]);
         }
     }

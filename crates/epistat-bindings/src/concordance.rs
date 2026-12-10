@@ -78,7 +78,7 @@ use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, ListBuilder};
 use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
-use epistat_core::{Bootstrap, Level, Seed};
+use epistat_core::{Bootstrap, Classify, Level, Seed};
 use epistat_epi::agreement::{Classification, cluster_bootstrap};
 use epistat_inference::bootstrap::cluster_mean_difference;
 use epistat_rng::replicate_seed;
@@ -145,7 +145,7 @@ impl Params {
             }
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         for (name, threshold, low) in [
             ("min_sensitivity", params.min_sensitivity, 0.0),
             ("min_kappa", params.min_kappa, -1.0),
@@ -174,7 +174,7 @@ impl Params {
 
     fn confidence(&self) -> Result<Level> {
         Level::confidence(self.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))
+            .map_err(|error| Error::classified_in("parameter level", &error))
     }
 
     /// The base seed of bootstrap `b`, named `name` in a slice.
@@ -186,8 +186,12 @@ impl Params {
     }
 }
 
-fn input(error: impl std::fmt::Display) -> Error {
-    Error::input(error.to_string())
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "used as a map_err adapter, which passes the error by value"
+)]
+fn input(error: impl Classify) -> Error {
+    Error::classified(&error)
 }
 
 fn int(value: f64) -> i64 {

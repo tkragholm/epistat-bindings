@@ -110,7 +110,7 @@ impl Params {
             return Err(Error::input("parameter cause: 0 is censoring, not a cause"));
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         Ok(params)
     }
 }
@@ -199,7 +199,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         &BootstrapOptions::new(Draw::Shared),
     )?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let cause = i32::try_from(params.cause)
         .map_err(|_| Error::input("parameter cause: above the largest event code"))?;
 
@@ -220,7 +220,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
             let theta: Vec<f64> = entries.iter().map(|e| e.1).collect();
             let draws: Vec<&[f64]> = entries.iter().map(|e| e.2).collect();
             let (critical, rows) = ranking(&theta, &draws, level)
-                .map_err(|error| Error::input(format!("the ranking: {error}")))?;
+                .map_err(|error| Error::classified_in("the ranking", &error))?;
             for (&(c, estimate, _), row) in entries.iter().zip(rows) {
                 let members = &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
                 let mut counts = Counts::default();
@@ -328,7 +328,7 @@ impl PrevalenceParams {
         let params: Self = crate::spec::typed(toml::Value::Table(value), "")
             .map_err(|error| Error::input(format!("parameter {}", error.message)))?;
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         Ok(params)
     }
 }
@@ -367,7 +367,7 @@ pub fn run_prevalence(batch: &RecordBatch, params: &PrevalenceParams) -> Result<
         &params.stratum,
     )?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let n_cells = cells.offsets.len() - 1;
     let members = |c: usize| &cells.rows[cells.offsets[c] as usize..cells.offsets[c + 1] as usize];
     let mut entries: Vec<(usize, f64, Vec<f64>, Tally)> = Vec::new();
@@ -382,7 +382,7 @@ pub fn run_prevalence(batch: &RecordBatch, params: &PrevalenceParams) -> Result<
         let filled: Vec<f64> = value.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
         let windows: Vec<&[u32]> = (0..n_cells).map(members).collect();
         let per_cell = mean_differences(&rows.arms()?, &[&filled], &windows, &seeds)
-            .map_err(|error| Error::input(error.to_string()))?;
+            .map_err(|error| Error::classified(&error))?;
         for (c, statistic) in per_cell.iter().enumerate() {
             let mut arms: [(Vec<f64>, Vec<f64>); 2] = Default::default();
             let mut tally = Tally::default();
@@ -412,7 +412,7 @@ pub fn run_prevalence(batch: &RecordBatch, params: &PrevalenceParams) -> Result<
         let theta: Vec<f64> = entries.iter().map(|e| e.1).collect();
         let draws: Vec<&[f64]> = entries.iter().map(|e| e.2.as_slice()).collect();
         let (critical, ranked) = ranking(&theta, &draws, level)
-            .map_err(|error| Error::input(format!("the ranking: {error}")))?;
+            .map_err(|error| Error::classified_in("the ranking", &error))?;
         for (entry, row) in entries.iter().zip(ranked) {
             out.level.push(cells.level[entry.0].clone());
             out.estimate.push(entry.1);

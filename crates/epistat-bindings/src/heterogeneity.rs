@@ -214,7 +214,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         Vec::new()
     };
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     Ok(table(params, &arms, level))
 }
 

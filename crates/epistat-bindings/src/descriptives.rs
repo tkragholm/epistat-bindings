@@ -362,7 +362,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         Some(name) => {
             let weight = frame::f64s(batch, name)?;
             CaseWeights::new(&weight)
-                .map_err(|error| Error::input(format!("column {name}: {error}")))?;
+                .map_err(|error| Error::classified_in(format!("column {name}"), &error))?;
             Some(weight)
         }
         None => None,

@@ -147,7 +147,7 @@ impl Estimator for Combine {
 
 fn check(params: &Params) -> Result<()> {
     Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     for (i, c) in params.combinations.iter().enumerate() {
         let at = format!("parameter combinations[{i}] ({})", c.key);
         let operands = match c.rule {
@@ -210,7 +210,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         }
     }
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
     let mut rows = LongRows::new(&["key", "rule"], &["replicates"]);
     for c in &params.combinations {
         let operands = c
@@ -239,7 +239,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
                 Replicated::weighted_sum(&terms)
             }
         }
-        .map_err(|error| Error::input(format!("combination {}: {error}", c.key)))?;
+        .map_err(|error| Error::classified_in(format!("combination {}", c.key), &error))?;
         let defined: Vec<f64> = combined.defined().filter(|v| !v.is_nan()).collect();
         let (lower, upper) = match combined.point() {
             Some(_) => interval(&defined, level),

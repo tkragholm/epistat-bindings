@@ -268,9 +268,9 @@ impl Params {
             }
         }
         Level::confidence(params.level)
-            .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter level", &error))?;
         FixedPoint::new(params.places)
-            .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+            .map_err(|error| Error::classified_in("parameter places", &error))?;
         Ok(params)
     }
 }
@@ -378,7 +378,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         None => params.seed,
     };
     let sums = FixedPoint::new(params.places)
-        .map_err(|error| Error::input(format!("parameter places: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter places", &error))?;
     let validation = ValidationOptions::new(params.places)
         .bootstrap(Bootstrap::new(params.replicates as usize, Seed(share_seed)))
         .stability(
@@ -389,7 +389,7 @@ pub fn run(batch: &RecordBatch, params: &Params) -> Result<RecordBatch> {
         .stability_types(types_or_neighbours(&params.stability_types, k));
     let report = typology_report(&people, &settings, Seed(params.seed), &validation)?;
     let level = Level::confidence(params.level)
-        .map_err(|error| Error::input(format!("parameter level: {error}")))?;
+        .map_err(|error| Error::classified_in("parameter level", &error))?;
 
     let mut table = Table::default();
     let attempt = &report.typology.attempt;
@@ -612,7 +612,7 @@ fn against_reference(
     weight: &[f64],
     sums: FixedPoint,
 ) -> Result<(Agreement, usize)> {
-    let sum = |error: epistat_stats::Error| Error::input(format!("column weight: {error}"));
+    let sum = |error: epistat_stats::Error| Error::classified_in("column weight", &error);
     let mut cells: BTreeMap<(u32, u32), i128> = BTreeMap::new();
     let mut people = 0;
     for ((&reference, &t), &w) in reference.iter().zip(types).zip(weight) {
