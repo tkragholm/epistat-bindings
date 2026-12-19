@@ -32,6 +32,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y rsync xz-utils
       - name: Build the source tarball
         run: r/tools/build-tarball.sh r/dist
+      # The build writes the lock it resolved back to the package. A change
+      # here means the committed lock no longer fits the manifests, and the
+      # tarball was built from dependencies that no commit records.
+      - name: Check that the committed lock is the one that was built
+        run: git diff --exit-code -- r/epistat/src/rust/Cargo.lock
       - uses: actions/upload-artifact@v4
         with:
           name: epistat-tarball

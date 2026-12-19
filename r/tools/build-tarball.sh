@@ -52,6 +52,24 @@ if ! grep -q "^SystemRequirements:.*rustc >= $want" "$pkg/DESCRIPTION"; then
   exit 1
 fi
 
+# The R crate keeps a lock of its own, and it has to name the epistat commit
+# that the repository's lock names, the one the bindings are written against.
+# A lock left at an older commit no longer fits the manifest, and cargo then
+# resolves epistat afresh at the head of its main branch without saying so.
+echo "==> locking epistat"
+epistat_rev() {
+  sed -n 's|^source = "git+https://github.com/tkragholm/epistat?[^#]*#\([0-9a-f]*\)"$|\1|p' "$1" | sort -u
+}
+want_rev=$(epistat_rev "$repo/Cargo.lock")
+if [ "$(printf '%s\n' "$want_rev" | grep -c .)" -ne 1 ]; then
+  echo "Cargo.lock does not name exactly one epistat commit" >&2
+  exit 1
+fi
+if [ "$(epistat_rev "$crate/Cargo.lock")" != "$want_rev" ]; then
+  (cd "$crate" && cargo update epistat-core --precise "$want_rev")
+fi
+echo "  epistat at ${want_rev:0:8}"
+
 echo "==> vendoring"
 (
   cd "$crate"
