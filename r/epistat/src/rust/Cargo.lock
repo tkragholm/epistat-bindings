@@ -347,19 +347,20 @@ dependencies = [
 
 [[package]]
 name = "epistat-core"
-version = "0.1.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
- "epistat-simd",
+ "epistat-kernels",
 ]
 
 [[package]]
 name = "epistat-epi"
-version = "0.1.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
@@ -370,15 +371,15 @@ dependencies = [
 
 [[package]]
 name = "epistat-glm"
-version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
@@ -386,26 +387,35 @@ dependencies = [
 
 [[package]]
 name = "epistat-inference"
-version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
 ]
 
 [[package]]
+name = "epistat-kernels"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
+dependencies = [
+ "fearless_simd",
+ "libm",
+]
+
+[[package]]
 name = "epistat-linalg"
-version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "dyn-stack",
  "epistat-core",
- "epistat-simd",
+ "epistat-kernels",
  "epistat-stats",
  "faer",
  "thiserror 2.0.21",
@@ -413,12 +423,12 @@ dependencies = [
 
 [[package]]
 name = "epistat-optim"
-version = "0.2.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-rng",
- "epistat-simd",
  "rayon",
 ]
 
@@ -434,59 +444,51 @@ dependencies = [
 
 [[package]]
 name = "epistat-rng"
-version = "0.2.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
- "epistat-simd",
+ "epistat-kernels",
 ]
 
 [[package]]
 name = "epistat-sequences"
-version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "epistat-simd"
-version = "0.1.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
-dependencies = [
- "fearless_simd",
-]
-
-[[package]]
 name = "epistat-stats"
-version = "0.3.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-optim",
- "epistat-simd",
  "rayon",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "epistat-survival"
-version = "0.4.0"
-source = "git+https://github.com/tkragholm/epistat?branch=main#a3f2489ea873424b4aa5ef3f9d37c96b448284e3"
+version = "0.5.0"
+source = "git+https://github.com/tkragholm/epistat?branch=main#6dfb307abbcaac25a2b37bfa937031f0ea2ced35"
 dependencies = [
  "epistat-core",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "rayon",
  "thiserror 2.0.21",
