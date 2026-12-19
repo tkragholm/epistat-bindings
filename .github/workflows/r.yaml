@@ -61,6 +61,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: epistat-tarball
+      # R CMD check --as-cran reads the configure script with checkbashisms
+      # and warns when the script is missing. setup-r 2.14.1 leaves it out on
+      # x86_64 macOS, where Homebrew has no binaries any more; this one is a
+      # Perl script with one bottle for every platform, so nothing compiles.
+      - name: Install checkbashisms
+        if: runner.os == 'macOS'
+        run: command -v checkbashisms || brew install checkbashisms
       - name: Install the dependencies
         run: install.packages(c("jsonlite", "nanoarrow", "testthat", "rcmdcheck"))
         shell: Rscript {0}
